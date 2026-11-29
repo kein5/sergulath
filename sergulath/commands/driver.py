@@ -1,7 +1,8 @@
 """sergulath driver: SERGULATH's virtual controller driver for SteamVR.
 
-  driver build [--toolchain NAME]   Build the driver DLL with cargo and stage the folder SteamVR
-                                    loads (build/driver/sergulath). Needs a Rust toolchain.
+  driver build [--toolchain NAME]   Build the driver with cargo and stage the folder SteamVR loads
+                                    (build/driver/sergulath): a DLL in bin/win64 on Windows, a
+                                    shared library in bin/linux64 on Linux. Needs a Rust toolchain.
   driver register [--restart]       Add the staged driver to SteamVR's driver list (vrpathreg).
                                     SteamVR loads it at its next start; --restart quits SteamVR
                                     through its status window and starts it again through Steam.
@@ -31,7 +32,9 @@ def add_arguments(parser) -> None:
     sub = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
     build = sub.add_parser("build", help="build the DLL and stage the driver folder")
     build.add_argument("--cargo", default="cargo", help="cargo to run (default: cargo on PATH)")
-    build.add_argument("--toolchain", help="rustup toolchain, such as 1.100.0-x86_64-pc-windows-gnu")
+    build.add_argument("--toolchain", help="rustup toolchain, such as 1.100.0-x86_64-pc-windows-gnu "
+                       "or 1.100.0-x86_64-unknown-linux-gnu")
+    build.add_argument("--target-dir", help="cargo's build folder (default build/driver-target, or CARGO_TARGET_DIR)")
     output.add_format(build)
     for name, text in (("register", "add the driver to SteamVR"), ("unregister", "remove the driver from SteamVR")):
         p = sub.add_parser(name, help=text)
@@ -45,7 +48,7 @@ def add_arguments(parser) -> None:
 
 
 def _status_record() -> dict:
-    record = {"folder": str(driver.STAGE), "staged": (driver.STAGE / "bin" / "win64" / driver.DLL_NAME).is_file(),
+    record = {"folder": str(driver.STAGE), "staged": driver.binary().is_file(),
               "registered": driver.is_registered(), "loaded": False}
     try:
         record["controllers"] = driver.state()
@@ -70,7 +73,7 @@ def _status_text(record: dict) -> str:
 
 def run(args) -> int:
     if args.action == "build":
-        folder = driver.build(args.cargo, args.toolchain)
+        folder = driver.build(args.cargo, args.toolchain, args.target_dir)
         output.emit({"folder": str(folder)}, f"staged {folder}", args.format)
         return output.OK
     if args.action == "status":

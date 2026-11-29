@@ -7,7 +7,9 @@
 #
 # What it needs: SteamVR with the headset connected (a Steam Frame lying on a desk is fine),
 # the installed ASTAROT 0.7.0-beta.3 or later (E11, E14 and E15 close its settings window), the virtual controller driver built (`sergulath driver
-# build`), and for E20 and E23 SSH to the Frame (`sergulath frame`).
+# build`), and for E20 and E23 SSH to the Frame (`sergulath frame`). On Linux, Steam signed in
+# (SteamVR starts its compositor through it), AT-SPI's Python bindings for the app's buttons, and
+# for an AppImage or tar.gz build of ASTAROT, SERGULATH_APP_EXE pointing at it.
 #
 # What it changes, all put back by the teardowns, also after a failure:
 # - The installed ASTAROT is stopped for the run; the cases run their own ASTAROT with a settings
@@ -363,4 +365,4 @@ title = "Upgrade from 0.6.0 to beta (or local package) keeps settings and models
 steps = [
     { run = ["sergulath", "upgrade", "check", "--from-version", "0.6.0", "--channel", "beta", "--work-dir", "records/suite/E26", "--cache-dir", "records/suite/cache", "--check-overlay", "ASTAROT0", "--format", "json"], json = { source = "upgrade", ok = true, settings_preserved = true, models_preserved = true, launched_ok = true }, unsupported_when = { source = "upgrade", status = "unsupported" }, timeout = 900 },
 ]
-note = "Stages an isolated 0.6.0 copy in records/suite/E26/install (never touches the user's installed ASTAROT or settings; ground rule 4), seeds non-default settings and synthetic model files under downloaded_models/, then updates via the beta channel (beta/latest.json). Handles the 0.7.0 rename from vrct-vox.exe to astarot.exe across the update. While no beta newer than 0.6.0 is published, set SERGULATH_UPGRADE_TO (and optionally SERGULATH_UPGRADE_FROM) to a local ASTAROT.zip / VRCT-VOX.zip, unpacked folder or setup.exe to run this case; otherwise it reports unsupported."
+note = "Stages an isolated 0.6.0 copy in records/suite/E26/install (never touches the user's installed ASTAROT or settings; ground rule 4), seeds non-default settings and synthetic model files under downloaded_models/, then updates via the beta channel (beta/latest.json). Handles the 0.7.0 rename from vrct-vox.exe to astarot.exe across the update. While no beta newer than 0.6.0 is published, set SERGULATH_UPGRADE_TO (and optionally SERGULATH_UPGRADE_FROM) to a local ASTAROT.zip / VRCT-VOX.zip, unpacked folder or setup.exe to run this case; otherwise it reports unsupported. On Linux the packages are the release's tar.gz files (VRCT-VOX-0.6.0-linux-x64-release.tar.gz to ASTAROT-<version>-linux-x64-release.tar.gz), or a local tar.gz or folder."

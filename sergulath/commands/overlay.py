@@ -16,7 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .. import output, profiles
-from ..core import driver, host, overlay, press, steamvr
+from ..core import driver, overlay, press, steamvr
 
 NAME = "overlay"
 HELP = "list an app's overlays (found, shown, alpha, width, placement), or press a spot on one"
@@ -89,7 +89,7 @@ def _bgra_keys(args, profile: dict, keys: list[str]) -> set[str]:
 
 def run(args) -> int:
     if getattr(args, "action", None) == "press":
-        host.require_windows("overlay press", driver.WINDOWS_ONLY)
+        driver.require_supported()
         return _press(args)
     profile = profiles.load(args.profile)
     labels = profile.get("legacy_overlays" if args.legacy else "overlays", {})

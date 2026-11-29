@@ -1,4 +1,5 @@
-"""sergulath audio: what comes out of an audio device (Windows, WASAPI).
+"""sergulath audio: what comes out of an audio device (Windows: WASAPI; Linux: PulseAudio or
+PipeWire through pactl and parec).
 
   audio devices                          Playback devices (read through their loopback) and
                                          recording devices.
@@ -14,7 +15,9 @@
 A playback device (such as a virtual cable's input, "CABLE Input") is read through its loopback,
 which needs no microphone permission. A recording device ("CABLE Output", a microphone) is
 microphone use: it is refused unless --allow-input says the user agreed (ground rule 5). For a
-virtual cable both ends carry the same signal: check its input. Needs `pip install sergulath[audio]`.
+virtual cable both ends carry the same signal: check its input. Needs `pip install sergulath[audio]`
+on Windows. On Linux a playback device is a sink, read through its monitor; --device also takes
+its own name (such as vrct.managed.tts, ASTAROT's TTS input).
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ def add_arguments(parser) -> None:
     listing = sub.add_parser("devices", help="list the devices")
     output.add_format(listing)
     check = sub.add_parser("check", help="listen to a device and measure it")
-    check.add_argument("--device", required=True, help="device name, or a part of it")
+    check.add_argument("--device", required=True, help="device name, or a part of it (on Linux also the sink's or source's own name)")
     check.add_argument("--seconds", type=float, default=5.0, help="how long to listen (default 5)")
     check.add_argument("--threshold", type=float, default=-50.0, help="dBFS a 20 ms frame must exceed (default -50)")
     check.add_argument("--min-active", type=int, default=300, help="ms above the threshold that count as sound (default 300)")

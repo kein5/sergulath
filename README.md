@@ -2,7 +2,7 @@
 
 **Sergulath's Emulation, Recording, Gauging & Unattended-Launch Automation Testing Harness**
 
-Tools for operating and checking SteamVR overlay apps on a real headset (first a Steam Frame) from a Windows PC: SteamVR state and settings, the VR view, overlay pixels, device tracking, and virtual devices (a headset and two controllers) for checks nobody wears.
+Tools for operating and checking SteamVR overlay apps on a real headset (first a Steam Frame) from a Windows or Linux PC: SteamVR state and settings, the VR view, overlay pixels, device tracking, and virtual devices (a headset and two controllers) for checks nobody wears.
 
 [日本語](docs/README.ja.md)
 
@@ -23,8 +23,8 @@ Every command keeps these conventions:
 ## Use
 
 ```sh
-pip install .            # Python 3.11 or later, Windows
-pip install .[audio]     # also `sergulath audio` (PyAudioWPatch)
+pip install .            # Python 3.11 or later, Windows or Linux (see [Linux](#linux))
+pip install .[audio]     # also `sergulath audio` on Windows (PyAudioWPatch; Linux needs no package)
 
 sergulath steamvr status                   # SteamVR running? status window? version, headset and controllers
 sergulath profiles                         # the bundled app profiles and their overlay keys
@@ -58,7 +58,7 @@ sergulath caption check --line multi
 sergulath caption sample stop               # stop the sample and close the settings window
 ```
 
-How it works: a second start of the app's executable hands over to the running app, which shows its main window (the app stays single). The buttons are then pressed through Windows UI Automation by their accessible names, which the profile lists per UI language (`[ui.ja]` for ASTAROT). Each name is looked for in the main window first, then in the app's other windows (`[app.other_windows]`): from ASTAROT 0.7.0-beta.3 the settings open in a window of their own, "ASTAROTの設定", which `caption sample stop` and `app home` close with its "設定を閉じる" button. The sample is the app's own: it sends a caption once a second while the settings page stays open, and changes no setting. `caption check` reads the caption overlay: shown, not transparent (a caption fades out a few seconds after the last line) and drawn. The VR View shows the caption only while the headset tracks; a Steam Frame left on a desk loses tracking and the view turns one flat colour, which `--view` records as blank. To see a caption with nobody wearing a headset, cut it out of the virtual headset's image (see [Checks nobody wears](#checks-nobody-wears)).
+How it works: a second start of the app's executable hands over to the running app, which shows its main window (the app stays single). The buttons are then pressed through Windows UI Automation (on Linux, AT-SPI) by their accessible names, which the profile lists per UI language (`[ui.ja]` for ASTAROT). Each name is looked for in the main window first, then in the app's other windows (`[app.other_windows]`): from ASTAROT 0.7.0-beta.3 the settings open in a window of their own, "ASTAROTの設定", which `caption sample stop` and `app home` close with its "設定を閉じる" button. The sample is the app's own: it sends a caption once a second while the settings page stays open, and changes no setting. `caption check` reads the caption overlay: shown, not transparent (a caption fades out a few seconds after the last line) and drawn. The VR View shows the caption only while the headset tracks; a Steam Frame left on a desk loses tracking and the view turns one flat colour, which `--view` records as blank. To see a caption with nobody wearing a headset, cut it out of the virtual headset's image (see [Checks nobody wears](#checks-nobody-wears)).
 
 `watch`, `overlay`, `profiles` and `caption check` only read; `caption sample` presses the app's own sample button. `watch` and `overlay` connect to a SteamVR that already runs (`vrserver` and `vrcompositor`) as a background OpenVR client.
 
@@ -66,10 +66,11 @@ Records can show a room, a desktop or file names; `records/` is ignored by git.
 
 ## Pressing an overlay
 
-The virtual controller driver (`driver/`, a SteamVR driver DLL written in Rust) gives SteamVR a left and a right controller that SERGULATH moves and presses over UDP on 127.0.0.1. It is registered only for a check (ground rule 3) and adds no device until `controller connect`.
+The virtual controller driver (`driver/`, a SteamVR driver written in Rust: a DLL on Windows, a shared library on Linux) gives SteamVR a left and a right controller that SERGULATH moves and presses over UDP on 127.0.0.1. It is registered only for a check (ground rule 3) and adds no device until `controller connect`.
 
 ```sh
 sergulath driver build --toolchain 1.100.0-x86_64-pc-windows-gnu   # once; stages build/driver/sergulath
+# (Linux: `sergulath driver build`, which stages bin/linux64/driver_sergulath.so)
 sergulath driver register --restart       # SteamVR loads drivers at start: quit it through its status window, start it through Steam
 sergulath controller connect --hand left
 sergulath controller pose --hand left --position -0.2 1.1 -0.4   # the launcher follows the left hand
@@ -181,16 +182,30 @@ The VR View shows the scene only while the headset tracks. When a Frame on a des
 
 ## Requirements
 
-- Windows 10 or 11 with SteamVR (CI runs the unit tests on Windows and Linux)
+- Windows 10 or 11, or Linux (x86-64), with SteamVR (CI runs the unit tests on Windows and Linux)
 - Python 3.11 or later and [pyopenvr](https://github.com/cmbruns/pyopenvr) for the client tools
-- For `sergulath audio`: PyAudioWPatch (`pip install .[audio]`); for the speech check, a virtual audio cable (VB-CABLE was used)
-- For the virtual controller driver: a Rust toolchain (no C++ compiler; the driver builds its vtables itself). CI builds and tests it on Windows and Linux; only Windows has been tried with SteamVR
+- For `sergulath audio`: on Windows PyAudioWPatch (`pip install .[audio]`) and, for the speech check, a virtual audio cable (VB-CABLE was used); on Linux `pactl` and `parec` (libpulse) with PulseAudio or PipeWire
+- On Linux, for pressing an app's buttons: AT-SPI's Python bindings for the system's Python (python-gobject and at-spi2-core; python3-gi and gir1.2-atspi-2.0 on Debian); for window capture: an X display (XWayland on a Wayland desktop) and libX11
+- For the virtual controller driver: a Rust toolchain (no C++ compiler; the driver builds its vtables itself). CI builds, tests and stages it on Windows and Linux; only Windows has been tried with SteamVR
 
 ### Linux
 
-`pip install .` and the command line work on Linux too. Commands that need only OpenVR, SteamVR's own files and SSH to a Steam Frame run there: `steamvr`, `settings`, `watch`, `overlay` (listing), `view screenshot`, `chaperone`, `caption check` (without `--view`), `logs` (SteamVR's logs), `frame`, `hmd` (without `--with-driver`), `controller dashboard status`, `soak`, `upgrade channel`, `asr`, `tts`, `suite` and `profiles`. Steam is looked for in `~/.steam/steam`, `~/.local/share/Steam` and the Flatpak folder, and started with `steam` on `PATH`.
+`pip install .` and every command run on Linux too. What each part uses:
 
-What needs Windows says so and exits with 1 (in JSON: `"status": "unsupported"` with `unsupported_on`, which `suite` counts as unsupported rather than failed): `app press`/`type` and `caption sample` (UI Automation), `audio` (WASAPI loopback), `view open`/`close`/`save` and `caption check --view` (window capture), `upgrade check` (the Windows installer and its registry keys), and the virtual controller driver with what uses it (`driver build`/`register`/`run`, `controller`, `overlay press`, `hmd --with-driver`). `app status`/`stop`/`start --exe` run on Linux, but the profile's install path is a Windows one.
+| Part | Windows | Linux |
+|---|---|---|
+| Processes and Steam | `tasklist`, `taskkill`, the registry | `/proc` and signals; Steam in `~/.steam/steam`, `~/.local/share/Steam` or the Flatpak folder, started with `steam` on `PATH`. SteamVR is quit with SIGTERM to vrmonitor |
+| Starting SteamVR | through Steam | through Steam, which has to be running and signed in: SteamVR for Linux runs in the Steam Linux Runtime (sniper) and starts its compositor through Steam's launcher service. Process names inside it are read as on the host (`vrmonitor.exe`, see `core/host.py`) |
+| Pressing the app's buttons (`app press`/`type`/`home`, `caption sample`) | UI Automation (Windows PowerShell) | AT-SPI, through the system's Python with `gi` (`SERGULATH_ATSPI_PYTHON` to choose another). The app must not run with `NO_AT_BRIDGE=1`; `app start` takes it out. WebKitGTK shows a `<details>` fold's `<summary>` with no role; it is pressed like WebView2's button |
+| Window capture (`view open`/`close`/`save`, `caption check --view`) | PrintWindow | Xlib (`libX11`, `XGetImage`): the VR View (SteamVR's Qt has only xcb) and the null driver's window (vrcompositor-launcher.sh sets `SDL_VIDEODRIVER=x11`) are X11 windows, through XWayland on a Wayland desktop. Without `DISPLAY` these say they are not available |
+| `audio` | WASAPI loopback (PyAudioWPatch) | `pactl` lists, `parec` records (PulseAudio, or PipeWire with pipewire-pulse): a playback device is a sink, read through its monitor. ASTAROT's virtual microphone route is a sink too ("VRCT Managed TTS Input", `vrct.managed.tts`, from 0.6.x) |
+| Virtual controller driver | `bin/win64/driver_sergulath.dll` | `bin/linux64/driver_sergulath.so`. Build it on the PC that runs SteamVR (the runtime uses the host's C library when it is newer); keep the checkout under the home folder, which the runtime shares |
+| App profile | `%LOCALAPPDATA%\ASTAROT` | `[app.linux]`: the deb/rpm install `/opt/astarot/astarot`, logs in `$XDG_CONFIG_HOME/astarot/logs`. An AppImage or an unpacked tar.gz is given with `--exe` or `SERGULATH_APP_EXE`. A check's settings folder also holds the Linux data folder (`ASTAROT_DATA_DIR`) |
+| `upgrade check` | setup.exe or ZIP; HKCU snapshot | the release's tar.gz unpacked over the older version (`[upgrade.linux]`), its version from build-manifest.json, the main window found through AT-SPI |
+
+On a system that is neither, these parts say they are not available and exit with 1 (in JSON: `"status": "unsupported"` with `unsupported_on`, which `suite` counts as unsupported rather than failed).
+
+Tried on 2026-11-29 (CachyOS, KDE Plasma 6.8.3 on Wayland, SteamVR 2.19.1 beta, Python 3.14.10): the unit tests (also on Python 3.11.18); building and staging the driver (it exports `HmdDriverFactory`) and registering it with `vrpathreg`, which left the rest of `openvrpaths.vrpath` unchanged; `steamvr status` reading vrmonitor inside the runtime and the version from its log, and SteamVR's processes ending after SIGTERM to vrmonitor; `audio devices` and `audio check` through PipeWire (a 2-second tone into a temporary null sink: 2020 ms of sound); `app start`/`stop`/`status`, `app press`, `caption sample start`/`stop` and `app home` through AT-SPI on a Linux build of ASTAROT 0.7.0-beta.2; `upgrade check` with tar.gz packages; Xlib window listing and capture on an XWayland. Not tried: anything with SteamVR running. Steam on that PC was not signed in, and SteamVR started on its own (`bin/vrstartup.sh`) stopped because its compositor could not start without Steam. So the OpenVR commands (`watch`, `overlay`, `view screenshot`, `chaperone`, `hmd`), the driver loaded by vrserver with `controller` and `overlay press`, and capturing SteamVR's own windows are not yet measured on Linux.
 
 ## Contributing
 

@@ -217,7 +217,7 @@ class AppStartTest(unittest.TestCase):
             class Proc:
                 pid = 4242
 
-            def popen(argv, cwd=None, env=None, creationflags=0):
+            def popen(argv, cwd=None, env=None, **kwargs):
                 started["env"] = env
                 return Proc()
 
@@ -233,6 +233,7 @@ class AppStartTest(unittest.TestCase):
             self.assertEqual(config["OSC_IP_ADDRESS"], "127.0.0.2")
             self.assertEqual(started["env"]["VRCT_CONFIG_DIR"], str(Path(root).resolve()))
             self.assertEqual(started["env"]["ASTAROT_CONFIG_DIR"], str(Path(root).resolve()))
+            self.assertEqual(started["env"]["ASTAROT_DATA_DIR"], str(Path(root).resolve() / "data"))
             code, _, err = _run(["app", "start", "--fresh"])
             self.assertEqual(code, output.USAGE)
             self.assertIn("never written", err)

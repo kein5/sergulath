@@ -2,7 +2,7 @@
 
 **Sergulath's Emulation, Recording, Gauging & Unattended-Launch Automation Testing Harness**
 
-SteamVR のオーバーレイを使うアプリを、Windows の PC から実機のヘッドセット（まずは Steam Frame）で動かして確かめるための道具です。SteamVR の状態と設定、VR表示、オーバーレイの画素、機器の追跡を扱います。人がかぶらなくても確かめられるように、仮想の機器（ヘッドセット1台とコントローラー2本）も出します。
+SteamVR のオーバーレイを使うアプリを、Windows か Linux の PC から実機のヘッドセット（まずは Steam Frame）で動かして確かめるための道具です。SteamVR の状態と設定、VR表示、オーバーレイの画素、機器の追跡を扱います。人がかぶらなくても確かめられるように、仮想の機器（ヘッドセット1台とコントローラー2本）も出します。
 
 [English](../README.md)
 
@@ -23,8 +23,8 @@ SERGULATH はコマンドラインの道具です。できることはすべて 
 ## 使い方
 
 ```sh
-pip install .            # Python 3.11 以降、Windows
-pip install .[audio]     # `sergulath audio` も使う（PyAudioWPatch）
+pip install .            # Python 3.11 以降、Windows か Linux（[Linux](#linux) を参照）
+pip install .[audio]     # Windows で `sergulath audio` も使う（PyAudioWPatch。Linux ではパッケージは要らない）
 
 sergulath steamvr status                   # SteamVR が動いているか、状態ウィンドウ、版、ヘッドセットとコントローラーの状態
 sergulath profiles                         # 同梱のアプリのプロファイルと、オーバーレイのキー
@@ -58,7 +58,7 @@ sergulath caption check --line multi
 sergulath caption sample stop               # サンプルを止め、設定のウィンドウを閉じる
 ```
 
-仕組み：アプリの実行ファイルをもう一度起動すると、動いているアプリに引き継がれ、そのアプリがメイン画面を出します（アプリは1つのまま）。そのあと、Windows の UI Automation でボタンをアクセシビリティ上の名前で押します。名前はプロファイルに UI の言語ごとに書いてあります（ASTAROT は `[ui.ja]`）。名前はまずメイン画面で探し、なければアプリのほかのウィンドウ（`[app.other_windows]`）で探します。ASTAROT 0.7.0-beta.3 からは、設定が「ASTAROTの設定」という別のウィンドウで開きます。`caption sample stop` と `app home` は、そのウィンドウを「設定を閉じる」ボタンで閉じます。サンプルはアプリ自身の機能で、設定のページを開いている間、字幕を1秒ごとに送ります。設定は変えません。`caption check` は字幕のオーバーレイが表示中で、透明でなく（字幕は最後の行から数秒で消えます）、描かれているかを読みます。VR表示に字幕が映るのは、ヘッドセットが位置を出している間だけです。机に置いた Steam Frame は位置を見失って VR表示が一色になり、`--view` はそれを空の画像として記録します。誰もかぶらずに字幕を見るには、仮想のヘッドセットの映像から切り出します（[人がかぶらない確認](#人がかぶらない確認)）。
+仕組み：アプリの実行ファイルをもう一度起動すると、動いているアプリに引き継がれ、そのアプリがメイン画面を出します（アプリは1つのまま）。そのあと、Windows の UI Automation（Linux では AT-SPI）でボタンをアクセシビリティ上の名前で押します。名前はプロファイルに UI の言語ごとに書いてあります（ASTAROT は `[ui.ja]`）。名前はまずメイン画面で探し、なければアプリのほかのウィンドウ（`[app.other_windows]`）で探します。ASTAROT 0.7.0-beta.3 からは、設定が「ASTAROTの設定」という別のウィンドウで開きます。`caption sample stop` と `app home` は、そのウィンドウを「設定を閉じる」ボタンで閉じます。サンプルはアプリ自身の機能で、設定のページを開いている間、字幕を1秒ごとに送ります。設定は変えません。`caption check` は字幕のオーバーレイが表示中で、透明でなく（字幕は最後の行から数秒で消えます）、描かれているかを読みます。VR表示に字幕が映るのは、ヘッドセットが位置を出している間だけです。机に置いた Steam Frame は位置を見失って VR表示が一色になり、`--view` はそれを空の画像として記録します。誰もかぶらずに字幕を見るには、仮想のヘッドセットの映像から切り出します（[人がかぶらない確認](#人がかぶらない確認)）。
 
 `watch`、`overlay`、`profiles`、`caption check` は読み取りだけをします。`caption sample` はアプリ自身のサンプルのボタンを押します。`watch` と `overlay` はすでに動いている SteamVR（`vrserver` と `vrcompositor`）にバックグラウンドの OpenVR クライアントとしてつなぎます。
 
@@ -66,10 +66,11 @@ sergulath caption sample stop               # サンプルを止め、設定の�
 
 ## オーバーレイを押す
 
-仮想コントローラーのドライバー（`driver/`。Rust で書いた SteamVR のドライバーの DLL）は、SteamVR に左手と右手のコントローラーを出します。SERGULATH は 127.0.0.1 の UDP でそれを動かし、ボタンを押します。登録するのは確認のあいだだけで（守ること 3）、`controller connect` を送るまでデバイスを足しません。
+仮想コントローラーのドライバー（`driver/`。Rust で書いた SteamVR のドライバーで、Windows では DLL、Linux では共有ライブラリー）は、SteamVR に左手と右手のコントローラーを出します。SERGULATH は 127.0.0.1 の UDP でそれを動かし、ボタンを押します。登録するのは確認のあいだだけで（守ること 3）、`controller connect` を送るまでデバイスを足しません。
 
 ```sh
 sergulath driver build --toolchain 1.100.0-x86_64-pc-windows-gnu   # 最初に1回。build/driver/sergulath に置く
+# （Linux では `sergulath driver build`。bin/linux64/driver_sergulath.so に置く）
 sergulath driver register --restart       # SteamVR はドライバーを起動のときに読む。状態の窓から終了し、Steam から起動し直す
 sergulath controller connect --hand left
 sergulath controller pose --hand left --position -0.2 1.1 -0.4   # ランチャーは左手に付く
@@ -181,24 +182,30 @@ VR表示にシーンが映るのは、ヘッドセットが位置を出してい
 
 ## 必要なもの
 
-- SteamVR が入った Windows 10 または 11（CI は単体テストを Windows と Linux で動かす）
+- SteamVR が入った Windows 10、11 か Linux（x86-64）（CI は単体テストを Windows と Linux で動かす）
 - クライアントの道具には Python 3.11 以降と [pyopenvr](https://github.com/cmbruns/pyopenvr)
-- `sergulath audio` には PyAudioWPatch（`pip install .[audio]`）。読み上げの確認には仮想のオーディオケーブル（VB-CABLE で確かめた）
-- 仮想コントローラーのドライバーには Rust のツールチェーン（C++ のコンパイラーは要らない。ドライバーが自分で vtable を作る）。CI は Windows と Linux でビルドと試験をする。SteamVR で試したのは Windows だけ
+- `sergulath audio` には、Windows では PyAudioWPatch（`pip install .[audio]`）と、読み上げの確認に仮想のオーディオケーブル（VB-CABLE で確かめた）。Linux では `pactl` と `parec`（libpulse）と、PulseAudio か PipeWire
+- Linux でアプリのボタンを押すには、システムの Python で使える AT-SPI の Python バインディング（python-gobject と at-spi2-core。Debian では python3-gi と gir1.2-atspi-2.0）。ウィンドウの撮影には X のディスプレイ（Wayland のデスクトップでは XWayland）と libX11
+- 仮想コントローラーのドライバーには Rust のツールチェーン（C++ のコンパイラーは要らない。ドライバーが自分で vtable を作る）。CI は Windows と Linux でビルド、試験、配置をする。SteamVR で試したのは Windows だけ
 
 ### Linux
 
-Linux でも `pip install .` でインストールでき、コマンドラインが動きます。Linux で動くのは、OpenVR、SteamVR のファイル、Steam Frame への SSH だけを使うコマンドです。`steamvr`、`settings`、`watch`、`overlay`（一覧）、`view screenshot`、`chaperone`、`caption check`（`--view` なし）、`logs`（SteamVR のログ）、`frame`、`hmd`（`--with-driver` なし）、`controller dashboard status`、`soak`、`upgrade channel`、`asr`、`tts`、`suite`、`profiles` がこれに当たります。Steam は `~/.steam/steam`、`~/.local/share/Steam`、Flatpak のフォルダーの順に探し、`PATH` にある `steam` で起動します。
+Linux でも `pip install .` でインストールでき、すべてのコマンドが動きます。部分ごとに使うものは次のとおりです。
 
-Windows が必要な機能は、使えないことを表示して終了コード 1 で終わります。JSON では `"status": "unsupported"` と `unsupported_on` を出力し、`suite` は失敗ではなく未対応として数えます。該当するのは次の機能です。
+| 部分 | Windows | Linux |
+|---|---|---|
+| プロセスと Steam | `tasklist`、`taskkill`、レジストリ | `/proc` とシグナル。Steam は `~/.steam/steam`、`~/.local/share/Steam`、Flatpak のフォルダーの順に探し、`PATH` にある `steam` で起動する。SteamVR は vrmonitor に SIGTERM を送って終わらせる |
+| SteamVR の起動 | Steam を通す | Steam を通す。Steam が動いていて、サインインしている必要がある。Linux の SteamVR は Steam Linux Runtime（sniper）の中で動き、compositor を Steam の launcher service を通して起動するため。中のプロセス名もホストと同じように読める（`vrmonitor.exe`。`core/host.py` を参照） |
+| アプリのボタンを押す（`app press`、`type`、`home`、`caption sample`） | UI Automation（Windows PowerShell） | AT-SPI。システムの Python の `gi` を使う（別の Python は `SERGULATH_ATSPI_PYTHON` で指定）。アプリは `NO_AT_BRIDGE=1` なしで動かす必要があり、`app start` はこの変数を外す。WebKitGTK は `<details>` の `<summary>` に役割を付けないので、WebView2 のボタンと同じように押す |
+| ウィンドウの撮影（`view open`、`close`、`save`、`caption check --view`） | PrintWindow | Xlib（`libX11` の `XGetImage`）。VR表示（SteamVR の Qt は xcb しか持たない）とヌルドライバーの窓（vrcompositor-launcher.sh が `SDL_VIDEODRIVER=x11` を設定する）は X11 の窓で、Wayland のデスクトップでは XWayland を通る。`DISPLAY` がなければ使えないと表示する |
+| `audio` | WASAPI ループバック（PyAudioWPatch） | `pactl` で一覧を取り、`parec` で録る（PulseAudio、または pipewire-pulse を入れた PipeWire）。再生デバイスはシンクで、そのモニターから読む。ASTAROT の仮想マイクの経路もシンク（0.6.x からの「VRCT Managed TTS Input」、`vrct.managed.tts`） |
+| 仮想コントローラーのドライバー | `bin/win64/driver_sergulath.dll` | `bin/linux64/driver_sergulath.so`。SteamVR を動かす PC でビルドする（ランタイムはホストの C ライブラリーのほうが新しければそれを使う）。チェックアウトはホームフォルダーの下に置く（ランタイムはホームフォルダーを共有する） |
+| アプリのプロファイル | `%LOCALAPPDATA%\ASTAROT` | `[app.linux]`：deb と rpm のインストール先 `/opt/astarot/astarot`、ログは `$XDG_CONFIG_HOME/astarot/logs`。AppImage や展開した tar.gz は `--exe` か `SERGULATH_APP_EXE` で指定する。確認用の設定フォルダーには Linux のデータフォルダー（`ASTAROT_DATA_DIR`）も入れる |
+| `upgrade check` | setup.exe か ZIP。HKCU のスナップショット | リリースの tar.gz を古い版の上に展開する（`[upgrade.linux]`）。版は build-manifest.json から読み、メイン画面は AT-SPI で探す |
 
-- UI Automation を使う `app press`、`app type`、`caption sample`
-- WASAPI ループバックを使う `audio`
-- ウィンドウを撮影する `view open`、`view close`、`view save`、`caption check --view`
-- Windows のインストーラーとそのレジストリキーを扱う `upgrade check`
-- 仮想コントローラーのドライバーと、それを使う `driver build`、`driver register`、`driver run`、`controller`、`overlay press`、`hmd --with-driver`
+Windows でも Linux でもないシステムでは、これらの部分は使えないことを表示して終了コード 1 で終わります（JSON では `"status": "unsupported"` と `unsupported_on`。`suite` は失敗ではなく未対応として数えます）。
 
-`app status`、`app stop`、`app start --exe` は Linux でも動きます。ただし、プロファイルに書いてあるインストール先は Windows のパスです。
+2026-11-29 に試した範囲（CachyOS、Wayland の KDE Plasma 6.8.3、SteamVR 2.19.1 beta、Python 3.14.10）：単体テスト（Python 3.11.18 でも）。ドライバーのビルドと配置（`HmdDriverFactory` を公開している）と、`vrpathreg` での登録（`openvrpaths.vrpath` のほかの項目は変わらなかった）。`steamvr status` がランタイムの中の vrmonitor とログの版を読めること、vrmonitor に SIGTERM を送ると SteamVR のプロセスが終わること。PipeWire での `audio devices` と `audio check`（一時的なヌルシンクに 2 秒の音を流して、2020 ms の音を検出）。ASTAROT 0.7.0-beta.2 の Linux 版での、AT-SPI を通した `app start`、`stop`、`status`、`app press`、`caption sample start`、`stop`、`app home`。tar.gz での `upgrade check`。XWayland での Xlib によるウィンドウの一覧と撮影。試していないもの：SteamVR を動かして行うことすべて。その PC の Steam はサインインしておらず、単独で起動した SteamVR（`bin/vrstartup.sh`）は、Steam なしでは compositor を起動できずに止まった。そのため、OpenVR のコマンド（`watch`、`overlay`、`view screenshot`、`chaperone`、`hmd`）、vrserver に読み込ませたドライバーと `controller`、`overlay press`、SteamVR 自身のウィンドウの撮影は、Linux ではまだ測っていない。
 
 ## 変更の入れ方
 

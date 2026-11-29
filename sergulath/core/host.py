@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 WINDOWS = sys.platform == "win32"
+LINUX = sys.platform.startswith("linux")
 
 
 def system_name() -> str:
@@ -41,6 +42,23 @@ class NotSupportedHere(RuntimeError):
 def require_windows(feature: str, why: str) -> None:
     if not WINDOWS:
         raise NotSupportedHere(feature, why)
+
+
+# ---- paths -----------------------------------------------------------------------------------
+
+_XDG_DEFAULTS = {"XDG_CONFIG_HOME": ".config", "XDG_DATA_HOME": ".local/share", "XDG_STATE_HOME": ".local/state",
+                 "XDG_CACHE_HOME": ".cache"}
+
+
+def expand_path(text: str) -> Path:
+    """A profile's path with its variables filled in: `%LOCALAPPDATA%` on Windows; `~` and
+    `${XDG_CONFIG_HOME}` and the other XDG folders on Linux, with their defaults when unset."""
+    if not WINDOWS:
+        home = Path.home()
+        for name, default in _XDG_DEFAULTS.items():
+            value = os.environ.get(name) or str(home / default)
+            text = text.replace("${" + name + "}", value).replace("$" + name, value)
+    return Path(os.path.expanduser(os.path.expandvars(text)))
 
 
 # ---- processes -----------------------------------------------------------------------------
@@ -161,6 +179,20 @@ def process_path(pid: int) -> Path | None:
         return None
 
 
+def maps_file(pid: int, path: Path) -> bool:
+    """Whether a Linux process has this file mapped (a loaded shared library), from /proc/PID/maps.
+
+    A process in the Steam Linux Runtime sees the home folder at the same path, so the path it
+    maps is the host's path."""
+    want = os.path.realpath(path)
+    try:
+        with open(f"/proc/{pid}/maps", encoding="utf-8", errors="replace") as maps:
+            return any(line.rstrip("\n").endswith(" " + want) or line.rstrip("\n").endswith(" " + want + " (deleted)")
+                       for line in maps)
+    except OSError:
+        return False
+
+
 def end(names: list[str], force: bool = False, with_children: bool = False) -> None:
     """Ask processes to end by name (Windows: taskkill; Linux: SIGTERM, or SIGKILL with force)."""
     if WINDOWS:
@@ -178,6 +210,29 @@ def end(names: list[str], force: bool = False, with_children: bool = False) -> N
             os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
         except (ProcessLookupError, PermissionError):
             pass
+
+
+def spawn(command: list[str], cwd: str | None = None, env: dict | None = None) -> subprocess.Popen:
+    """Start a program that outlives this command and does not write to its output (an app under
+    check, Steam): detached on Windows; on Linux in a session of its own (its process group is
+    `end_group`'s), with its standard streams on /dev/null so stdout keeps only this command's data."""
+    if WINDOWS:
+        return subprocess.Popen(command, cwd=cwd, env=env, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+    return subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def end_group(proc: subprocess.Popen, force: bool = False) -> None:
+    """End a program started by `spawn` with everything it started (Windows: taskkill /T; Linux:
+    its process group, which its helpers share unless they made sessions of their own)."""
+    if WINDOWS:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL if force else signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 # ---- Steam -----------------------------------------------------------------------------------

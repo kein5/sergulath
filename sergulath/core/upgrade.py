@@ -4,6 +4,11 @@ and verify settings, models and normal launch in an isolated folder (ground rule
 Never touches the user's installed app or its settings. When an NSIS installer runs against the
 sandbox folder, its HKCU registry keys are snapshotted beforehand and restored in `finally`
 (ground rule 2).
+
+On Linux the package is the release's tar.gz (a folder holding the executable, the way the
+Windows ZIP is), unpacked over the older version the way a person updates that build by hand;
+the profile's `[upgrade.linux]` names the assets per version. There is no installer and no
+registry. The version comes from the folder's build-manifest.json.
 """
 
 from __future__ import annotations
@@ -11,11 +16,11 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import json
-import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.request
@@ -24,6 +29,8 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from . import app as app_core
+from . import host
 from . import overlay as overlay_core
 from . import steamvr, window_capture
 
@@ -33,6 +40,7 @@ USER_DATA_ENTRIES = frozenset({
     "config.json.lock",
     "downloaded_models",
     "logs",
+    "data",  # the Linux release builds' data folder (ASTAROT_DATA_DIR), kept inside the sandbox
     "webview",
     "telemetry_state.json",
     "voice_mute_state.json",
@@ -43,6 +51,9 @@ USER_DATA_ENTRIES = frozenset({
     "vc_runtimes",
     ".upd",
 })
+
+# The update manifest's entry for this system (latest.json `platforms`).
+MANIFEST_PLATFORM = "windows-x86_64" if sys.platform == "win32" else "linux-x86_64"
 
 DEFAULT_MODEL_FIXTURES: dict[str, bytes] = {
     "e2e-upgrade-sentinel/rev1/model.bin": b"ASTAROT-UPGRADE-SENTINEL-MODEL-V1\n" * 64,
@@ -132,7 +143,7 @@ def check_channel(
     manifest_url: str,
     from_version: str,
     channel: str = "beta",
-    platform: str = "windows-x86_64",
+    platform: str = MANIFEST_PLATFORM,
     fetch=None,
 ) -> ChannelStatus:
     fetch = fetch or fetch_json
@@ -169,8 +180,8 @@ def parse_sha256_text(text: str) -> str:
 
 
 # A release lists every asset's hash in one file (`sha256sum` format); ASTAROT 0.7 publishes
-# these instead of one `<asset>.sha256` per asset (0.6.0 has both).
-SUMS_FILES = ("SHA256SUMS-windows", "SHA256SUMS")
+# these instead of one `<asset>.sha256` per asset (0.6.0 has both), one file per system.
+SUMS_FILES = ("SHA256SUMS-windows", "SHA256SUMS") if sys.platform == "win32" else ("SHA256SUMS-linux", "SHA256SUMS")
 
 
 def parse_sha256_sums(text: str, name: str) -> str | None:
@@ -190,7 +201,7 @@ def _get_text(url: str, timeout: float = 30.0) -> str:
 
 def expected_sha256_for(url: str, sha256_url: str | None) -> str:
     """The published SHA-256 of `url`: `sha256_url` (`<asset>.sha256`) when the release has it,
-    else the release's SHA256SUMS-windows (or SHA256SUMS) next to the asset."""
+    else the release's SHA256SUMS-windows / SHA256SUMS-linux (or SHA256SUMS) next to the asset."""
     problems = []
     if sha256_url:
         try:
@@ -290,6 +301,39 @@ def read_exe_version(exe: Path) -> str | None:
     return None
 
 
+def read_manifest_version(exe: Path) -> str | None:
+    """The version in build-manifest.json next to the executable (ASTAROT's Linux builds)."""
+    try:
+        data = json.loads((exe.parent / "build-manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    version = data.get("version") if isinstance(data, dict) else None
+    return str(version) if version else None
+
+
+def read_version(exe: Path) -> str | None:
+    """The executable's version: its PE resource on Windows, build-manifest.json on Linux."""
+    return read_exe_version(exe) if sys.platform == "win32" else read_manifest_version(exe)
+
+
+def file_names(process_names: Sequence[str]) -> list[str]:
+    """Executable file names from the profile's process names: `astarot.exe` on Windows, `astarot`
+    on Linux (process names keep the Windows spelling on both, see core/host.py)."""
+    if sys.platform == "win32":
+        return list(process_names)
+    return [name[:-4] if name.lower().endswith(".exe") else name for name in process_names]
+
+
+def asset_names(templates: Sequence[str], version: str) -> list[str]:
+    """Release asset names for a version: a template may hold `{version}` (the Linux assets do)."""
+    return [t.format(version=version.removeprefix("v")) if "{version}" in t else t for t in templates]
+
+
+def is_tarball(path: Path) -> bool:
+    name = path.name.lower()
+    return path.is_file() and (name.endswith(".tar.gz") or name.endswith(".tgz"))
+
+
 def snapshot_hkcu_registry(keys: list[str], snapshot_path: Path) -> dict:
     """Snapshot HKCU registry keys before running an NSIS installer (ground rule 2)."""
     record: dict = {"taken": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "keys": {}}
@@ -376,6 +420,29 @@ def extract_zip_safe(archive: Path, dest: Path) -> Path:
     return dest
 
 
+def extract_tar_safe(archive: Path, dest: Path) -> Path:
+    """Extract a tar.gz into `dest`, refusing members that leave it, links that point out of it,
+    and devices (the "data" filter, done by hand where Python lacks it)."""
+    dest = dest.resolve()
+    dest.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(archive, "r:*") as tf:
+        if hasattr(tarfile, "data_filter"):
+            tf.extractall(dest, filter="data")
+            return dest
+        for member in tf.getmembers():
+            target = (dest / member.name).resolve()
+            if target != dest and dest not in target.parents:
+                raise ValueError(f"tar entry escapes target folder: {member.name!r}")
+            if member.islnk() or member.issym():
+                link = (target.parent / member.linkname).resolve() if member.issym() else (dest / member.linkname).resolve()
+                if link != dest and dest not in link.parents:
+                    raise ValueError(f"tar link escapes target folder: {member.name!r} -> {member.linkname!r}")
+            if member.isdev():
+                raise ValueError(f"tar entry is a device: {member.name!r}")
+        tf.extractall(dest)
+    return dest
+
+
 def _exe_names(exe_name: str | Sequence[str]) -> list[str]:
     """One executable name or several (the current name first, then older names)."""
     return [exe_name] if isinstance(exe_name, str) else list(exe_name)
@@ -409,11 +476,12 @@ def _move_entry(src: Path, dst: Path) -> None:
 
 
 def apply_package_update(install_dir: Path, source: Path, exe_name: str | Sequence[str]) -> str:
-    """Stage and apply a ZIP archive or unpacked directory into `install_dir`, keeping user data.
+    """Stage and apply a ZIP archive, a tar.gz (Linux) or unpacked directory into `install_dir`,
+    keeping user data.
 
     Mirrors ASTAROT's NSIS commit staging (`install_dir/.upd/new`, `.upd/old`): rolls back any
     replaced entries if a move fails, and never overwrites or removes `USER_DATA_ENTRIES`.
-    Returns the delivery kind (`local_zip` or `local_dir`).
+    Returns the delivery kind (`local_zip`, `local_tar` or `local_dir`).
     """
     install_dir = install_dir.resolve()
     install_dir.mkdir(parents=True, exist_ok=True)
@@ -429,6 +497,10 @@ def apply_package_update(install_dir: Path, source: Path, exe_name: str | Sequen
         extract_zip_safe(source, staged)
         payload = _resolve_payload_root(staged, exe_name)
         delivery = "local_zip"
+    elif is_tarball(source):
+        extract_tar_safe(source, staged)
+        payload = _resolve_payload_root(staged, exe_name)
+        delivery = "local_tar"
     elif source.is_dir():
         src_root = _resolve_payload_root(source, exe_name)
         for item in src_root.iterdir():
@@ -563,17 +635,24 @@ def verify_models(install_dir: Path, models_dir_name: str, expected_hashes: dict
 
 
 def stop_process_tree(proc: subprocess.Popen) -> None:
-    if proc.poll() is not None:
+    """End the app started by `boot_and_verify` and its helpers (sidecars, speech servers)."""
+    if proc.poll() is not None and sys.platform == "win32":
         return
-    if sys.platform == "win32":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
-    else:
-        proc.terminate()
+    host.end_group(proc)  # on Linux also when the main process is gone: its helpers may remain
     try:
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
+        host.end_group(proc, force=True)
         proc.kill()
         proc.wait(timeout=5)
+
+
+def main_window_up(pid: int, title: str) -> bool:
+    """Whether the process shows its main window: Win32 on Windows; on Linux the accessibility
+    bus (AT-SPI), which sees the app's windows under Wayland as well as X11."""
+    if sys.platform == "win32":
+        return any(w.pid == pid and w.title == title and w.visible for w in window_capture.windows())
+    return app_core.main_window_shown(pid, title)
 
 
 def boot_and_verify(
@@ -589,27 +668,17 @@ def boot_and_verify(
 
     Returns `(launched_ok, overlay_ok, reason)`.
     """
-    env = dict(os.environ)
-    resolved = str(settings_dir.resolve())
-    env.update(
-        ASTAROT_CONFIG_DIR=resolved,
-        VRCT_CONFIG_DIR=resolved,
-        WEBVIEW2_USER_DATA_FOLDER=str((settings_dir / "webview").resolve()),
-    )
-    proc = subprocess.Popen(
-        [str(exe)],
-        cwd=str(exe.parent),
-        env=env,
-        creationflags=getattr(subprocess, "DETACHED_PROCESS", 0),
-    )
+    env = app_core.launch_env()
+    env.update(app_core.isolated_env(settings_dir))
+    proc = host.spawn([str(exe)], cwd=str(exe.parent), env=env)
     try:
         deadline = time.monotonic() + boot_timeout_s
-        window_seen = not check_window or sys.platform != "win32"
+        window_seen = not check_window
         while time.monotonic() < deadline:
             if proc.poll() is not None:
                 return False, False, f"process exited early with code {proc.returncode}"
             if not window_seen:
-                if any(w.pid == proc.pid and w.title == window_title and w.visible for w in window_capture.windows()):
+                if main_window_up(proc.pid, window_title):
                     window_seen = True
                     break
             else:
@@ -700,18 +769,19 @@ def run_upgrade_check(
     """Run the isolated upgrade check end-to-end."""
     fetch = fetch or fetch_json
     download = download or download_verified
-    version_reader = version_reader or read_exe_version
+    version_reader = version_reader or read_version
     boot_runner = boot_runner or boot_and_verify
     installer_runner = installer_runner or apply_installer_update
     app_info = profile["app"]
     up_info = profile.get("upgrade", {})
-    exe_name = app_info["process"]
     # Names an older version used (0.6 and earlier: vrct-vox.exe); the current name comes first.
-    exe_names = [exe_name, *app_info.get("legacy_process", [])]
+    # As file names: on Linux without ".exe".
+    exe_names = file_names([app_info["process"], *app_info.get("legacy_process", [])])
+    exe_name = exe_names[0]
     window_title = app_info["main_window_title"]
     repository = up_info.get("repository", "kein5/astarot")
     package_asset = up_info.get("package_asset", "ASTAROT.zip")
-    base_package_assets = [package_asset, *up_info.get("legacy_package_assets", [])]
+    package_templates = [package_asset, *up_info.get("legacy_package_assets", [])]
     models_dir_name = up_info.get("models_dir", "downloaded_models")
     registry_keys = list(up_info.get("registry_keys", []))
     base_settings = dict(app_info.get("check_settings", {}))
@@ -741,7 +811,7 @@ def run_upgrade_check(
                 work_dir=str(work_dir), reason=f"local target package does not exist: {target_source}",
             )
         delivery = "local_installer" if target_source.suffix.lower() == ".exe" else (
-            "local_zip" if target_source.is_file() else "local_dir"
+            "local_tar" if is_tarball(target_source) else "local_zip" if target_source.is_file() else "local_dir"
         )
         report_stage("resolve", delivery=delivery, target=str(target_source))
     else:
@@ -799,7 +869,7 @@ def run_upgrade_check(
         # The asset is named after the app at that version, so try the current name, then older ones.
         source_old = None
         download_error: Exception | None = None
-        for asset in base_package_assets:
+        for asset in asset_names(package_templates, from_version):
             old_url = _github_release_asset_url(repository, from_version, asset)
             old_dest = cache / f"v{from_version}" / asset
             try:
@@ -856,7 +926,7 @@ def run_upgrade_check(
                 target_source = download(dl_url, cache / f"v{channel_status.channel_version}" / dl_name, sha256_url=dl_url + ".sha256")
             else:
                 target_error: Exception | None = None
-                for asset in base_package_assets:
+                for asset in asset_names(package_templates, channel_status.channel_version):
                     dl_url = _github_release_asset_url(repository, channel_status.channel_version, asset)
                     try:
                         target_source = download(dl_url, cache / f"v{channel_status.channel_version}" / asset, sha256_url=dl_url + ".sha256")

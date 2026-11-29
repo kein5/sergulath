@@ -5,6 +5,10 @@ and removed afterwards, so it never stays in an ordinary VR session. SteamVR loa
 it starts, so registering or removing takes effect at the next start; `restart_steamvr` quits
 SteamVR through its status window and starts it again through Steam.
 
+The driver is a DLL in `bin/win64` on Windows and a shared library in `bin/linux64` on Linux,
+built from the same sources. On Linux SteamVR runs inside the Steam Linux Runtime (a container
+that shares the home folder), so the staged folder has to be under the home folder.
+
 Even while registered, the driver adds no device until asked (`connect`).
 """
 
@@ -27,8 +31,18 @@ REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "driver"
 STAGE = REPO / "build" / "driver" / NAME
 TARGET = REPO / "build" / "driver-target"
-DLL_NAME = "driver_sergulath.dll"
 STEAMVR_APP_ID = "250820"
+
+# Where SteamVR looks for a driver's binary in its folder, and what cargo names it.
+if host.WINDOWS:
+    PLATFORM_FOLDER, DLL_NAME, CARGO_OUTPUT = "win64", "driver_sergulath.dll", "driver_sergulath.dll"
+else:
+    PLATFORM_FOLDER, DLL_NAME, CARGO_OUTPUT = "linux64", "driver_sergulath.so", "libdriver_sergulath.so"
+
+
+def binary(folder: Path = STAGE) -> Path:
+    """The driver's binary inside a staged driver folder (bin/win64 or bin/linux64)."""
+    return folder / "bin" / PLATFORM_FOLDER / DLL_NAME
 
 
 class DriverNotLoaded(RuntimeError):
@@ -144,12 +158,18 @@ def vrpathreg() -> Path:
     raise DriverError("SteamVR's vrpathreg was not found (no runtime in openvrpaths.vrpath)")
 
 
-WINDOWS_ONLY = "the virtual controller driver is built and staged as a Windows DLL (bin/win64) only"
+UNSUPPORTED = "the virtual controller driver is built only as a Windows DLL (bin/win64) or a Linux library (bin/linux64)"
+
+
+def require_supported() -> None:
+    """The driver exists for Windows and Linux on x86-64 only (SteamVR's win64 and linux64)."""
+    if not (host.WINDOWS or host.LINUX):
+        raise host.NotSupportedHere("the virtual controller driver", UNSUPPORTED)
 
 
 def register(folder: Path = STAGE) -> None:
-    host.require_windows("the virtual controller driver", WINDOWS_ONLY)
-    if not (folder / "bin" / "win64" / DLL_NAME).is_file():
+    require_supported()
+    if not binary(folder).is_file():
         raise DriverError(f"no driver at {folder}: run `sergulath driver build` first")
     subprocess.run([str(vrpathreg()), "adddriver", str(folder)], check=True, capture_output=True, timeout=30)
     if not is_registered(folder):
@@ -164,32 +184,39 @@ def unregister(folder: Path = STAGE) -> None:
 
 # ---- building ------------------------------------------------------------------------------------
 
-def build(cargo: str = "cargo", toolchain: str | None = None) -> Path:
-    """Build the driver DLL with cargo and stage the driver folder SteamVR loads (build/driver)."""
-    host.require_windows("the virtual controller driver", WINDOWS_ONLY)
+def build(cargo: str = "cargo", toolchain: str | None = None, target_dir: Path | None = None) -> Path:
+    """Build the driver with cargo and stage the driver folder SteamVR loads (build/driver).
+
+    `target_dir` is cargo's build folder (default build/driver-target, or CARGO_TARGET_DIR)."""
+    require_supported()
     if not SOURCE.is_dir():
         raise DriverError(f"no driver sources at {SOURCE}: run from a checkout of the repository")
     if steamvr_holds(STAGE):
         raise DriverError("SteamVR has the staged driver loaded; quit SteamVR (or `driver unregister --restart`) first")
     command = [cargo] + ([f"+{toolchain}"] if toolchain else []) + [
         "build", "--release", "--lib", "--manifest-path", str(SOURCE / "Cargo.toml")]
-    subprocess.run(command, check=True, env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)))
-    dll = TARGET / "release" / DLL_NAME
-    if not dll.is_file():
-        raise DriverError(f"cargo did not produce {dll}")
+    target = Path(target_dir or os.environ.get("CARGO_TARGET_DIR") or TARGET)
+    subprocess.run(command, check=True, env=dict(os.environ, CARGO_TARGET_DIR=str(target)))
+    built = target / "release" / CARGO_OUTPUT
+    if not built.is_file():
+        raise DriverError(f"cargo did not produce {built}")
+    # A new folder (new files), never written over: a loaded library must not change under vrserver.
     if STAGE.exists():
         shutil.rmtree(STAGE)
     shutil.copytree(SOURCE / NAME, STAGE)
-    (STAGE / "bin" / "win64").mkdir(parents=True, exist_ok=True)
-    shutil.copy2(dll, STAGE / "bin" / "win64" / DLL_NAME)
+    binary(STAGE).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(built, binary(STAGE))
     return STAGE
 
 
 def steamvr_holds(folder: Path) -> bool:
-    """Whether a running vrserver has this driver's DLL loaded (it cannot be replaced then)."""
-    dll = folder / "bin" / "win64" / DLL_NAME
+    """Whether a running vrserver has this driver loaded (Windows: the DLL cannot be replaced then;
+    Linux: it is in vrserver's memory maps, and a new build would not reach the running SteamVR)."""
+    dll = binary(folder)
     if not dll.is_file() or "vrserver.exe" not in steamvr.running_processes():
         return False
+    if not host.WINDOWS:
+        return any(host.maps_file(pid, dll) for pid in host.pids("vrserver.exe"))
     try:
         with dll.open("r+b"):
             return False
@@ -238,7 +265,10 @@ def start_steamvr(timeout: float = 90.0, attempts: int = 2) -> None:
         if _wait(lambda: not steamvr.missing_processes(), timeout):
             break
         if attempt == attempts:
-            raise DriverError("SteamVR did not start within %d s (%d attempts)" % (timeout, attempts))
+            hint = "" if host.WINDOWS else (
+                "; on Linux, Steam has to be running and signed in: SteamVR starts its compositor through "
+                "Steam's runtime launcher service (vrstartup-linux.txt: 'is steam-runtime-launcher-service running?')")
+            raise DriverError("SteamVR did not start within %d s (%d attempts)%s" % (timeout, attempts, hint))
         quit_steamvr()
         time.sleep(5)
     # The server takes a few seconds more before clients and drivers are ready.

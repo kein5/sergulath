@@ -3,7 +3,9 @@
 import contextlib
 import io
 import json
+import io as _io
 import os
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -21,9 +23,14 @@ def _run(argv):
     return code, out.getvalue(), err.getvalue()
 
 
+# The executables as files on this system: vrct-vox.exe and astarot.exe on Windows, vrct-vox and
+# astarot on Linux (the profile's process names keep the Windows spelling; `upgrade.file_names`).
+OLD_EXE, NEW_EXE = upgrade.file_names(["vrct-vox.exe", "astarot.exe"])
+
+
 def _make_package_zip(path: Path, version: str, extra_files: dict[str, bytes] | None = None) -> Path:
     with zipfile.ZipFile(path, "w") as zf:
-        zf.writestr("vrct-vox.exe", f"VERSION={version}\n".encode("utf-8"))
+        zf.writestr(OLD_EXE, f"VERSION={version}\n".encode("utf-8"))
         zf.writestr("_internal/runtime.txt", f"runtime-{version}\n".encode("utf-8"))
         for name, data in (extra_files or {}).items():
             zf.writestr(name, data)
@@ -53,18 +60,18 @@ class RenamedExecutableTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
             install = root / "install"
-            names = ["astarot.exe", "vrct-vox.exe"]
+            names = [NEW_EXE, OLD_EXE]
             old_zip = _make_package_zip(root / "old.zip", "0.6.0")
             new_zip = root / "new.zip"
             with zipfile.ZipFile(new_zip, "w") as zf:
-                zf.writestr("astarot.exe", b"VERSION=0.7.0-beta.1\n")
+                zf.writestr(NEW_EXE, b"VERSION=0.7.0-beta.1\n")
                 zf.writestr("_internal/runtime.txt", b"runtime-0.7.0-beta.1\n")
             upgrade.apply_package_update(install, old_zip, names)
-            self.assertEqual(upgrade.find_exe(install, names), install / "vrct-vox.exe")
+            self.assertEqual(upgrade.find_exe(install, names), install / OLD_EXE)
             upgrade.apply_package_update(install, new_zip, names)
-            self.assertEqual(upgrade.find_exe(install, names), install / "astarot.exe")
-            self.assertFalse((install / "vrct-vox.exe").exists(), "stale old executable is removed")
-            self.assertEqual(_fake_version_reader(install / "astarot.exe"), "0.7.0-beta.1")
+            self.assertEqual(upgrade.find_exe(install, names), install / NEW_EXE)
+            self.assertFalse((install / OLD_EXE).exists(), "stale old executable is removed")
+            self.assertEqual(_fake_version_reader(install / NEW_EXE), "0.7.0-beta.1")
 
     def test_full_upgrade_check_crosses_rename(self):
         profile = profiles.load("astarot")
@@ -79,7 +86,7 @@ class RenamedExecutableTest(unittest.TestCase):
             old_zip = _make_package_zip(root / "VRCT-VOX.zip", "0.6.0")
             new_zip = root / "ASTAROT.zip"
             with zipfile.ZipFile(new_zip, "w") as zf:
-                zf.writestr("astarot.exe", b"VERSION=0.7.0-beta.1\n")
+                zf.writestr(NEW_EXE, b"VERSION=0.7.0-beta.1\n")
                 zf.writestr("_internal/runtime.txt", b"runtime-0.7.0-beta.1\n")
             result = upgrade.run_upgrade_check(
                 profile=profile,
@@ -91,7 +98,7 @@ class RenamedExecutableTest(unittest.TestCase):
                 boot_runner=fake_boot,
             )
         self.assertEqual(result.status, "pass", result.reason)
-        self.assertEqual(boots, [("vrct-vox.exe", "0.6.0"), ("astarot.exe", "0.7.0-beta.1")])
+        self.assertEqual(boots, [(OLD_EXE, "0.6.0"), (NEW_EXE, "0.7.0-beta.1")])
 
     def test_package_without_any_known_name_is_refused(self):
         with tempfile.TemporaryDirectory() as root:
@@ -100,7 +107,7 @@ class RenamedExecutableTest(unittest.TestCase):
             with zipfile.ZipFile(bad, "w") as zf:
                 zf.writestr("other.exe", b"x")
             with self.assertRaises(ValueError):
-                upgrade.apply_package_update(root / "install", bad, ["astarot.exe", "vrct-vox.exe"])
+                upgrade.apply_package_update(root / "install", bad, [NEW_EXE, OLD_EXE])
 
 
 class PackageUpdateTest(unittest.TestCase):
@@ -110,10 +117,10 @@ class PackageUpdateTest(unittest.TestCase):
             install = root / "install"
             old_zip = _make_package_zip(root / "old.zip", "0.6.0")
             new_zip = _make_package_zip(root / "new.zip", "0.6.1-beta.1")
-            upgrade.apply_package_update(install, old_zip, "vrct-vox.exe")
+            upgrade.apply_package_update(install, old_zip, OLD_EXE)
             hashes = upgrade.seed_state(install, {"UI_LANGUAGE": "ja"}, {"TRANSPARENCY": 87})
-            upgrade.apply_package_update(install, new_zip, "vrct-vox.exe")
-            self.assertEqual(_fake_version_reader(install / "vrct-vox.exe"), "0.6.1-beta.1")
+            upgrade.apply_package_update(install, new_zip, OLD_EXE)
+            self.assertEqual(_fake_version_reader(install / OLD_EXE), "0.6.1-beta.1")
             self.assertEqual((install / "_internal" / "runtime.txt").read_text(encoding="utf-8").strip(), "runtime-0.6.1-beta.1")
             self.assertTrue(upgrade.verify_settings(install, {"UI_LANGUAGE": "ja", "TRANSPARENCY": 87})[0])
             self.assertTrue(upgrade.verify_models(install, "downloaded_models", hashes)[0])
@@ -133,17 +140,17 @@ class PackageUpdateTest(unittest.TestCase):
             root = Path(root)
             install = root / "install"
             old_zip = _make_package_zip(root / "old.zip", "0.6.0")
-            upgrade.apply_package_update(install, old_zip, "vrct-vox.exe")
+            upgrade.apply_package_update(install, old_zip, OLD_EXE)
             hashes = upgrade.seed_state(install, {"UI_LANGUAGE": "ja"}, {"TRANSPARENCY": 87})
 
             src_dir = root / "local_build"
             (src_dir / "_internal").mkdir(parents=True)
-            (src_dir / "vrct-vox.exe").write_text("VERSION=0.6.1-beta.1\n", encoding="utf-8")
+            (src_dir / OLD_EXE).write_text("VERSION=0.6.1-beta.1\n", encoding="utf-8")
             (src_dir / "_internal" / "runtime.txt").write_text("runtime-dir\n", encoding="utf-8")
             # Even if the source folder contains its own config.json, sandbox user data must stay untouched.
             (src_dir / "config.json").write_text('{"TRANSPARENCY": 100}', encoding="utf-8")
 
-            delivery = upgrade.apply_package_update(install, src_dir, "vrct-vox.exe")
+            delivery = upgrade.apply_package_update(install, src_dir, OLD_EXE)
             self.assertEqual(delivery, "local_dir")
             self.assertTrue(upgrade.verify_settings(install, {"TRANSPARENCY": 87})[0])
             self.assertTrue(upgrade.verify_models(install, "downloaded_models", hashes)[0])
@@ -249,6 +256,7 @@ class UpgradeFlowTest(unittest.TestCase):
         self.assertFalse(result.models_preserved)
         self.assertIn("model.bin", result.reason)
 
+    @unittest.skipUnless(host.WINDOWS, "the NSIS installer route is Windows only")
     def test_beta_channel_installer_path_snapshots_and_runs_installer(self):
         profile = profiles.load("astarot")
         manifest = {
@@ -268,7 +276,7 @@ class UpgradeFlowTest(unittest.TestCase):
 
             def fake_installer(install_dir, installer_exe, registry_keys, snapshot_path):
                 installer_calls.append((install_dir, installer_exe.name, registry_keys))
-                (install_dir / "vrct-vox.exe").write_text("VERSION=0.6.1-beta.1\n", encoding="utf-8")
+                (install_dir / OLD_EXE).write_text("VERSION=0.6.1-beta.1\n", encoding="utf-8")
 
             result = upgrade.run_upgrade_check(
                 profile=profile,
@@ -285,6 +293,79 @@ class UpgradeFlowTest(unittest.TestCase):
         self.assertEqual(result.delivery, "beta_channel")
         self.assertEqual(len(installer_calls), 1)
         self.assertEqual(installer_calls[0][1], "VRCT-VOX_setup.exe")
+
+
+def _make_package_tar(path: Path, folder: str, exe: str, version: str) -> Path:
+    """A release tar.gz the way ASTAROT's Linux builds are laid out: one folder named after the
+    app holding the executable, _internal/ and build-manifest.json."""
+    with tarfile.open(path, "w:gz") as tf:
+        for name, data in ((exe, f"VERSION={version}\n".encode()),
+                           ("_internal/runtime.txt", f"runtime-{version}\n".encode()),
+                           ("build-manifest.json", json.dumps({"schema": 1, "version": version}).encode())):
+            info = tarfile.TarInfo(f"{folder}/{name}")
+            info.size = len(data)
+            info.mode = 0o755 if name == exe else 0o644
+            tf.addfile(info, _io.BytesIO(data))
+    return path
+
+
+class LinuxPackageTest(unittest.TestCase):
+    """The Linux route: the release's tar.gz unpacked over the older version (runs everywhere)."""
+
+    def test_tar_update_crosses_the_rename_and_keeps_user_data(self):
+        profile = profiles.load("astarot")
+        boots = []
+
+        def fake_boot(exe, settings_dir, window_title, **kw):
+            boots.append((exe.name, upgrade.read_manifest_version(exe)))
+            return True, True, ""
+
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            old = _make_package_tar(root / "VRCT-VOX-0.6.0-linux-x64-release.tar.gz", "VRCT-VOX", OLD_EXE, "0.6.0")
+            new = _make_package_tar(root / "ASTAROT-0.7.0-linux-x64-release.tar.gz", "ASTAROT", NEW_EXE, "0.7.0")
+            result = upgrade.run_upgrade_check(profile=profile, work_dir=root / "work", from_path=old,
+                                               from_version="0.6.0", to_path=new,
+                                               version_reader=upgrade.read_manifest_version, boot_runner=fake_boot)
+            install = root / "work" / "install"
+            self.assertFalse((install / OLD_EXE).exists(), "the older executable name is gone")
+            self.assertEqual((install / "_internal" / "runtime.txt").read_text().strip(), "runtime-0.7.0")
+        self.assertEqual(result.status, "pass", result.reason)
+        self.assertEqual(result.delivery, "local_tar")
+        self.assertEqual((result.from_version, result.to_version), ("0.6.0", "0.7.0"))
+        self.assertEqual(boots, [(OLD_EXE, "0.6.0"), (NEW_EXE, "0.7.0")])
+
+    def test_tar_entries_leaving_the_folder_are_refused(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            bad = root / "bad.tar.gz"
+            with tarfile.open(bad, "w:gz") as tf:
+                info = tarfile.TarInfo("../escape.txt")
+                info.size = 4
+                tf.addfile(info, _io.BytesIO(b"nope"))
+            with self.assertRaises(Exception):
+                upgrade.extract_tar_safe(bad, root / "out")
+            self.assertFalse((root / "escape.txt").exists())
+
+    def test_asset_names_fill_in_the_version(self):
+        self.assertEqual(upgrade.asset_names(["ASTAROT-{version}-linux-x64-release.tar.gz", "ASTAROT.zip"], "v0.7.0"),
+                         ["ASTAROT-0.7.0-linux-x64-release.tar.gz", "ASTAROT.zip"])
+
+    def test_file_names_and_the_manifest_entry_follow_the_system(self):
+        names = upgrade.file_names(["astarot.exe", "vrct-vox.exe"])
+        if host.WINDOWS:
+            self.assertEqual(names, ["astarot.exe", "vrct-vox.exe"])
+            self.assertEqual((upgrade.MANIFEST_PLATFORM, upgrade.SUMS_FILES[0]), ("windows-x86_64", "SHA256SUMS-windows"))
+        else:
+            self.assertEqual(names, ["astarot", "vrct-vox"])
+            self.assertEqual((upgrade.MANIFEST_PLATFORM, upgrade.SUMS_FILES[0]), ("linux-x86_64", "SHA256SUMS-linux"))
+
+    def test_the_profile_names_the_linux_assets(self):
+        raw = profiles.for_platform(__import__("tomllib").loads(
+            (Path(profiles.__file__).parent / "astarot.toml").read_text(encoding="utf-8")), "linux")
+        self.assertEqual(raw["upgrade"]["package_asset"], "ASTAROT-{version}-linux-x64-release.tar.gz")
+        self.assertEqual(raw["upgrade"]["registry_keys"], [])
+        self.assertEqual(raw["upgrade"]["sentinel_settings"]["TRANSPARENCY"], 87, "subtables survive the merge")
 
 
 class UpgradeCommandTest(unittest.TestCase):

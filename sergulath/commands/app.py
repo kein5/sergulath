@@ -3,8 +3,9 @@
   app status                       Whether it runs, its process ids and executable.
   app start [--exe FILE] [--settings-dir DIR [--fresh] [--set KEY=VALUE ...]]
                                    Start it. With --settings-dir it runs with a settings folder of
-                                   its own (ASTAROT_CONFIG_DIR / VRCT_CONFIG_DIR) and a WebView2
-                                   folder inside it, so a check never touches the user's settings
+                                   its own (ASTAROT_CONFIG_DIR / VRCT_CONFIG_DIR), with the WebView2
+                                   folder (Windows) and the data folder (ASTAROT_DATA_DIR, Linux)
+                                   inside it, so a check never touches the user's settings
                                    (ground rule 4). --fresh writes DIR/config.json from the
                                    profile's [app.check_settings] (plus --set) first. Waits until
                                    its main process runs.
@@ -26,13 +27,15 @@
                                    reached.
 
 Pressing can change the app's settings: do it on an app started with --settings-dir.
+
+The executable is the profile's install path (Windows: %LOCALAPPDATA%\\ASTAROT; Linux: the deb or
+rpm's /opt/astarot), or SERGULATH_APP_EXE when set (an AppImage or an unpacked tar.gz), or --exe.
+On Linux the buttons are pressed through AT-SPI (see sergulath/core/uia.py).
 """
 
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 import time
 from pathlib import Path
 
@@ -51,7 +54,7 @@ def add_arguments(parser) -> None:
     status = sub.add_parser("status", help="whether the app runs")
     output.add_format(status)
     start = sub.add_parser("start", help="start the app")
-    start.add_argument("--exe", metavar="FILE", help="executable to start instead of the profile's")
+    start.add_argument("--exe", metavar="FILE", help="executable to start instead of the profile's (or SERGULATH_APP_EXE)")
     start.add_argument("--settings-dir", metavar="DIR", help="run with this settings folder instead of the user's")
     start.add_argument("--fresh", action="store_true", help="write DIR/config.json from the profile's check settings")
     start.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="a setting for --fresh (JSON value)")
@@ -123,7 +126,7 @@ def run(args) -> int:
                     args.format)
         return output.FAILED if left else output.OK
     if args.action in ("press", "type", "home"):
-        host.require_windows(f"app {args.action}", uia.WINDOWS_ONLY)
+        uia.require_supported(f"app {args.action}")
     if args.action == "home":
         labels = profile.get("ui", {}).get(args.lang)
         if not labels:
@@ -149,7 +152,7 @@ def run(args) -> int:
     # start
     exe = Path(args.exe).resolve() if getattr(args, "exe", None) else app_core.executable(info)
     target_process = exe.name
-    env = dict(os.environ)
+    env = app_core.launch_env()
     if args.settings_dir:
         folder = Path(args.settings_dir).resolve()
         folder.mkdir(parents=True, exist_ok=True)
@@ -160,24 +163,20 @@ def run(args) -> int:
                 key, _, value = pair.partition("=")
                 values[key] = settings_core.parse_value(value)
             config.write_text(json.dumps(values, ensure_ascii=False, indent=2), encoding="utf-8")
-        env.update(
-            ASTAROT_CONFIG_DIR=str(folder),
-            VRCT_CONFIG_DIR=str(folder),
-            WEBVIEW2_USER_DATA_FOLDER=str(folder / "webview"),
-        )
+        env.update(app_core.isolated_env(folder))
     elif args.fresh or args.set:
         output.note("--fresh and --set need --settings-dir: the user's own settings are never written")
         return output.USAGE
     if not exe.is_file():
-        hint = "" if host.WINDOWS else " (the profile's install path is a Windows one; pass --exe)"
+        hint = "" if host.WINDOWS else (" (the profile's Linux path is the deb/rpm install; for an AppImage or the "
+                                        "tar.gz pass --exe or set SERGULATH_APP_EXE)")
         output.note(f"no executable at {exe}{hint}")
         return output.FAILED
     existing = [pid for _, pid in _all_pids(names)]
     if existing and not args.settings_dir:
         output.emit({"started": False, "pids": existing}, f"{target_process} already runs", args.format)
         return output.OK
-    started = subprocess.Popen([str(exe)], cwd=str(exe.parent), env=env,
-                               creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+    started = host.spawn([str(exe)], cwd=str(exe.parent), env=env)
     deadline = time.monotonic() + args.wait
     while time.monotonic() < deadline and started.pid not in pids(target_process):
         time.sleep(0.3)

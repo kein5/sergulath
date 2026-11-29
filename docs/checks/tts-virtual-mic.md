@@ -14,6 +14,18 @@ consent comes first (ground rule 5), so `audio check` refuses a recording device
 `--allow-input` says the user agreed. The playback end is read through its loopback, which needs
 no permission. That is the route this check takes.
 
+## On Linux
+
+Linux has no cable to install: ASTAROT makes its own virtual microphone route in PipeWire, a sink
+that TTS plays into ("VRCT Managed TTS Input", `vrct.managed.tts`, on a route made by 0.6.x) and a
+source VRChat records ("VRCT Managed Virtual Microphone"). `sergulath audio devices` lists them
+(through `pactl`); `audio check` reads the sink through its monitor with `parec`, which is not
+microphone use, the same way as the cable's input on Windows. The source is a recording device and
+is refused without `--allow-input`, as on Windows. A route made by a later ASTAROT carries
+ASTAROT's names; pick the TTS input sink from `audio devices`. Measured on 2026-11-29 with a
+temporary null sink and a 2-second tone (2020 ms of sound); the whole check with ASTAROT speaking
+has not been run on Linux yet.
+
 ## What it needs
 
 - A virtual cable installed (VB-CABLE), and `pip install sergulath[audio]` (PyAudioWPatch).

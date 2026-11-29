@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .. import output, profiles
-from ..core import steamvr_status
+from ..core import host, steamvr_status
 
 NAME = "logs"
 HELP = "one timeline from vrserver.txt, vrcompositor.txt and the app's log"
@@ -95,10 +95,10 @@ def run(args) -> int:
     app_info = profiles.load(args.profile).get("app", {})
     app_log = app_info.get("log")
     if "app" in sources and app_log:
-        log_path = Path(os.path.expandvars(app_log))
+        log_path = host.expand_path(app_log)
         if not log_path.is_file():
             for raw in app_info.get("legacy_log", []):
-                candidate = Path(os.path.expandvars(raw))
+                candidate = host.expand_path(raw)
                 if candidate.is_file():
                     log_path = candidate
                     break

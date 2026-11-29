@@ -24,7 +24,7 @@ import subprocess
 import sys
 
 from .. import output
-from ..core import chaperone, driver, host, lock, settings, steamvr
+from ..core import chaperone, driver, lock, settings, steamvr
 
 NAME = "hmd"
 HELP = "a virtual headset (the null driver) for unattended checks, with a snapshot and restore"
@@ -57,7 +57,7 @@ def changes(window: list[int]) -> dict:
 
 def switch_on(window: list[int], with_driver: bool) -> None:
     if with_driver:  # before anything changes
-        host.require_windows("--with-driver", driver.WINDOWS_ONLY)
+        driver.require_supported()
     if settings.latest_snapshot(label=LABEL):
         raise RuntimeError("a virtual-headset snapshot is still pending; run `sergulath hmd off` first")
     already = settings.virtual_now(settings.read())

@@ -9,7 +9,9 @@
       via the beta channel (or a local ZIP, folder or setup.exe), and check that settings and
       models survive and the updated app launches cleanly. Never touches the user's installed
       app or settings (ground rule 4). When an NSIS installer runs, its HKCU registry keys are
-      snapshotted and restored in `finally` (ground rule 2).
+      snapshotted and restored in `finally` (ground rule 2). On Linux the packages are the
+      release's tar.gz files (or a local tar.gz or folder), unpacked over the older version;
+      the main window is looked for on the accessibility bus (AT-SPI).
 
 Environment variable fallbacks (useful when running from a suite file):
   SERGULATH_UPGRADE_FROM   Local package path for --from
@@ -44,14 +46,16 @@ def add_arguments(parser) -> None:
     ck = sub.add_parser("check", help="run the isolated upgrade check from --from-version to beta or --to PATH")
     ck.add_argument("--work-dir", required=True, metavar="DIR", help="isolated sandbox directory for the upgrade check")
     ck.add_argument("--from", dest="from_path", metavar="PATH",
-                    help="local package (ZIP, folder or setup.exe) for the old version (else SERGULATH_UPGRADE_FROM or GitHub release)")
+                    help="local package (ZIP, folder or setup.exe; on Linux a tar.gz or folder) for the old version "
+                         "(else SERGULATH_UPGRADE_FROM or GitHub release)")
     ck.add_argument("--from-version", help="old version to start from (default from profile, e.g. 0.6.0)")
     ck.add_argument("--to", dest="to_path", metavar="PATH",
-                    help="local package (ZIP, folder or setup.exe) to update to (else SERGULATH_UPGRADE_TO or --channel)")
+                    help="local package (ZIP, folder or setup.exe; on Linux a tar.gz or folder) to update to "
+                         "(else SERGULATH_UPGRADE_TO or --channel)")
     ck.add_argument("--channel", choices=("beta", "stable"), default="beta",
                     help="update channel used when --to is not set (default beta)")
     ck.add_argument("--method", choices=("auto", "installer", "zip"), default="auto",
-                    help="how to apply the update: auto (default), installer, or zip")
+                    help="how to apply the update: auto (default), installer, or zip (a ZIP, tar.gz or folder)")
     ck.add_argument("--cache-dir", metavar="DIR", help="folder for caching downloaded release packages")
     ck.add_argument("--expect-version", metavar="VER", help="require the updated executable to report this version")
     ck.add_argument("--allow-same-version", action="store_true",
@@ -85,8 +89,12 @@ def _run_channel(args, profile: dict) -> int:
 
 
 def _run_check(args, profile: dict) -> int:
-    host.require_windows("upgrade check", "it installs the Windows package (setup.exe, or a ZIP holding the "
-                                          ".exe) and snapshots the installer's HKCU registry keys")
+    if not (host.WINDOWS or host.LINUX):
+        raise host.NotSupportedHere("upgrade check", "it installs the Windows package (setup.exe or a ZIP) or the "
+                                                     "Linux tar.gz")
+    if not host.WINDOWS and args.method == "installer":
+        output.note("--method installer is the Windows installer (setup.exe); on Linux the update is the tar.gz")
+        return output.USAGE
     if args.boot_wait < 0 or args.boot_timeout <= 0:
         output.note("--boot-wait must be >= 0 and --boot-timeout must be > 0")
         return output.USAGE

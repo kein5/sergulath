@@ -15,6 +15,18 @@ main_window_title = "ASTAROT"
 log = "%LOCALAPPDATA%\\ASTAROT\\logs\\process.log"
 legacy_log = ["%LOCALAPPDATA%\\VRCT-VOX\\logs\\process.log"]
 
+# Linux (ASTAROT 0.6.0 and later have Linux builds; docs/spec/data-and-persistence.md). The deb and
+# rpm packages install /opt/astarot/astarot (0.6.x: /opt/vrct-vox/vrct-vox; the command is
+# /usr/bin/astarot); the AppImage and the tar.gz run from where they are, so give those with
+# `app start --exe`. The process is `astarot` (0.6.x: `vrct-vox`), which matches `process` above
+# (names are compared in the Windows spelling, see sergulath/core/host.py). The release builds keep
+# settings and logs in $XDG_CONFIG_HOME/astarot (0.5.x: vrct-vox).
+[app.linux]
+exe = "/opt/astarot/astarot"
+legacy_exe = ["/opt/vrct-vox/vrct-vox"]
+log = "${XDG_CONFIG_HOME}/astarot/logs/process.log"
+legacy_log = ["${XDG_CONFIG_HOME}/vrct-vox/logs/process.log"]
+
 # The app's other top-level windows, searched after the main window by `app press`, `app type`,
 # `app home` and `caption sample`. 0.7.0-beta.3 and later open the settings in a window of their
 # own (ASTAROT #1236), titled in the UI language (locales: studio.settings_window_title). Until its
@@ -115,6 +127,14 @@ registry_keys = [
     "Software\\kein5\\VRCT-VOX",
     "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\VRCT-VOX",
 ]
+
+# Linux: the release's tar.gz (a folder named after the app holding the executable), named per
+# version; the hashes are in SHA256SUMS-linux (0.6.0 also has <asset>.sha256). No installer and no
+# registry. 0.6.0 published only the VRCT-VOX names; 0.7.x publishes both.
+[upgrade.linux]
+package_asset = "ASTAROT-{version}-linux-x64-release.tar.gz"
+legacy_package_assets = ["VRCT-VOX-{version}-linux-x64-release.tar.gz"]
+registry_keys = []
 
 # Non-default, schema-valid settings seeded before an upgrade and verified before and after launch.
 [upgrade.sentinel_settings]

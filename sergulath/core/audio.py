@@ -1,4 +1,5 @@
-"""Listen to an audio device for a few seconds and measure what came out (Windows, WASAPI).
+"""Listen to an audio device for a few seconds and measure what came out (Windows: WASAPI;
+Linux: PulseAudio or PipeWire through pipewire-pulse).
 
 A playback device (speakers, a virtual cable's input such as "CABLE Input") is read through its
 loopback: what the PC plays into it. That needs no microphone permission. Reading a recording
@@ -7,15 +8,26 @@ for permission per app, and the user's consent comes first (ground rule 5), so i
 asked for by name (`allow_input`). For a virtual cable the two ends carry the same signal, so the
 loopback of its input is the way to check what reaches the virtual microphone.
 
-Needs PyAudioWPatch (a PortAudio build with WASAPI loopback): `pip install sergulath[audio]`.
+Windows needs PyAudioWPatch (a PortAudio build with WASAPI loopback): `pip install sergulath[audio]`.
 A WASAPI loopback stream delivers nothing while nothing plays; the time it did not deliver counts
 as silence.
+
+Linux needs no Python package: `pactl` lists the devices and `parec` records (both come with
+libpulse, and talk to PipeWire through pipewire-pulse). A playback device is a sink, read through
+its monitor source (`<sink>.monitor`); a recording device is a source that is not a monitor. A
+virtual microphone made of a sink and a source (ASTAROT's "VRCT Managed TTS Input" and "VRCT
+Managed Virtual Microphone") is checked through the sink, like a cable's input on Windows.
 """
 
 from __future__ import annotations
 
 import array
+import json
 import math
+import re
+import shutil
+import subprocess
+import threading
 import time
 import wave
 from dataclasses import asdict, dataclass, field
@@ -33,9 +45,15 @@ class Device:
     kind: str  # "output" (read through its loopback) or "input"
     channels: int
     rate: int
+    source: str = ""  # Linux: the source that is recorded (a sink's monitor, or the source itself)
+    id: str = ""  # Linux: the sink's or source's own name, such as vrct.managed.tts
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        for key in ("source", "id"):
+            if not data[key]:
+                data.pop(key)
+        return data
 
 
 @dataclass
@@ -58,8 +76,15 @@ class Level:
         return data
 
 
+UNSUPPORTED = "it captures through WASAPI loopback (Windows) or PulseAudio/PipeWire monitors (Linux)"
+
+
+def _require_supported() -> None:
+    if not (host.WINDOWS or host.LINUX):
+        raise host.NotSupportedHere("audio", UNSUPPORTED)
+
+
 def _pyaudio():
-    host.require_windows("audio", "it captures through WASAPI loopback (PyAudioWPatch)")
     try:
         import pyaudiowpatch as pyaudio
     except ImportError as e:
@@ -67,8 +92,96 @@ def _pyaudio():
     return pyaudio
 
 
+# ---- Linux: pactl and parec -------------------------------------------------------------------
+
+_SPEC = re.compile(r"(\d+)ch (\d+)Hz")
+
+
+def _pulse_tool(name: str) -> str:
+    found = shutil.which(name)
+    if not found:
+        raise RuntimeError(f"audio on Linux needs `{name}` (libpulse, or pulseaudio-utils) talking to PulseAudio "
+                           "or PipeWire's pipewire-pulse")
+    return found
+
+
+def _pactl_list(kind: str) -> list[dict]:
+    done = subprocess.run([_pulse_tool("pactl"), "-f", "json", "list", kind], capture_output=True, text=True,
+                          timeout=15)
+    if done.returncode != 0:
+        raise RuntimeError(f"pactl list {kind} failed: {(done.stderr or done.stdout).strip()[:200]}")
+    return json.loads(done.stdout or "[]")
+
+
+def _spec(entry: dict) -> tuple[int, int]:
+    """(channels, rate) from pactl's "float32le 2ch 48000Hz"."""
+    found = _SPEC.search(str(entry.get("sample_specification", "")))
+    return (int(found.group(1)), int(found.group(2))) if found else (2, 48000)
+
+
+def pulse_devices(sinks: list[dict], sources: list[dict]) -> list[Device]:
+    """Sinks (read through their monitors) and the sources that are not monitors."""
+    found = []
+    for sink in sinks:
+        channels, rate = _spec(sink)
+        found.append(Device(int(sink["index"]), sink.get("description") or sink["name"], "output", channels, rate,
+                            sink.get("monitor_source") or sink["name"] + ".monitor", sink["name"]))
+    for source in sources:
+        monitor = (source.get("properties") or {}).get("device.class") == "monitor" or source["name"].endswith(".monitor")
+        if monitor:
+            continue
+        channels, rate = _spec(source)
+        found.append(Device(int(source["index"]), source.get("description") or source["name"], "input", channels,
+                            rate, source["name"], source["name"]))
+    return found
+
+
+def _record_pulse(device: Device, seconds: float, during=None, start_timeout: float = 5.0) -> bytes:
+    """`seconds` of 16-bit audio from the device's source. PulseAudio and PipeWire deliver a
+    monitor's silence too, so the clock starts with the first data and stops after that much."""
+    want = int(seconds * device.rate) * device.channels * 2
+    command = [_pulse_tool("parec"), f"--device={device.source}", "--raw", "--format=s16le",
+               f"--rate={device.rate}", f"--channels={device.channels}", "--latency-msec=20"]
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    chunks: list[bytes] = []
+    got = 0
+    first = threading.Event()
+
+    def pump() -> None:
+        nonlocal got
+        while got < want:
+            data = proc.stdout.read1(65536) if hasattr(proc.stdout, "read1") else proc.stdout.read(4096)
+            if not data:
+                break
+            chunks.append(data)
+            got += len(data)
+            first.set()
+        first.set()
+
+    reader = threading.Thread(target=pump, daemon=True)
+    reader.start()
+    try:
+        if not first.wait(start_timeout) or (not chunks and proc.poll() is not None):
+            error = proc.stderr.read().decode("utf-8", "replace").strip() if proc.poll() is not None else ""
+            raise RuntimeError(f"parec delivered nothing from {device.source}" + (f": {error[:200]}" if error else ""))
+        if during:
+            during()
+        reader.join(seconds + 5.0)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+    return b"".join(chunks)[:want]
+
+
 def devices() -> list[Device]:
-    """Playback devices (by their loopbacks) and recording devices on WASAPI."""
+    """Playback devices (by their loopbacks) and recording devices: WASAPI on Windows, PulseAudio
+    or PipeWire on Linux."""
+    _require_supported()
+    if not host.WINDOWS:
+        return pulse_devices(_pactl_list("sinks"), _pactl_list("sources"))
     pyaudio = _pyaudio()
     pa = pyaudio.PyAudio()
     try:
@@ -88,10 +201,13 @@ def devices() -> list[Device]:
         pa.terminate()
 
 
-def find(name: str, allow_input: bool = False) -> Device:
-    """The device whose name contains `name` (case-insensitive); an exact name wins."""
-    candidates = [d for d in devices() if name.lower() in d.name.lower()]
-    exact = [d for d in candidates if d.name.lower() == name.lower()]
+def find(name: str, allow_input: bool = False, found: list[Device] | None = None) -> Device:
+    """The device whose name (or, on Linux, its own id such as vrct.managed.tts) contains `name`
+    (case-insensitive); an exact name wins."""
+    want = name.lower()
+    found = devices() if found is None else found
+    candidates = [d for d in found if want in d.name.lower() or (d.id and want in d.id.lower())]
+    exact = [d for d in candidates if d.name.lower() == want or d.id.lower() == want]
     pick = exact or candidates
     outputs = [d for d in pick if d.kind == "output"]
     if outputs:
@@ -135,6 +251,9 @@ def check(device: Device, seconds: float, threshold_dbfs: float = -50.0, min_act
           save: Path | None = None, during=None) -> Level:
     """Listen for `seconds`. `during`, when given, is called once listening has begun (to make
     the sound being checked, such as sending a message to be read aloud)."""
+    _require_supported()
+    if not host.WINDOWS:
+        return level_of(device, _record_pulse(device, seconds, during), seconds, threshold_dbfs, min_active_ms, save)
     pyaudio = _pyaudio()
     pa = pyaudio.PyAudio()
     chunks: list[bytes] = []
@@ -151,7 +270,12 @@ def check(device: Device, seconds: float, threshold_dbfs: float = -50.0, min_act
         stream.close()
     finally:
         pa.terminate()
-    raw = b"".join(chunks)
+    return level_of(device, b"".join(chunks), seconds, threshold_dbfs, min_active_ms, save)
+
+
+def level_of(device: Device, raw: bytes, seconds: float, threshold_dbfs: float, min_active_ms: int,
+             save: Path | None) -> Level:
+    """Measure 16-bit little-endian PCM heard from `device` (and write it as WAV with `save`)."""
     samples = array.array("h")
     samples.frombytes(raw[: len(raw) // 2 * 2])
     expected = int(seconds * 1000 // FRAME_MS)

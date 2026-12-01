@@ -10,6 +10,14 @@ Tools for operating and checking SteamVR overlay apps on a real headset (first a
 
 > Status: stage 2. Reading SteamVR, the overlays and the headset's image, pressing overlays with virtual controllers on a virtual headset, stand-in speech servers, and a suite runner for an app's end-to-end cases are here; see [Plan](#plan) for what each command has reached.
 
+![The virtual headset's window, both eyes: ASTAROT's one-line caption (in front of the head) and multi-line caption (on the virtual left hand), with nobody wearing a headset](docs/images/headset-view-virtual-hmd-astarot-captions.png)
+
+*What the virtual headset shows, saved with `sergulath view save --headset`: ASTAROT's sample captions on the one-line overlay (in front of the head) and the multi-line overlay (on the virtual left controller). Nobody wore a headset. Windows 11, SteamVR 2.19.6, 2026-12-01.*
+
+![ASTAROT's multi-line caption overlay as raw pixels](docs/images/overlay-save-astarot1-multiline-caption.png)
+
+*One overlay's own pixels, saved with `sergulath overlay --save` (ASTAROT1, the multi-line caption).*
+
 ## The command line comes first
 
 SERGULATH is a command-line tool. Every capability is a subcommand of `sergulath`, usable by hand and from scripts, CI or other agents, and commands combine through pipes and files. The Python package underneath (`sergulath.core`) prints nothing and serves the commands; it is not a separate interface.
@@ -192,7 +200,7 @@ On the headset (Steam Frame, over SSH with a registered key; `sergulath frame ov
 | Overlay pixels (`GetOverlayImageData`) | only raw-pixel overlays: `system.systemui` (a UI atlas with the button). The camera view, the headset view and Steam's UI are GPU textures and answer error 24 |
 | The composited headset image | not found yet. The compositor's debug command `screenshot_all_request` was accepted but wrote nothing; a Vulkan capture layer would need the compositor restarted with changed settings, which these read-only tools do not do |
 
-The VR View shows the scene only while the headset tracks. When a Frame on a desk loses tracking (tracking result `calibrating_out_of_range`), the view below its toolbar turns one flat colour (black or grey); `view save` then reports the image as blank and exits with 1. Under the virtual headset the VR View stays black: the null driver gives it no mirror, so use `view save --headset` there.
+The VR View shows the scene only while the headset tracks. When a Frame on a desk loses tracking (tracking result `calibrating_out_of_range`), the view below its toolbar turns one flat colour (black or grey); `view save` then reports the image as blank and exits with 1. Under the virtual headset the VR View stayed black on SteamVR 2.19.4 (2026-11-23): the null driver gave it no mirror. On SteamVR 2.19.6 (2026-12-01, the same Windows PC) it showed the scene and SteamVR's dashboard, and `view save` exited with 0. `view save --headset` works under the virtual headset on both versions and also shows what the null headset gets.
 
 ## Ground rules
 

@@ -1,0 +1,50 @@
+name: Tests
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: unit tests and install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # The tools run on Windows and Linux; neither runner has SteamVR, a headset or a desktop.
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Unit tests (no SteamVR, no headset)
+        run: python -m unittest discover -s tests -t . -v
+      - name: Install the package and run the command line
+        run: |
+          python -m pip install --disable-pip-version-check .
+          sergulath --version
+          sergulath --help
+          sergulath profiles --format json
+      - name: Without a desktop, window capture ends with "unsupported" on Linux
+        if: runner.os == 'Linux'
+        run: |
+          set +e
+          env -u DISPLAY sergulath view save --out unused.png --format json | tee out.json
+          code=${PIPESTATUS[0]}
+          set -e
+          test "$code" -eq 1
+          grep -q '"status": "unsupported"' out.json
+      # The virtual controller driver (a SteamVR driver, no dependencies): a DLL in bin/win64 on
+      # Windows, a shared library in bin/linux64 on Linux, staged by `sergulath driver build`.
+      - name: Driver tests, build and staging
+        shell: bash
+        run: |
+          cargo test --manifest-path driver/Cargo.toml --locked
+          python -m sergulath driver build --target-dir driver-target --format json
+          if [ "$RUNNER_OS" = Windows ]; then lib=bin/win64/driver_sergulath.dll; else lib=bin/linux64/driver_sergulath.so; fi
+          test -f "build/driver/sergulath/$lib"

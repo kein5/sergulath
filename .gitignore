@@ -14,3 +14,7 @@ records/
 captures/
 *.png
 !docs/**/*.png
+
+# Rust build output
+target/
+*.egg-info/

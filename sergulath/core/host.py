@@ -1,0 +1,278 @@
+"""What differs between Windows and Linux: the process list, Steam's folders, starting Steam and
+ending processes. The rest of the package asks here instead of calling `tasklist` or the registry.
+
+Process names keep the Windows spelling on both systems (lower case, ending in `.exe`), so
+callers compare one name: on Linux `vrserver` is listed as `vrserver.exe`.
+
+Features that only exist on Windows (UI Automation, WASAPI loopback, window capture, the virtual
+controller DLL) call `require_windows`, which raises `NotSupportedHere`. The command line turns
+that into a one-line message and exit code 1, with `"status": "unsupported"` in JSON output.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+WINDOWS = sys.platform == "win32"
+LINUX = sys.platform.startswith("linux")
+
+
+def system_name() -> str:
+    if WINDOWS:
+        return "Windows"
+    if sys.platform.startswith("linux"):
+        return "Linux"
+    return sys.platform
+
+
+class NotSupportedHere(RuntimeError):
+    """A feature this operating system does not have."""
+
+    def __init__(self, feature: str, why: str):
+        self.feature = feature
+        self.why = why
+        super().__init__(f"{feature} is not available on {system_name()}: {why}")
+
+
+def require_windows(feature: str, why: str) -> None:
+    if not WINDOWS:
+        raise NotSupportedHere(feature, why)
+
+
+# ---- paths -----------------------------------------------------------------------------------
+
+_XDG_DEFAULTS = {"XDG_CONFIG_HOME": ".config", "XDG_DATA_HOME": ".local/share", "XDG_STATE_HOME": ".local/state",
+                 "XDG_CACHE_HOME": ".cache"}
+
+
+def expand_path(text: str) -> Path:
+    """A profile's path with its variables filled in: `%LOCALAPPDATA%` on Windows; `~` and
+    `${XDG_CONFIG_HOME}` and the other XDG folders on Linux, with their defaults when unset."""
+    if not WINDOWS:
+        home = Path.home()
+        for name, default in _XDG_DEFAULTS.items():
+            value = os.environ.get(name) or str(home / default)
+            text = text.replace("${" + name + "}", value).replace("$" + name, value)
+    return Path(os.path.expanduser(os.path.expandvars(text)))
+
+
+# ---- processes -----------------------------------------------------------------------------
+
+def normalize(name: str) -> str:
+    """A process name in the form the package compares: lower case, ending in `.exe`."""
+    name = name.strip().lower()
+    return name if name.endswith(".exe") else name + ".exe"
+
+
+def _tasklist() -> list[tuple[str, int]]:
+    out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, check=True,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    found = []
+    for line in out.splitlines():
+        parts = [p.strip('"') for p in line.split('","')]
+        if len(parts) > 1 and parts[1].isdigit():
+            found.append((parts[0].lower(), int(parts[1])))
+    return found
+
+
+def _linux_name(proc: Path) -> str | None:
+    """The program's file name: from /proc/PID/exe when readable, else argv[0], else comm (which
+    the kernel cuts to 15 characters)."""
+    try:
+        target = os.readlink(proc / "exe")
+        return os.path.basename(target.removesuffix(" (deleted)"))
+    except OSError:
+        pass
+    try:
+        argv0 = (proc / "cmdline").read_bytes().split(b"\0", 1)[0].decode("utf-8", "replace")
+        if argv0:
+            return os.path.basename(argv0.split(" ", 1)[0])
+    except OSError:
+        pass
+    try:
+        return (proc / "comm").read_text(encoding="utf-8", errors="replace").strip() or None
+    except OSError:
+        return None
+
+
+def _proc_table(root: Path = Path("/proc")) -> list[tuple[str, int]]:
+    found = []
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return found
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        name = _linux_name(Path(entry.path))
+        if name:
+            found.append((normalize(name), int(entry.name)))
+    return found
+
+
+def process_table() -> list[tuple[str, int]]:
+    """(name, pid) of every running process, names normalized (see `normalize`)."""
+    return _tasklist() if WINDOWS else _proc_table()
+
+
+def running_names() -> set[str]:
+    return {name for name, _ in process_table()}
+
+
+def pids(name: str) -> list[int]:
+    want = normalize(name)
+    return [pid for found, pid in process_table() if found == want]
+
+
+def parent_map(root: Path = Path("/proc")) -> dict[int, int]:
+    """pid -> parent pid on Linux, read from /proc/PID/stat."""
+    parents = {}
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return parents
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (Path(entry.path) / "stat").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        # The second field is the name in parentheses and may hold spaces: split after its last ')'.
+        rest = stat[stat.rfind(")") + 2:].split()
+        if len(rest) > 1 and rest[1].isdigit():
+            parents[int(entry.name)] = int(rest[1])
+    return parents
+
+
+def tree(root_pid: int, parents: dict[int, int]) -> list[int]:
+    """[root_pid, ...descendants] from a pid -> parent map, or [] when root_pid is not in it."""
+    if root_pid not in parents:
+        return []
+    children: dict[int, list[int]] = {}
+    for pid, ppid in parents.items():
+        children.setdefault(ppid, []).append(pid)
+    found, stack = [root_pid], [root_pid]
+    while stack:
+        for child in children.get(stack.pop(), ()):
+            if child not in found:
+                found.append(child)
+                stack.append(child)
+    return found
+
+
+def process_path(pid: int) -> Path | None:
+    """The executable of a running process, or None when it cannot be read."""
+    if WINDOWS:
+        from . import window_capture
+
+        name = window_capture.full_process_path(pid)
+        return Path(name) if name else None
+    try:
+        return Path(os.readlink(f"/proc/{pid}/exe").removesuffix(" (deleted)"))
+    except OSError:
+        return None
+
+
+def maps_file(pid: int, path: Path) -> bool:
+    """Whether a Linux process has this file mapped (a loaded shared library), from /proc/PID/maps.
+
+    A process in the Steam Linux Runtime sees the home folder at the same path, so the path it
+    maps is the host's path."""
+    want = os.path.realpath(path)
+    try:
+        with open(f"/proc/{pid}/maps", encoding="utf-8", errors="replace") as maps:
+            return any(line.rstrip("\n").endswith(" " + want) or line.rstrip("\n").endswith(" " + want + " (deleted)")
+                       for line in maps)
+    except OSError:
+        return False
+
+
+def end(names: list[str], force: bool = False, with_children: bool = False) -> None:
+    """Ask processes to end by name (Windows: taskkill; Linux: SIGTERM, or SIGKILL with force)."""
+    if WINDOWS:
+        for name in names:
+            subprocess.run(["taskkill", *(["/F"] if force else []), *(["/T"] if with_children else []), "/IM", name],
+                           capture_output=True, timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return
+    wanted = {normalize(n) for n in names}
+    targets = [pid for name, pid in _proc_table() if name in wanted]
+    if with_children and targets:
+        parents = parent_map()
+        targets = list(dict.fromkeys(p for root in targets for p in tree(root, parents) or [root]))
+    for pid in targets:
+        try:
+            os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def spawn(command: list[str], cwd: str | None = None, env: dict | None = None) -> subprocess.Popen:
+    """Start a program that outlives this command and does not write to its output (an app under
+    check, Steam): detached on Windows; on Linux in a session of its own (its process group is
+    `end_group`'s), with its standard streams on /dev/null so stdout keeps only this command's data."""
+    if WINDOWS:
+        return subprocess.Popen(command, cwd=cwd, env=env, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+    return subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def end_group(proc: subprocess.Popen, force: bool = False) -> None:
+    """End a program started by `spawn` with everything it started (Windows: taskkill /T; Linux:
+    its process group, which its helpers share unless they made sessions of their own)."""
+    if WINDOWS:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL if force else signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+# ---- Steam -----------------------------------------------------------------------------------
+
+def _registry_value(name: str) -> str | None:
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
+            return winreg.QueryValueEx(key, name)[0] or None
+    except (ImportError, OSError):
+        return None
+
+
+def linux_steam_roots(home: Path | None = None) -> list[Path]:
+    """Where Steam keeps its folder on Linux, most usual first (native, then Flatpak)."""
+    home = home or Path.home()
+    return [home / ".steam" / "steam", home / ".local" / "share" / "Steam",
+            home / ".var" / "app" / "com.valvesoftware.Steam" / ".local" / "share" / "Steam"]
+
+
+def steam_root() -> Path | None:
+    """Steam's own folder (holding logs/ and config/), or None when not found."""
+    if WINDOWS:
+        value = _registry_value("SteamPath")
+        return Path(value) if value else None
+    for candidate in linux_steam_roots():
+        if candidate.is_dir():
+            return candidate.resolve()
+    return None
+
+
+def steam_launcher() -> list[str] | None:
+    """The command that runs Steam (to hand it `-applaunch`), or None when Steam is not found."""
+    if WINDOWS:
+        value = _registry_value("SteamExe")
+        return [value] if value and Path(value).is_file() else None
+    found = shutil.which("steam")
+    return [found] if found else None
+
+
+def steam_not_found_hint() -> str:
+    return ("HKCU\\Software\\Valve\\Steam\\SteamExe" if WINDOWS else "`steam` on PATH")

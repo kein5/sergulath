@@ -8,8 +8,9 @@
       as images (`system.systemui` is one); GPU-texture overlays answer image_error 24.
 
 Needs SSH on the headset and a registered key (default ~/.ssh/id_ed25519_steamframe for
-steamos@10.35.78.1). Read-only: nothing is installed or changed on the headset; temporary
-images are removed after they are copied back.
+steamos@10.35.78.1; the address is the original author's Frame, pass --host for yours).
+One-time setup: docs/frame-setup.md. Read-only: nothing is installed or changed on the
+headset; temporary images are removed after they are copied back.
 """
 
 from __future__ import annotations

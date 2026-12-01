@@ -1,0 +1,63 @@
+# A starter profile for your own OpenVR overlay app. Copy this file, replace the
+# MYAPP / myapp placeholders, and pass the file path wherever a command takes
+# --profile, for example:
+#
+#   sergulath overlay --profile ./myapp-profile.toml
+#   sergulath app status --profile ./myapp-profile.toml
+#
+# Only [app] and [overlays] are needed for the read-only overlay commands.
+# The optional sections further down unlock more commands; delete the ones
+# your app does not have. See docs/profiles.md for the full schema.
+
+name = "My App"
+
+[app]
+process = "myapp.exe"            # the app's process name (on Linux, without .exe if that is its name)
+exe = "%LOCALAPPDATA%\\MyApp\\myapp.exe"  # where the app is installed (Windows spelling)
+main_window_title = "My App"     # the main window's title
+
+# The app's log file, for `sergulath logs`. Delete if the app keeps no log there.
+log = "%LOCALAPPDATA%\\MyApp\\logs\\app.log"
+
+# Linux paths, if the app has a Linux build. A [app.linux] table replaces the
+# values above on Linux; the same works for any table ([overlays] has none here).
+[app.linux]
+exe = "/opt/myapp/myapp"
+log = "${XDG_CONFIG_HOME}/myapp/logs/app.log"
+
+# Overlay keys, in the app's own order: key = what the overlay shows.
+# Find the keys from the app's source (its SetOverlayKey calls) or by listing
+# overlays while the app runs.
+[overlays]
+MYAPP0 = "main overlay"
+MYAPP1 = "secondary overlay"
+
+# Optional: overlays whose pixels SteamVR hands back as BGRA instead of RGBA
+# (for `sergulath overlay --save`). Raw-pixel overlays the app sets with
+# SetOverlayRaw are RGBA; shared-texture overlays are usually BGRA.
+# [overlay_pixels]
+# bgra = ["MYAPP1"]
+
+# Optional: which overlay shows which caption, for `sergulath caption`.
+# [captions]
+# one = "MYAPP0"
+# multi = "MYAPP1"
+
+# Optional: the accessible names of the app's buttons, per UI language, for
+# `sergulath caption sample` and `app press`. Names must match the app's UI
+# exactly, in that language.
+# [ui.en]
+# open_settings = "Open settings"
+# page = "Captions"
+# sample_start = "Send a sample line to the caption overlay"
+# sample_stop = "Stop sending"
+
+# Optional: spots on an overlay, as [u, v] in 0..1 from the left and the top,
+# for `sergulath overlay press --button NAME`.
+# [buttons.MYAPP0]
+# confirm = [0.5, 0.9]
+
+# Optional: how far the app's laser tilts up from the controller's tip, in
+# degrees, for `sergulath overlay press`.
+# [laser]
+# pitch_up_deg = 0.0

@@ -104,6 +104,67 @@ class CaptionCheckTest(unittest.TestCase):
         self.assertFalse(json.loads(out)["rendered"])
 
 
+class WatchFrameTest(unittest.TestCase):
+    def _run_watch(self, overlay_states):
+        from sergulath.core import frame, watch
+
+        sample = watch.DeviceSample("t0", 0, 0, "hmd", "-", True, False, "calibrating_out_of_range", "standby")
+        with mock.patch.object(steamvr, "background_client", _fake_client), \
+                mock.patch.object(watch, "sample_devices", lambda openvr, n: [sample]), \
+                mock.patch.object(frame, "overlay_states", overlay_states):
+            return _run(["watch", "--count", "1", "--frame"])
+
+    def test_names_the_headset_screens_that_are_shown(self):
+        states = lambda target, keys, save: [  # noqa: E731
+            {"key": "XRService-CameraOverlay", "found": True, "visible": True},
+            {"key": "system.systemui", "found": True, "visible": False},
+        ]
+        code, out, _ = self._run_watch(states)
+        self.assertEqual(code, output.OK)
+        self.assertIn("frame: XRService-CameraOverlay shown", out)
+
+    def test_an_unreachable_headset_does_not_end_the_watch(self):
+        def fail(target, keys, save):
+            raise RuntimeError("ssh failed")
+
+        code, out, _ = self._run_watch(fail)
+        self.assertEqual(code, output.OK)
+        self.assertIn("frame: unreachable (ssh failed)", out)
+
+
+class WatchOverlayTest(unittest.TestCase):
+    def test_each_sample_names_the_overlay_its_alpha_and_what_it_follows(self):
+        from sergulath.core import overlay, watch
+
+        sample = watch.DeviceSample("t0", 0, 0, "hmd", "-", True, True, "running_ok", "user_interaction")
+        state = overlay.OverlayState("ASTAROT3", True, True, 0.0, 0.18, placement={
+            "transform": "absolute", "world_m": [0.0, 0.0, 0.0], "head_distance_m": 1.6})
+        with mock.patch.object(steamvr, "background_client", _fake_client), \
+                mock.patch.object(watch, "sample_devices", lambda openvr, n: [sample]), \
+                mock.patch.object(overlay, "capture", lambda openvr, keys, **kw: [state]):
+            code, out, _ = _run(["watch", "--count", "1", "--overlay", "ASTAROT3"])
+            self.assertEqual(code, output.OK)
+            self.assertIn("ASTAROT3 visible=True alpha=0.00 absolute at [0.0, 0.0, 0.0] 1.6 m from head", out)
+            code, out, _ = _run(["watch", "--count", "1", "--overlay", "ASTAROT3", "--format", "json"])
+        records = [json.loads(line) for line in out.splitlines()]
+        self.assertEqual([r["source"] for r in records], ["steamvr", "overlay"])
+        self.assertEqual(records[1]["placement"]["transform"], "absolute")
+
+
+class SteamVRStatusCommandTest(unittest.TestCase):
+    def test_not_running_is_exit_code_1_without_connecting(self):
+        from sergulath.core import steamvr_status
+
+        stopped = steamvr_status.Status(processes={n: None for n in steamvr_status.PROCESSES})
+        with mock.patch.object(steamvr_status, "read_status", lambda: stopped), \
+                mock.patch.object(steamvr, "background_client", side_effect=AssertionError("must not connect")):
+            code, out, _ = _run(["steamvr", "status", "--format", "json"])
+        self.assertEqual(code, output.NOT_MET)
+        record = json.loads(out)
+        self.assertFalse(record["running"])
+        self.assertNotIn("devices", record)
+
+
 class ProfilesCommandTest(unittest.TestCase):
     def test_lists_astarot_without_steamvr(self):
         code, out, _ = _run(["profiles", "--format", "json"])

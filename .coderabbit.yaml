@@ -6,19 +6,21 @@ reviews:
   high_level_summary: true
   poem: false
   collapse_walkthrough: true
-  instructions: >-
-    Focus on bugs, logic errors, security issues, and behavior regressions.
-    Skip style, naming, and formatting nits: CI already covers them.
-    This project is CLI-first: data goes to stdout, messages go to stderr,
-    commands support --format text|json, and exit codes follow the documented
-    conventions. The Steam Frame device itself is read-only in principle;
-    flag any code that writes to the device outside an explicitly approved
-    flow.
+  path_instructions:
+    - path: "**"
+      instructions: >-
+        Focus on bugs, logic errors, security issues, and behavior regressions.
+        Skip style, naming, and formatting nits: CI already covers them.
+        This project is CLI-first: data goes to stdout, messages go to stderr,
+        commands support --format text|json, and exit codes follow the documented
+        conventions. The Steam Frame device itself is read-only in principle;
+        flag any code that writes to the device outside an explicitly approved
+        flow.
   auto_review:
     enabled: true
     drafts: false
     base_branches:
       - "develop"
-    incremental_reviews: true
+    auto_incremental_review: true
 chat:
   auto_reply: true

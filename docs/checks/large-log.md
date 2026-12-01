@@ -1,5 +1,7 @@
 # Check: how readable ASTAROT's large log is (the multi-line caption overlay)
 
+> **About this document:** an ASTAROT check recipe. The overlay keys and the steps are ASTAROT's; the commands are generic — with a profile for another app ([docs/profiles.md](../profiles.md)) the same shape of check works there.
+
 What it shows: ASTAROT's large log (ASTAROT1, the multi-line caption overlay on the left hand) as
 SteamVR's compositor draws it in a headset, with received rows ("Receive" heading, timestamp,
 speaker label) and a sent row ("Send"). Nobody wears the headset; no model, microphone or sound is

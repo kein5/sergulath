@@ -1,0 +1,61 @@
+# トラブルシューティング
+
+初回の実行でつまずきやすい点と、終了コードが何を伝えているかをまとめます。終了コードは全コマンド共通で、`0` 完了、`1` 実行したが見つからなかった（またはここでは使えない）、`2` 使い方の誤り、`3` SteamVR が動いていない、`4` 失敗、です。
+
+## 「SteamVR is not running」（終了コード 3）
+
+読み取りだけのコマンドは SteamVR を自分では起動しません。
+
+```sh
+sergulath steamvr status     # 動いているか、版はいくつか、ヘッドセットはつながっているか
+sergulath steamvr start      # Steam 経由で SteamVR を起動する（これが正規の経路）
+sergulath steamvr wait       # ヘッドセットの接続かトラッキングまで待つ
+```
+
+Linux では、先に Steam 自体が起動してサインインしている必要があります。Linux の SteamVR は Steam Linux Runtime の中で動き、compositor は Steam の起動サービス経由で立ち上がります。`vrstartup.sh` を直接起動しても動きません。
+
+## 「ここでは使えない」と言われる（終了コード 1、`"status": "unsupported"`）
+
+一部の機能は片方の OS にしかないか（例：`audio` は Windows では WASAPI ループバック、Linux では PulseAudio/PipeWire）、マシン側の用意が要ります：
+
+- **ウィンドウの撮影**（`view save`、`caption check --view`）にはディスプレイが要ります。Linux では X ディスプレイ（Wayland デスクトップの XWayland でよい）が必要で、`DISPLAY` が無ければ使えません。
+- **アプリのボタンを押す操作**（`app press`、`caption sample`）には、Windows では UI Automation、Linux では AT-SPI が要ります。Linux ではシステムの Python に AT-SPI バインディング（Debian では python3-gi と gir1.2-atspi-2.0、他では python-gobject と at-spi2-core）が必要です。持っている Python を `SERGULATH_ATSPI_PYTHON` で指せます。アプリが `NO_AT_BRIDGE=1` で動いていてはいけません（`sergulath app start` はそれを取り除きます）。
+- **`upgrade check`** は Windows と Linux だけです。
+
+## 仮想コントローラードライバーが読み込まれない
+
+SteamVR がドライバーを読むのは起動時だけです。SERGULATH のドライバーは確認の間だけ登録します（守ること3）：
+
+```sh
+sergulath driver status       # ビルド済みか、配置済みか、登録済みか
+sergulath driver build        # 最初に1回。Windows のツールチェインは README を参照
+sergulath driver register --restart
+# …確認を実行…
+sergulath driver unregister --restart
+```
+
+1つのコマンドに登録を任せる方法もあります：`sergulath driver run --restart -- <コマンド>` は、コマンドが失敗しても後で登録を戻します。ドライバーは SteamVR を動かす PC でビルドしてください（Linux ではランタイムがホストの C ライブラリを使う場合があります）。チェックアウトはホームフォルダーの下に置いてください。
+
+## オーバーレイが「見つからない」、または画素が空
+
+- アプリは動いていますか。キーは合っていますか。キーはプロファイル由来です（`sergulath profiles`、または自分のプロファイルファイル）。実際に何があるかは `sergulath overlay --placement` で見られます。
+- Steam Frame などのヘッドセットが**スタンバイ中**だと、オーバーレイの画素は取れず、ヒットテストにも答えず、VR表示は黒くなります。これは読み取りの失敗ではなくヘッドセットの状態です。起こすか、仮想ヘッドセットの下で確認してください（`sergulath hmd run --with-driver -- ...`）。
+- VR表示は、ヘッドセットが**トラッキングを見失った**ときも一色になります。机に置いた Frame はそうなります。その場合 `view save` は画像を空として記録し、終了コード 1 で終わります。仮想ヘッドセットの下では VR表示は常に黒いので、代わりに `view save --headset` を使います。
+- 字幕オーバーレイは最後の行から数秒で消えるので、サンプルを止めた直後は `caption check` が「表示中だが透明」と見ることがあります。
+
+## 他のコマンドが実行を断る：PC のロック（終了コード 4）
+
+SteamVR を起動・終了・再起動するコマンドと、そのヘッドセット・ドライバー・設定を変えるコマンドは、PC ごとに1つの使用権を共有します。別の作業フォルダーがそれを持っている間は、そのコマンドが終わるか、変更が戻される（`hmd off`、`view close`、`chaperone restore`、`settings restore`、`driver unregister`）まで断られます。
+
+```sh
+sergulath lock status          # 誰が、いつから持っているか
+sergulath lock release --force # 持ち主が本当にいないときだけ（落ちた実行の後など）
+```
+
+## `frame overlays` がヘッドセットに届かない
+
+`sergulath frame` はスタンドアロンのヘッドセットへ SSH で話しかけます。[docs/frame-setup.ja.md](frame-setup.ja.md) の設定（専用の鍵、ヘッドセットのアドレス `--host`（既定値は作者の Frame のもの）、鍵の登録）が要ります。これらのコマンドはヘッドセット側に何もインストールせず、変更もしません。
+
+## それでも解決しないとき
+
+コマンドと終了コードと `--format json` の出力（記録には部屋やデスクトップやファイル名が写ることがあるので、 private な部分は消してから）を添えて、OS、SteamVR の版、ヘッドセットと一緒に Issue を開いてください。

@@ -1,5 +1,7 @@
 # Opening the VR View and changing the play area, unattended
 
+> **About this document:** a generic check; these commands need no app profile at all.
+
 `view open` / `view close` and `chaperone show` / `apply` / `restore`. Both change something of
 SteamVR's, so both start with a snapshot and have a command that puts it back (ground rule 2).
 

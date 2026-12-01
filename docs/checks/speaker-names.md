@@ -1,5 +1,7 @@
 # Check: speaker names on ASTAROT's single-line caption overlay
 
+> **About this document:** an ASTAROT check recipe. The overlay keys and the steps are ASTAROT's; the commands (`asr serve`, `caption check`) are generic — with a profile for another app ([docs/profiles.md](../profiles.md)) the same shape of check works there.
+
 What it shows: ASTAROT's single-line caption overlay (ASTAROT0) with a speaker's name above the
 sentence, as SteamVR's compositor draws it in a headset. Nobody wears the headset, and no model,
 microphone or sound is needed. Added for ASTAROT PR #984 (0.7.0 development), whose open item

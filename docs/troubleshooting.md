@@ -1,0 +1,61 @@
+# Troubleshooting
+
+The common ways a first run gets stuck, and what each exit code is telling you. Exit codes everywhere: `0` done, `1` ran but found nothing (or not available here), `2` usage error, `3` SteamVR is not running, `4` failed.
+
+## "SteamVR is not running" (exit 3)
+
+Read-only commands never start SteamVR themselves.
+
+```sh
+sergulath steamvr status     # is it running? which version? is a headset connected?
+sergulath steamvr start      # starts SteamVR through Steam, the supported route
+sergulath steamvr wait       # wait until the headset is connected or tracking
+```
+
+On Linux, Steam itself has to be running and signed in first: SteamVR for Linux runs inside the Steam Linux Runtime and its compositor starts through Steam's launcher service. Starting `vrstartup.sh` directly does not work.
+
+## A command says it is not available here (exit 1, `"status": "unsupported"`)
+
+Some parts exist only on one system (for example `audio` uses WASAPI loopback on Windows and PulseAudio/PipeWire on Linux), and some need something the machine does not have:
+
+- **Window capture** (`view save`, `caption check --view`) needs a display. On Linux that means an X display — XWayland on a Wayland desktop counts; without `DISPLAY` these commands are unavailable.
+- **Pressing the app's buttons** (`app press`, `caption sample`) needs UI Automation on Windows, or AT-SPI on Linux: the system Python needs its AT-SPI bindings (python3-gi and gir1.2-atspi-2.0 on Debian; python-gobject and at-spi2-core elsewhere). Point `SERGULATH_ATSPI_PYTHON` at a Python that has them. The app must not run with `NO_AT_BRIDGE=1` (`sergulath app start` removes it).
+- **`upgrade check`** runs only on Windows and Linux.
+
+## The virtual controller driver is not loaded
+
+SteamVR loads drivers only at startup, and SERGULATH registers its driver only for a check (ground rule 3):
+
+```sh
+sergulath driver status       # built? staged? registered?
+sergulath driver build        # once; on Windows see the README for the toolchain note
+sergulath driver register --restart
+# ... run the check ...
+sergulath driver unregister --restart
+```
+
+Or let one command carry the registration: `sergulath driver run --restart -- <command>` unregisters again afterwards, also when the command fails. Build the driver on the PC that runs SteamVR (on Linux the runtime uses the host's C library when it is newer), and keep the checkout under the home folder.
+
+## An overlay is "not found", or its pixels are empty
+
+- Is the app running, and is the key right? Keys come from the profile (`sergulath profiles`, or your own profile file); `sergulath overlay --placement` shows what is actually there.
+- A Steam Frame (or any headset) **in standby** hands out no overlay pixels and answers no hit test, and the VR View goes black. That is the headset's state, not a failure of the read: wake it, or run the check under the virtual headset (`sergulath hmd run --with-driver -- ...`).
+- The VR View also goes blank (one flat colour) when the headset **loses tracking** — a Frame left on a desk does this. `view save` then reports the image as blank and exits 1. Under the virtual headset the VR View is always black; use `view save --headset` there.
+- A caption overlay fades out a few seconds after the last line, so `caption check` can find it shown but transparent right after a sample stops.
+
+## Another command refuses to run: the PC lock (exit 4)
+
+Commands that start, quit or restart SteamVR, or change its headset, drivers or settings, share one lease per PC. If a working folder holds it, commands from another folder are refused until that command ends or its change is undone (`hmd off`, `view close`, `chaperone restore`, `settings restore`, `driver unregister`).
+
+```sh
+sergulath lock status          # who holds it, and since when
+sergulath lock release --force # only when the holder is really gone (a crashed run)
+```
+
+## `frame overlays` cannot reach the headset
+
+`sergulath frame` talks to a standalone headset over SSH and needs the setup in [docs/frame-setup.md](frame-setup.md): a dedicated key, the headset's address (`--host`; the default is the original author's Frame), and the key registered on the headset. Nothing is installed or changed on the headset by these commands.
+
+## Still stuck?
+
+Open an issue with the command, its exit code and its `--format json` output (remove anything private first — records can show a room, a desktop or file names), plus your OS, SteamVR version and headset.

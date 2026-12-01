@@ -1,5 +1,7 @@
 # Long-running soak (E25) and upgrade path (E26) checks
 
+> **About this document:** an ASTAROT check recipe. `soak` is generic (any profile); `upgrade` is ASTAROT only for now (see the note at the upgrade section).
+
 Two release-readiness checks added to `suites/astarot-e2e.toml` (cases `E25` and `E26`), each backed
 by its own CLI subcommand (`sergulath soak` and `sergulath upgrade`).
 

@@ -1,5 +1,7 @@
 # The ASTAROT end-to-end suite (26 cases)
 
+> **About this document:** an ASTAROT check recipe. The suite file, the case list and the expected results are ASTAROT's; the `suite` command itself is generic and runs any case file. For your own app, write a profile first ([docs/profiles.md](../profiles.md)) and a case file of your own.
+
 `suites/astarot-e2e.toml` holds the 24 cases of the list made on 2026-11-23 (E01..E24), plus E25
 (30-minute soak) and E26 (0.6.0 to beta / local package upgrade), and `sergulath suite run` runs
 them in order and sums them up.

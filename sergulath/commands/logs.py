@@ -73,7 +73,7 @@ def _read(path: Path, since: datetime | None, source: str) -> list[Line]:
 
 
 def add_arguments(parser) -> None:
-    parser.add_argument("--profile", default="astarot", help="app profile for the app's log (default astarot)")
+    parser.add_argument("--profile", default="astarot", help="app profile for the app's log: a bundled name or a TOML file path (default astarot)")
     parser.add_argument("--minutes", type=float, default=10.0, help="only the last N minutes (default 10; 0 for all)")
     parser.add_argument("--grep", help="only lines containing this text (case-insensitive)")
     parser.add_argument("--source", action="append", choices=("vrserver", "vrcompositor", "app"),

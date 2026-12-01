@@ -49,7 +49,7 @@ HELP = "the app under check: status, start (with its own settings folder), stop,
 
 
 def add_arguments(parser) -> None:
-    parser.add_argument("--profile", default="astarot", help="app profile (default astarot)")
+    parser.add_argument("--profile", default="astarot", help="app profile: a bundled name or a TOML file path (default astarot; see docs/profiles.md)")
     sub = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
     status = sub.add_parser("status", help="whether the app runs")
     output.add_format(status)

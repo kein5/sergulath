@@ -30,7 +30,7 @@ HELP = "check a running app over time: process stays alive, memory stays bounded
 
 
 def add_arguments(parser) -> None:
-    parser.add_argument("--profile", default="astarot", help="app profile (default astarot)")
+    parser.add_argument("--profile", default="astarot", help="app profile: a bundled name or a TOML file path (default astarot; see docs/profiles.md)")
     parser.add_argument("--pid", type=int, help="process id to watch instead of looking up the profile's process")
     parser.add_argument("--duration", type=float, default=1800.0, help="total seconds to run (default 1800: 30 minutes)")
     parser.add_argument("--interval", type=float, default=60.0, help="seconds between samples (default 60)")

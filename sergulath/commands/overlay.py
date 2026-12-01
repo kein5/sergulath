@@ -23,7 +23,7 @@ HELP = "list an app's overlays (found, shown, alpha, width, placement), or press
 
 
 def add_arguments(parser) -> None:
-    parser.add_argument("--profile", default="astarot", help="app profile (default astarot; see `sergulath profiles`)")
+    parser.add_argument("--profile", default="astarot", help="app profile: a bundled name or a TOML file path (default astarot; see `sergulath profiles` and docs/profiles.md)")
     parser.add_argument("--legacy", action="store_true", help="use the profile's older overlay keys")
     parser.add_argument("--key", action="append", help="overlay key to read instead of the profile's (repeatable)")
     parser.add_argument("--save", metavar="DIR", help="save each overlay's pixels as DIR/<key>.png")
@@ -36,7 +36,7 @@ def add_arguments(parser) -> None:
     output.add_format(parser)
     sub = parser.add_subparsers(dest="action", metavar="ACTION")
     p = sub.add_parser("press", help="click a spot on an overlay with a virtual controller")
-    p.add_argument("--profile", default="astarot", help="app profile (default astarot)")
+    p.add_argument("--profile", default="astarot", help="app profile: a bundled name or a TOML file path (default astarot; see docs/profiles.md)")
     p.add_argument("--overlay", required=True, metavar="KEY", help="overlay key, such as ASTAROT3")
     where = p.add_mutually_exclusive_group(required=True)
     where.add_argument("--at", nargs=2, type=float, metavar=("U", "V"), help="0..1 from the left and the top")

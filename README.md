@@ -113,7 +113,7 @@ What still needs a person: a worn, tracking headset (captions in the VR View, th
 
 Checking an overlay app in VR needs someone in the headset. A Steam Frame on a desk loses its tracking, goes to standby after a few minutes and takes its controllers with it, and the VR view mirror goes black. SERGULATH gathers the steps that make such checks repeatable and, where possible, unattended, so they do not live as one-off scripts in each app's repository.
 
-The first app it serves is [ASTAROT](https://github.com/kein5/astarot). Anything app-specific (overlay keys, log paths, log lines to look for) lives in a profile, so the tools stay usable for other OpenVR overlay apps.
+The first app it serves is [ASTAROT](https://github.com/kein5/astarot). Anything app-specific (overlay keys, log paths, log lines to look for) lives in a profile, so the tools stay usable for other OpenVR overlay apps: write a profile for your own app with [docs/profiles.md](docs/profiles.md) and the starter template [examples/myapp-profile.toml](examples/myapp-profile.toml), and pass its file path as `--profile`.
 
 ## Plan
 

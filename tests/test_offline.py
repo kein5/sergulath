@@ -63,6 +63,28 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(profiles.overlay_keys(profile), [f"ASTAROT{i}" for i in range(5)])
         self.assertEqual(profiles.overlay_keys(profile, legacy=True), [f"VRCT{i}" for i in range(5)])
 
+    def test_load_reads_a_profile_from_a_file_path(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "myapp.toml"
+            path.write_text(
+                'name = "My App"\n\n[app]\nprocess = "myapp.exe"\nexe = "myapp.exe"\n'
+                'main_window_title = "My App"\n\n[overlays]\nMYAPP0 = "main overlay"\n',
+                encoding="utf-8")
+            profile = profiles.load(str(path))
+        self.assertEqual(profile["name"], "My App")
+        self.assertEqual(profiles.overlay_keys(profile), ["MYAPP0"])
+
+    def test_the_template_profile_loads(self):
+        from pathlib import Path
+
+        template = Path(__file__).resolve().parent.parent / "examples" / "myapp-profile.toml"
+        profile = profiles.load(str(template))
+        self.assertEqual(profile["app"]["process"], "myapp.exe")
+        self.assertEqual(profiles.overlay_keys(profile), ["MYAPP0", "MYAPP1"])
+
 
 class PlacementTest(unittest.TestCase):
     IDENTITY = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]

@@ -35,7 +35,7 @@ HELP = "check update channels and upgrade paths (0.6.0 -> beta or local package)
 
 
 def add_arguments(parser) -> None:
-    parser.add_argument("--profile", default="astarot", help="app profile (default astarot)")
+    parser.add_argument("--profile", default="astarot", help="app profile: a bundled name or a TOML file path (default astarot; see docs/profiles.md)")
     sub = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
 
     ch = sub.add_parser("channel", help="read-only: check whether the channel has a version newer than --from-version")

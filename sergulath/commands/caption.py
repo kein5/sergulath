@@ -24,7 +24,7 @@ HELP = "send the app's sample caption, and check that the caption overlay render
 
 
 def add_arguments(parser) -> None:
-    parser.add_argument("--profile", default="astarot", help="app profile (default astarot)")
+    parser.add_argument("--profile", default="astarot", help="app profile: a bundled name or a TOML file path (default astarot; see docs/profiles.md)")
     parser.add_argument("--lang", default="ja", help="the app's UI language in the profile (default ja)")
     sub = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
     sample = sub.add_parser("sample", help="start or stop the app's caption sample")

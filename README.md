@@ -1,5 +1,7 @@
 # SERGULATH
 
+[![Tests](https://github.com/kein5/sergulath/actions/workflows/tests.yml/badge.svg?branch=develop)](https://github.com/kein5/sergulath/actions/workflows/tests.yml)
+
 **Sergulath's Emulation, Recording, Gauging & Unattended-Launch Automation Testing Harness**
 
 Tools for operating and checking SteamVR overlay apps on a real headset (first a Steam Frame) from a Windows or Linux PC: SteamVR state and settings, the VR view, overlay pixels, device tracking, and virtual devices (a headset and two controllers) for checks nobody wears.
@@ -22,7 +24,11 @@ Every command keeps these conventions:
 
 ## Use
 
+There is no packaged release yet: install from a clone of this repository.
+
 ```sh
+git clone https://github.com/kein5/sergulath.git
+cd sergulath
 pip install .            # Python 3.11 or later, Windows or Linux (see [Linux](#linux))
 pip install .[audio]     # also `sergulath audio` on Windows (PyAudioWPatch; Linux needs no package)
 
@@ -210,6 +216,18 @@ Tried on 2026-11-29 (CachyOS, KDE Plasma 6.8.3 on Wayland, SteamVR 2.19.1 beta, 
 ## Contributing
 
 Branches follow ASTAROT's: work on a feature branch and open a pull request into `develop` (the default branch), merged with a merge commit; `main` is updated from `develop` only for releases. Commit messages follow Conventional Commits.
+
+Development setup and checks (no SteamVR or headset needed for the unit tests):
+
+```sh
+git clone https://github.com/kein5/sergulath.git
+cd sergulath
+pip install .                                   # the package under test
+python -m unittest discover -s tests -t .       # Python unit tests
+cargo test --manifest-path driver/Cargo.toml    # the virtual controller driver (Rust)
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the ground rules that apply to changes.
 
 ## License
 

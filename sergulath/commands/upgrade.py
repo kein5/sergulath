@@ -1,5 +1,11 @@
 """sergulath upgrade: check the app's upgrade path in an isolated folder.
 
+ASTAROT only, for now. The command is driven by the profile's [upgrade] section, but the
+implementation assumes ASTAROT's packaging: the NSIS installer and its .upd staging, the
+version in build-manifest.json, and ASTAROT defaults (repository kein5/astarot, package
+ASTAROT.zip, base version 0.6.0) when the profile omits them. Only the bundled ASTAROT
+profile ships an [upgrade] section, so other apps cannot use this command yet.
+
   upgrade channel [--channel beta|stable] [--from-version 0.6.0]
       Read-only. Query the app's update channel manifest and report whether a version newer
       than --from-version is published. Exit 0 when newer, 1 when not yet published.
@@ -31,7 +37,7 @@ from ..core import host
 from ..core import upgrade as core
 
 NAME = "upgrade"
-HELP = "check update channels and upgrade paths (0.6.0 -> beta or local package) in an isolated folder"
+HELP = "ASTAROT only for now: check update channels and upgrade paths (0.6.0 -> beta or local package) in an isolated folder"
 
 
 def add_arguments(parser) -> None:

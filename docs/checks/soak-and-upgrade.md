@@ -39,6 +39,8 @@ usage error, `3` SteamVR not running (when `--overlay` is used), `4` failed.
 
 ## Upgrade path (`sergulath upgrade`, E26)
 
+> **ASTAROT only, for now.** `sergulath upgrade` is driven by the profile's `[upgrade]` section, but the implementation assumes ASTAROT's packaging (the NSIS installer and its `.upd` staging, the version in `build-manifest.json`, and ASTAROT defaults when the profile omits them). Only the bundled ASTAROT profile ships an `[upgrade]` section.
+
 `sergulath upgrade` checks upgrading from an older version (0.6.0) to a beta release (or a local
 distribution file while no beta is published yet) inside an isolated sandbox folder, without
 touching the user's installed ASTAROT or settings (ground rule 4).

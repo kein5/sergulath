@@ -1,5 +1,7 @@
 # SERGULATH
 
+[![Tests](https://github.com/kein5/sergulath/actions/workflows/tests.yml/badge.svg?branch=develop)](https://github.com/kein5/sergulath/actions/workflows/tests.yml)
+
 **Sergulath's Emulation, Recording, Gauging & Unattended-Launch Automation Testing Harness**
 
 SteamVR のオーバーレイを使うアプリを、Windows か Linux の PC から実機のヘッドセット（まずは Steam Frame）で動かして確かめるための道具です。SteamVR の状態と設定、VR表示、オーバーレイの画素、機器の追跡を扱います。人がかぶらなくても確かめられるように、仮想の機器（ヘッドセット1台とコントローラー2本）も出します。
@@ -22,7 +24,11 @@ SERGULATH はコマンドラインの道具です。できることはすべて 
 
 ## 使い方
 
+パッケージとしての配布はまだありません。このリポジトリを clone してインストールします。
+
 ```sh
+git clone https://github.com/kein5/sergulath.git
+cd sergulath
 pip install .            # Python 3.11 以降、Windows か Linux（[Linux](#linux) を参照）
 pip install .[audio]     # Windows で `sergulath audio` も使う（PyAudioWPatch。Linux ではパッケージは要らない）
 
@@ -210,6 +216,18 @@ Windows でも Linux でもないシステムでは、これらの部分は使�
 ## 変更の入れ方
 
 ブランチの運用は ASTAROT と同じです。作業用のブランチで変更し、`develop`（既定のブランチ）へのプルリクエストにして、マージコミットでマージします。`main` はリリースのときだけ `develop` から更新します。コミットメッセージは Conventional Commits に従います。
+
+開発環境と確認の回し方（単体テストに SteamVR やヘッドセットは要りません）：
+
+```sh
+git clone https://github.com/kein5/sergulath.git
+cd sergulath
+pip install .                                   # 確認対象のパッケージ
+python -m unittest discover -s tests -t .       # Python の単体テスト
+cargo test --manifest-path driver/Cargo.toml    # 仮想コントローラードライバー（Rust）
+```
+
+変更にあたって守ることは [CONTRIBUTING.md](../CONTRIBUTING.md) を参照してください。
 
 ## ライセンス
 

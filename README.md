@@ -20,6 +20,8 @@ Every command keeps these conventions:
 - Exit codes: `0` done, `1` ran but found nothing, `2` usage error, `3` SteamVR is not running, `4` failed. Read-only commands never start SteamVR; only the ones that say so (`steamvr start`, `--restart`, `hmd`, `view open`, `chaperone restore`) quit and start it, always through Steam.
 - Files a command writes are named by an option (`--csv`, `--save`); nothing is written elsewhere.
 
+When a run gets stuck, see [docs/troubleshooting.md](docs/troubleshooting.md).
+
 ## Use
 
 ```sh

@@ -1,5 +1,8 @@
 # 参考リポジトリ2件と SERGULATH の詳細比較
 
+> **位置づけ：** これは公開ドキュメントではなく、開発時の比較調査メモです（日本語のみ）。使い方の案内は README と docs/checks を見てください。
+> *(An internal research memo in Japanese, kept for reference — not user documentation.)*
+
 調査日：2026-11-24（+09:00）
 調査方法：2件の参考リポジトリを clone し、README だけでなくソースコードの実物を読んで SERGULATH と比較した（実機・PC 上での実行やビルドは行っていない）。
 

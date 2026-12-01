@@ -1,5 +1,7 @@
 # Check: ASTAROT's text to speech reaches the virtual microphone
 
+> **About this document:** an ASTAROT check recipe. The route through the virtual microphone is ASTAROT's setup; the commands (`tts serve`, `audio check`) are generic.
+
 What it shows: a message sent in ASTAROT is read aloud into the virtual cable that VRChat takes as
 its microphone, and nothing reaches it while ASTAROT is muted. No TTS model, no microphone and no
 person are needed: a stand-in speech server answers with a tone, and SERGULATH listens to the

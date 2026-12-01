@@ -1,5 +1,7 @@
 # Reading a caption from the headset's image
 
+> **About this document:** a generic check, written with ASTAROT's caption overlay as the example. The `--overlay` key is the only app-specific part; take it from your app's profile ([docs/profiles.md](../profiles.md)).
+
 `sergulath view save --headset --overlay KEY` cuts one overlay out of the virtual headset's window
 (`sergulath hmd on`). It is the route for checking what an overlay shows when SteamVR will not
 hand its pixels to another process.

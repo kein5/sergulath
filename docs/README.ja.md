@@ -20,6 +20,8 @@ SERGULATH はコマンドラインの道具です。できることはすべて 
 - 終了コード：`0` 完了、`1` 実行したが探したものがなかった、`2` 使い方の誤り、`3` SteamVR が動いていない、`4` 失敗。読み取りだけのコマンドは SteamVR を起動しません。SteamVR を終了して起動し直すのは、そう明示したコマンド（`steamvr start`、`--restart`、`hmd`、`view open`、`chaperone restore`）だけで、起動は必ず Steam から行います。
 - コマンドが書くファイルは、オプション（`--csv`、`--save`）で名前を指定したものだけ。
 
+実行でつまずいたときは [docs/troubleshooting.ja.md](troubleshooting.ja.md) を参照してください。
+
 ## 使い方
 
 ```sh

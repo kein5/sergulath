@@ -10,6 +10,14 @@ SteamVR のオーバーレイを使うアプリを、Windows か Linux の PC �
 
 > 状態：段階2です。SteamVR、オーバーレイ、ヘッドセットの映像の読み取り、仮想のヘッドセット上で仮想コントローラーを使ってオーバーレイを押すこと、音声認識と読み上げの代わりのサーバー、アプリの E2E のケースをまとめて走らせる道具がそろっています。コマンドごとの進み具合は[計画](#計画)を見てください。
 
+![仮想ヘッドセットのウィンドウ（両目）。ASTAROT の1行字幕（頭の前）と複数行字幕（仮想の左手）。誰もヘッドセットをかぶっていない](images/headset-view-virtual-hmd-astarot-captions.png)
+
+*仮想ヘッドセットに映っているものを `sergulath view save --headset` で保存したもの。ASTAROT のサンプル字幕が、1行字幕のオーバーレイ（頭の前）と複数行字幕のオーバーレイ（仮想の左コントローラー）に出ています。誰もヘッドセットをかぶっていません。Windows 11、SteamVR 2.19.6、2026-12-01。*
+
+![ASTAROT の複数行字幕オーバーレイの画素](images/overlay-save-astarot1-multiline-caption.png)
+
+*オーバーレイ1枚の画素を `sergulath overlay --save` で保存したもの（ASTAROT1、複数行字幕）。*
+
 ## コマンドラインを中心にする
 
 SERGULATH はコマンドラインの道具です。できることはすべて `sergulath` のサブコマンドにし、手で打っても、スクリプトや CI、ほかのエージェントから呼んでも使えるようにします。コマンドどうしはパイプとファイルでつなげます。下にある Python のパッケージ（`sergulath.core`）は何も表示せず、コマンドから呼ぶための部品です。それだけで使う道具としては扱いません。
@@ -192,7 +200,7 @@ VR の中でオーバーレイを確かめるには、ヘッドセットをか�
 | オーバーレイの画素（`GetOverlayImageData`） | 画素で渡されたオーバーレイだけ読める。`system.systemui`（ボタンを含む UI の画像の寄せ集め）は読める。カメラの映像、ヘッドセットのビュー、Steam の画面は GPU のテクスチャで、エラー24 になる |
 | ヘッドセットに映る合成後の画像 | まだ見つかっていない。コンポジターのデバッグ用のコマンド `screenshot_all_request` は受け付けられたが何も書かなかった。Vulkan の取得用のレイヤーを使うには、設定を変えてコンポジターを起動し直す必要があり、読み取りだけのこの道具ではしない |
 
-VR表示にシーンが映るのは、ヘッドセットが位置を出している間だけです。机に置いた Frame が位置を見失う（追跡の状態が `calibrating_out_of_range`）と、ツールバーより下が一色（黒か灰色）になります。そのとき `view save` は画像が空だと報告し、終了コード1で終わります。仮想のヘッドセットでは VR表示はずっと黒いままです。null ドライバーがミラーを渡さないためで、そこでは `view save --headset` を使います。
+VR表示にシーンが映るのは、ヘッドセットが位置を出している間だけです。机に置いた Frame が位置を見失う（追跡の状態が `calibrating_out_of_range`）と、ツールバーより下が一色（黒か灰色）になります。そのとき `view save` は画像が空だと報告し、終了コード1で終わります。仮想のヘッドセットでは、SteamVR 2.19.4（2026-11-23）のとき VR表示は黒いままでした。null ドライバーがミラーを渡さなかったためです。SteamVR 2.19.6（2026-12-01、同じ Windows PC）ではシーンと SteamVR のダッシュボードが映り、`view save` は終了コード0で終わりました。`view save --headset` はどちらの版でも仮想のヘッドセットの下で使え、null ヘッドセットに届く映像も写ります。
 
 ## 守ること
 
@@ -229,6 +237,8 @@ Linux でも `pip install .` でインストールでき、すべてのコマン
 Windows でも Linux でもないシステムでは、これらの部分は使えないことを表示して終了コード 1 で終わります（JSON では `"status": "unsupported"` と `unsupported_on`。`suite` は失敗ではなく未対応として数えます）。
 
 2026-11-29 に試した範囲（CachyOS、Wayland の KDE Plasma 6.8.3、SteamVR 2.19.1 beta、Python 3.14.10）：単体テスト（Python 3.11.18 でも）。ドライバーのビルドと配置（`HmdDriverFactory` を公開している）と、`vrpathreg` での登録（`openvrpaths.vrpath` のほかの項目は変わらなかった）。`steamvr status` がランタイムの中の vrmonitor とログの版を読めること、vrmonitor に SIGTERM を送ると SteamVR のプロセスが終わること。PipeWire での `audio devices` と `audio check`（一時的なヌルシンクに 2 秒の音を流して、2020 ms の音を検出）。ASTAROT 0.7.0-beta.2 の Linux 版での、AT-SPI を通した `app start`、`stop`、`status`、`app press`、`caption sample start`、`stop`、`app home`。tar.gz での `upgrade check`。XWayland での Xlib によるウィンドウの一覧と撮影。試していないもの：SteamVR を動かして行うことすべて。その PC の Steam はサインインしておらず、単独で起動した SteamVR（`bin/vrstartup.sh`）は、Steam なしでは compositor を起動できずに止まった。そのため、OpenVR のコマンド（`watch`、`overlay`、`view screenshot`、`chaperone`、`hmd`）、vrserver に読み込ませたドライバーと `controller`、`overlay press`、SteamVR 自身のウィンドウの撮影は、Linux ではまだ測っていない。
+
+2026-12-01 に、Steam を起動してサインインした状態で試した範囲（同じ PC、SteamVR 2.19.6、Wayland の KDE Plasma 6.8.3、NVIDIA GeForce RTX 4080 SUPER とドライバー 620.73.04、Python 3.14.10）：この PC にはヘッドセットをつないでおらず、SteamVR だけでは起動の途中で止まる（`vrstartup.txt`：`VR_Init error, exiting: Hmd Not Found (108)`）。そのため、SteamVR を動かす確認には仮想のヘッドセットを使った。`sergulath hmd on` は写しを取ってから `steamvr.forcedDriver` と `driver_null.*` を設定し、null のヘッドセットのプレイエリアを足した。vrserver は null ドライバーをヘッドセットとして読み込んだ（`vrserver.txt`：`Active HMD set to null.Null Serial Number`、`Found universe 2 in chaperone file`）。しかし vrcompositor は起動せず（試すたびに同じエラー）、`hmd on` は `SteamVR did not start within 90 s (2 attempts)` で失敗した。vrcompositor-launcher.sh は `SDL_VIDEODRIVER=x11` を設定しているが、vrcompositor のログ（`vrcompositor.txt`）には `CHmdWindowSDL: Using Wayland`、`Tried to find direct display through Wayland: (nil)`、`CHmdWindowSDL: VR requires direct mode.`、`Failed to start compositor: VRInitError_Compositor_CannotDRMLeaseDisplay` が出ていた。`hmd off` は設定と `chaperone_info.vrchap` を `hmd on` の前の状態に戻した（設定はキーと値が同じ、プレイエリアのファイルは中身が同じ）。そのあとの SteamVR の再起動は Hmd Not Found (108) で止まって終了コード 4 で終わり、続く `steamvr stop` で SteamVR は終わって、プロセスは残らなかった。そのため、compositor が動いている必要があるものは、Linux ではまだどれも測っていない：`watch`、`overlay`（一覧と `--save`）、`view save` と `view screenshot`、`chaperone show`、`apply`、`restore`、vrserver に読み込ませたドライバーと `controller`、`overlay press`、SteamVR 自身のウィンドウ（状態ウィンドウ、VR表示、仮想のヘッドセットのウィンドウ）の撮影。
 
 ## 変更の入れ方
 

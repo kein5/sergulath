@@ -10,6 +10,14 @@ Tools for operating and checking SteamVR overlay apps on a real headset (first a
 
 > Status: stage 2. Reading SteamVR, the overlays and the headset's image, pressing overlays with virtual controllers on a virtual headset, stand-in speech servers, and a suite runner for an app's end-to-end cases are here; see [Plan](#plan) for what each command has reached.
 
+![The virtual headset's window, both eyes: ASTAROT's one-line caption (in front of the head) and multi-line caption (on the virtual left hand), with nobody wearing a headset](docs/images/headset-view-virtual-hmd-astarot-captions.png)
+
+*What the virtual headset shows, saved with `sergulath view save --headset`: ASTAROT's sample captions on the one-line overlay (in front of the head) and the multi-line overlay (on the virtual left controller). Nobody wore a headset. Windows 11, SteamVR 2.19.6, 2026-12-01.*
+
+![ASTAROT's multi-line caption overlay as raw pixels](docs/images/overlay-save-astarot1-multiline-caption.png)
+
+*One overlay's own pixels, saved with `sergulath overlay --save` (ASTAROT1, the multi-line caption).*
+
 ## The command line comes first
 
 SERGULATH is a command-line tool. Every capability is a subcommand of `sergulath`, usable by hand and from scripts, CI or other agents, and commands combine through pipes and files. The Python package underneath (`sergulath.core`) prints nothing and serves the commands; it is not a separate interface.
@@ -192,7 +200,7 @@ On the headset (Steam Frame, over SSH with a registered key; `sergulath frame ov
 | Overlay pixels (`GetOverlayImageData`) | only raw-pixel overlays: `system.systemui` (a UI atlas with the button). The camera view, the headset view and Steam's UI are GPU textures and answer error 24 |
 | The composited headset image | not found yet. The compositor's debug command `screenshot_all_request` was accepted but wrote nothing; a Vulkan capture layer would need the compositor restarted with changed settings, which these read-only tools do not do |
 
-The VR View shows the scene only while the headset tracks. When a Frame on a desk loses tracking (tracking result `calibrating_out_of_range`), the view below its toolbar turns one flat colour (black or grey); `view save` then reports the image as blank and exits with 1. Under the virtual headset the VR View stays black: the null driver gives it no mirror, so use `view save --headset` there.
+The VR View shows the scene only while the headset tracks. When a Frame on a desk loses tracking (tracking result `calibrating_out_of_range`), the view below its toolbar turns one flat colour (black or grey); `view save` then reports the image as blank and exits with 1. Under the virtual headset the VR View stayed black on SteamVR 2.19.4 (2026-11-23): the null driver gave it no mirror. On SteamVR 2.19.6 (2026-12-01, the same Windows PC) it showed the scene and SteamVR's dashboard, and `view save` exited with 0. `view save --headset` works under the virtual headset on both versions and also shows what the null headset gets.
 
 ## Ground rules
 
@@ -229,6 +237,8 @@ The VR View shows the scene only while the headset tracks. When a Frame on a des
 On a system that is neither, these parts say they are not available and exit with 1 (in JSON: `"status": "unsupported"` with `unsupported_on`, which `suite` counts as unsupported rather than failed).
 
 Tried on 2026-11-29 (CachyOS, KDE Plasma 6.8.3 on Wayland, SteamVR 2.19.1 beta, Python 3.14.10): the unit tests (also on Python 3.11.18); building and staging the driver (it exports `HmdDriverFactory`) and registering it with `vrpathreg`, which left the rest of `openvrpaths.vrpath` unchanged; `steamvr status` reading vrmonitor inside the runtime and the version from its log, and SteamVR's processes ending after SIGTERM to vrmonitor; `audio devices` and `audio check` through PipeWire (a 2-second tone into a temporary null sink: 2020 ms of sound); `app start`/`stop`/`status`, `app press`, `caption sample start`/`stop` and `app home` through AT-SPI on a Linux build of ASTAROT 0.7.0-beta.2; `upgrade check` with tar.gz packages; Xlib window listing and capture on an XWayland. Not tried: anything with SteamVR running. Steam on that PC was not signed in, and SteamVR started on its own (`bin/vrstartup.sh`) stopped because its compositor could not start without Steam. So the OpenVR commands (`watch`, `overlay`, `view screenshot`, `chaperone`, `hmd`), the driver loaded by vrserver with `controller` and `overlay press`, and capturing SteamVR's own windows are not yet measured on Linux.
+
+Tried on 2026-12-01 with Steam running and signed in (same PC, SteamVR 2.19.6, KDE Plasma 6.8.3 on Wayland, NVIDIA GeForce RTX 4080 SUPER with driver 620.73.04, Python 3.14.10). No headset is attached to that PC, and SteamVR on its own stops at start (`vrstartup.txt`: `VR_Init error, exiting: Hmd Not Found (108)`), so the run with SteamVR used the virtual headset. `sergulath hmd on` set `steamvr.forcedDriver` and `driver_null.*` after its snapshot and added the null headset's play area, and vrserver loaded the null driver as the headset (`vrserver.txt`: `Active HMD set to null.Null Serial Number`, `Found universe 2 in chaperone file`). But vrcompositor did not start, with the same error at every try, and `hmd on` failed with `SteamVR did not start within 90 s (2 attempts)`. Its log (`vrcompositor.txt`) has `CHmdWindowSDL: Using Wayland`, `Tried to find direct display through Wayland: (nil)`, `CHmdWindowSDL: VR requires direct mode.` and `Failed to start compositor: VRInitError_Compositor_CannotDRMLeaseDisplay`, although vrcompositor-launcher.sh exports `SDL_VIDEODRIVER=x11`. `hmd off` put the settings and `chaperone_info.vrchap` back as they were before `hmd on` (the same keys and values; the same file); its restart of SteamVR then stopped at Hmd Not Found (108) and it exited with 4, and `steamvr stop` quit SteamVR with no process left. So nothing that needs a running compositor is measured on Linux yet: `watch`, `overlay` (the list and `--save`), `view save` and `view screenshot`, `chaperone show`, `apply` and `restore`, the driver loaded by vrserver with `controller` and `overlay press`, and capturing SteamVR's own windows (the status window, the VR View, the virtual headset's window).
 
 ## Contributing
 

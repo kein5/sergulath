@@ -72,6 +72,21 @@ sergulath caption sample stop               # サンプルを止め、設定の�
 
 記録には部屋やデスクトップ、ファイルの名前が写ることがあります。`records/` は git の管理から外しています。
 
+### 環境変数
+
+いくつかの設定は、オプションの代わりに（またはその予備として）環境変数で渡せます：
+
+| 変数 | 役割 |
+|---|---|
+| `SERGULATH_APP_EXE` | プロファイルの `exe` の代わりに使うアプリの実行ファイル（AppImage や展開しただけのビルドなど）。`--exe` の方が優先されます。 |
+| `SERGULATH_ATSPI_PYTHON` | Linux で、アプリのボタンを押すために使う、AT-SPI バインディングを持つ Python。 |
+| `SERGULATH_STATE_DIR` | PC ごとのロックとその状態を置くフォルダー（既定はローカルのアプリデータフォルダー）。 |
+| `SERGULATH_OWNER` | この作業フォルダーが PC のロックを持つときの名義（既定はフォルダーのパス）。 |
+| `SERGULATH_UPGRADE_FROM` / `SERGULATH_UPGRADE_TO` | `sergulath upgrade check` で `--from` / `--to` が無いときに使う、ローカルの配布ファイルのパス。 |
+| `SERGULATH_OPENVR_LIB` | ヘッドセット側で、`frame` のプローブが読む `libopenvr_api.so` のパス（既定 `/opt/steamvr/bin/linuxarm64/libopenvr_api.so`）。 |
+
+ほかに3つの名前がありますが、これらは SERGULATH 自身が補助プロセスへ渡すもので、利用者が設定するものではありません：`SERGULATH_UIA`（ボタンを押す補助プロセスへの要求）、`SERGULATH_KEYS` / `SERGULATH_SAVE_DIR`（SSH 越しにヘッドセット上で動くプローブへの受け渡し）。
+
 ## オーバーレイを押す
 
 仮想コントローラーのドライバー（`driver/`。Rust で書いた SteamVR のドライバーで、Windows では DLL、Linux では共有ライブラリー）は、SteamVR に左手と右手のコントローラーを出します。SERGULATH は 127.0.0.1 の UDP でそれを動かし、ボタンを押します。登録するのは確認のあいだだけで（守ること 3）、`controller connect` を送るまでデバイスを足しません。

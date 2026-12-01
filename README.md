@@ -72,6 +72,21 @@ How it works: a second start of the app's executable hands over to the running a
 
 Records can show a room, a desktop or file names; `records/` is ignored by git.
 
+### Environment variables
+
+A few settings can be given as environment variables instead of (or as a fallback for) options:
+
+| Variable | What it does |
+|---|---|
+| `SERGULATH_APP_EXE` | The app's executable, instead of the profile's `exe` (an AppImage or an unpacked build, for example). `--exe` wins over it. |
+| `SERGULATH_ATSPI_PYTHON` | On Linux, the Python that has the AT-SPI bindings, used to press the app's buttons. |
+| `SERGULATH_STATE_DIR` | The folder for the per-PC lock and its state (default: the local app-data folder). |
+| `SERGULATH_OWNER` | The identity this working folder holds the PC lock under (default: the folder's path). |
+| `SERGULATH_UPGRADE_FROM` / `SERGULATH_UPGRADE_TO` | Local package paths used by `sergulath upgrade check` when `--from` / `--to` are not given. |
+| `SERGULATH_OPENVR_LIB` | On the headset itself, the path of `libopenvr_api.so` the `frame` probe loads (default `/opt/steamvr/bin/linuxarm64/libopenvr_api.so`). |
+
+Three more names exist but are set by SERGULATH itself when it talks to its helpers, and are not for users to set: `SERGULATH_UIA` (the request handed to the button-pressing helper), and `SERGULATH_KEYS` / `SERGULATH_SAVE_DIR` (handed to the probe that runs on the headset over SSH).
+
 ## Pressing an overlay
 
 The virtual controller driver (`driver/`, a SteamVR driver written in Rust: a DLL on Windows, a shared library on Linux) gives SteamVR a left and a right controller that SERGULATH moves and presses over UDP on 127.0.0.1. It is registered only for a check (ground rule 3) and adds no device until `controller connect`.

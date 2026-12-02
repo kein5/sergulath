@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from sergulath import cli, output
-from sergulath.core import aim, driver, host, lock, placement, steamvr
+from sergulath.core import aim, driver, host, lock, placement, steamvr, steamvr_status
 
 
 def close(a, b, places=6):
@@ -150,6 +150,13 @@ class StartFailureHintTest(unittest.TestCase):
             texts = driver.written_since(folder, {})
         self.assertEqual(texts, {"vrstartup.txt": NO_HMD})
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "named pipes in the file system are POSIX only")
+    def test_a_pipe_in_place_of_a_log_does_not_block(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            os.mkfifo(folder / "vrstartup.txt")  # no writer: a plain open would wait for one
+            self.assertEqual(driver.written_since(folder, {}), {})
+
     def test_a_failed_read_still_reports_the_failed_start(self):
         with mock.patch.object(host, "steam_launcher", lambda: ["steam"]), \
                 mock.patch.object(driver, "startup_logs_folder", lambda: self.folder), \
@@ -162,6 +169,29 @@ class StartFailureHintTest(unittest.TestCase):
             with self.assertRaises(driver.DriverError) as raised:
                 driver.start_steamvr(timeout=1)
         self.assertIn(str(self.folder / "vrstartup.txt"), str(raised.exception))
+
+    def test_a_first_start_still_finds_the_logs_folder(self):
+        # Before SteamVR has written vrserver.txt, the folder comes from Steam's own folder.
+        steam = Path(tempfile.gettempdir()) / "Steam"
+        with mock.patch.object(steamvr_status, "steam_logs_folder", lambda: None), \
+                mock.patch.object(host, "steam_root", lambda: steam):
+            self.assertEqual(driver.startup_logs_folder(), steam / "logs")
+        with mock.patch.object(steamvr_status, "steam_logs_folder", lambda: None), \
+                mock.patch.object(host, "steam_root", lambda: None):
+            self.assertIsNone(driver.startup_logs_folder())
+
+    def test_a_failed_log_search_does_not_stop_the_start(self):
+        launched = []
+        with mock.patch.object(host, "steam_launcher", lambda: ["steam"]), \
+                mock.patch.object(driver, "startup_logs_folder", side_effect=PermissionError), \
+                mock.patch.object(driver, "_wait", lambda *a, **k: False), \
+                mock.patch.object(driver, "quit_steamvr", lambda: None), \
+                mock.patch.object(driver.time, "sleep", lambda s: None), \
+                mock.patch("subprocess.Popen", lambda *a, **k: launched.append(a)):
+            with self.assertRaises(driver.DriverError) as raised:
+                driver.start_steamvr(timeout=1)
+        self.assertEqual(len(launched), 2)
+        self.assertIn("logs folder was not found", str(raised.exception))
 
     def test_steamvr_start_exits_4_with_the_cause_on_stderr(self):
         with tempfile.TemporaryDirectory() as root:

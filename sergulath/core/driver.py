@@ -259,8 +259,13 @@ MAX_LOG_READ = 1 << 20
 
 
 def startup_logs_folder() -> Path | None:
-    """Steam's logs folder, where SteamVR writes its startup logs (None when not found)."""
-    return steamvr_status.steam_logs_folder()
+    """Steam's logs folder, where SteamVR writes its startup logs (None when not found). Before
+    SteamVR has written vrserver.txt (a first start), it is the logs folder under Steam's own folder."""
+    folder = steamvr_status.steam_logs_folder()
+    if folder is None:
+        steam = host.steam_root()
+        folder = steam / "logs" if steam else None
+    return folder
 
 
 def log_sizes(folder: Path | None) -> dict[str, int]:
@@ -276,19 +281,22 @@ def log_sizes(folder: Path | None) -> dict[str, int]:
 
 def written_since(folder: Path | None, sizes: dict[str, int]) -> dict[str, str]:
     """What each startup log gained since `log_sizes`: the whole log when it was started anew, and
-    at most its last MAX_LOG_READ bytes. Anything but a plain file is left unread (opening a pipe
-    could wait for ever)."""
+    at most its last MAX_LOG_READ bytes. Anything but a plain file is left unread: it is opened
+    without waiting (a pipe would wait for a writer) and checked as the file that was opened."""
     texts: dict[str, str] = {}
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     for name in STARTUP_LOGS if folder else ():
-        path = folder / name
         try:
-            info = path.stat()
-            if not stat.S_ISREG(info.st_mode):
-                continue
-            start = sizes.get(name, 0)
-            start = max(start if info.st_size >= start else 0, info.st_size - MAX_LOG_READ)
-            with path.open("rb") as f:
-                f.seek(start)
+            fd = os.open(folder / name, flags)
+        except OSError:
+            continue
+        try:
+            with os.fdopen(fd, "rb") as f:
+                info = os.fstat(f.fileno())
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                start = sizes.get(name, 0)
+                f.seek(max(start if info.st_size >= start else 0, info.st_size - MAX_LOG_READ))
                 texts[name] = f.read(MAX_LOG_READ).decode("utf-8", "replace")
         except OSError:
             continue
@@ -329,8 +337,11 @@ def start_steamvr(timeout: float = 90.0, attempts: int = 2) -> None:
     launcher = host.steam_launcher()
     if launcher is None:
         raise DriverError(f"Steam was not found ({host.steam_not_found_hint()})")
-    logs = startup_logs_folder()
-    sizes = log_sizes(logs)
+    try:  # the logs only help explain a failure: looking for them must not stop the start
+        logs = startup_logs_folder()
+        sizes = log_sizes(logs)
+    except Exception:  # noqa: BLE001
+        logs, sizes = None, {}
     for attempt in range(1, attempts + 1):
         subprocess.Popen([*launcher, "-applaunch", STEAMVR_APP_ID], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

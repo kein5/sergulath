@@ -18,6 +18,7 @@ import json
 import os
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -252,6 +253,9 @@ def quit_steamvr(timeout: float = 30.0) -> None:
 # VR_Init error; on Linux, vrstartup-linux.txt has the Steam Linux Runtime's own output and
 # vrcompositor.txt the compositor's error, which vrstartup.txt shows only as a failed connection.
 STARTUP_LOGS = ("vrstartup.txt", "vrstartup-linux.txt", "vrcompositor.txt")
+# The most read from each log after a failed start: the signs are its last lines, and a start
+# writes far less than this.
+MAX_LOG_READ = 1 << 20
 
 
 def startup_logs_folder() -> Path | None:
@@ -271,14 +275,21 @@ def log_sizes(folder: Path | None) -> dict[str, int]:
 
 
 def written_since(folder: Path | None, sizes: dict[str, int]) -> dict[str, str]:
-    """What each startup log gained since `log_sizes`: the whole log when it was started anew."""
+    """What each startup log gained since `log_sizes`: the whole log when it was started anew, and
+    at most its last MAX_LOG_READ bytes. Anything but a plain file is left unread (opening a pipe
+    could wait for ever)."""
     texts: dict[str, str] = {}
     for name in STARTUP_LOGS if folder else ():
+        path = folder / name
         try:
-            with (folder / name).open("rb") as f:
-                start = sizes.get(name, 0)
-                f.seek(start if os.fstat(f.fileno()).st_size >= start else 0)
-                texts[name] = f.read().decode("utf-8", "replace")
+            info = path.stat()
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            start = sizes.get(name, 0)
+            start = max(start if info.st_size >= start else 0, info.st_size - MAX_LOG_READ)
+            with path.open("rb") as f:
+                f.seek(start)
+                texts[name] = f.read(MAX_LOG_READ).decode("utf-8", "replace")
         except OSError:
             continue
     return texts
@@ -326,7 +337,10 @@ def start_steamvr(timeout: float = 90.0, attempts: int = 2) -> None:
         if _wait(lambda: not steamvr.missing_processes(), timeout):
             break
         if attempt == attempts:
-            hint = start_failure_hint(written_since(logs, sizes), logs)
+            try:
+                hint = start_failure_hint(written_since(logs, sizes), logs)
+            except Exception:  # noqa: BLE001 - the hint only helps; the failure is reported regardless
+                hint = start_failure_hint({}, logs)
             raise DriverError("SteamVR did not start within %d s (%d attempts); %s" % (timeout, attempts, hint))
         quit_steamvr()
         time.sleep(5)

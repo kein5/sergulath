@@ -142,6 +142,27 @@ class StartFailureHintTest(unittest.TestCase):
                                  "vrstartup-linux.txt": LAUNCHER})
         self.assertEqual(driver.written_since(None, {}), {})
 
+    def test_a_long_log_is_read_from_its_end_and_other_entries_are_skipped(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(driver, "MAX_LOG_READ", len(NO_HMD)):
+            folder = Path(root)
+            (folder / "vrstartup.txt").write_text(COMPOSITOR_CONNECT + NO_HMD, newline="")
+            (folder / "vrcompositor.txt").mkdir()  # not a plain file: left unread
+            texts = driver.written_since(folder, {})
+        self.assertEqual(texts, {"vrstartup.txt": NO_HMD})
+
+    def test_a_failed_read_still_reports_the_failed_start(self):
+        with mock.patch.object(host, "steam_launcher", lambda: ["steam"]), \
+                mock.patch.object(driver, "startup_logs_folder", lambda: self.folder), \
+                mock.patch.object(driver, "log_sizes", lambda folder: {}), \
+                mock.patch.object(driver, "written_since", side_effect=MemoryError), \
+                mock.patch.object(driver, "_wait", lambda *a, **k: False), \
+                mock.patch.object(driver, "quit_steamvr", lambda: None), \
+                mock.patch.object(driver.time, "sleep", lambda s: None), \
+                mock.patch("subprocess.Popen", lambda *a, **k: None):
+            with self.assertRaises(driver.DriverError) as raised:
+                driver.start_steamvr(timeout=1)
+        self.assertIn(str(self.folder / "vrstartup.txt"), str(raised.exception))
+
     def test_steamvr_start_exits_4_with_the_cause_on_stderr(self):
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root)

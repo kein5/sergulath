@@ -34,7 +34,7 @@ SERGULATH はコマンドラインの道具です。できることはすべて 
 
 ## 使い方
 
-パッケージとしての配布はまだありません。このリポジトリを clone してインストールします。
+最初のリリース [v0.1.0](https://github.com/kein5/sergulath/releases/tag/v0.1.0)（2026-12-01）は、ソースだけの配布です。そのソースアーカイブか、このリポジトリの clone からインストールします。仮想コントローラーのドライバーはソースからビルドします（`sergulath driver build`）。PyPI のパッケージはまだありません。
 
 ```sh
 git clone https://github.com/kein5/sergulath.git

@@ -34,7 +34,7 @@ When a run gets stuck, see [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## Use
 
-There is no packaged release yet: install from a clone of this repository.
+The first release, [v0.1.0](https://github.com/kein5/sergulath/releases/tag/v0.1.0) (2026-12-01), is source-only: install from its source archive or from a clone of this repository. The virtual controller driver is built from source (`sergulath driver build`), and there is no PyPI package yet.
 
 ```sh
 git clone https://github.com/kein5/sergulath.git

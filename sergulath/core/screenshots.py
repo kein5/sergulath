@@ -7,8 +7,12 @@ import time
 from pathlib import Path
 
 
-def take_stereo(openvr, folder: Path, name: str, wait_s: float = 10.0) -> list[Path]:
-    """Ask the compositor for a stereo screenshot; return the files that appeared."""
+WAIT_S = 10.0
+
+
+def take_stereo(openvr, folder: Path, name: str, wait_s: float = WAIT_S) -> list[Path]:
+    """Ask the compositor for a stereo screenshot; return the files that appeared (none when no
+    file appeared within `wait_s`)."""
     # The compositor writes the files from its own process, so the path must be absolute.
     folder = folder.resolve()
     folder.mkdir(parents=True, exist_ok=True)
@@ -23,3 +27,8 @@ def take_stereo(openvr, folder: Path, name: str, wait_s: float = 10.0) -> list[P
             break
         time.sleep(0.2)
     return sorted(set(folder.iterdir()) - before)
+
+
+def nothing_written(folder: Path, wait_s: float = WAIT_S) -> str:
+    """Why `take_stereo` returned no files: SteamVR took the request but wrote nothing in time."""
+    return f"SteamVR took the screenshot request but wrote no file to {folder.resolve()} within {wait_s:.0f} s"

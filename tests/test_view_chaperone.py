@@ -6,11 +6,12 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from sergulath import cli, output
 from sergulath.commands import view
-from sergulath.core import chaperone, driver, host, settings, steamvr, window_capture
+from sergulath.core import chaperone, driver, host, screenshots, settings, steamvr, window_capture
 
 
 def _run(argv):
@@ -73,6 +74,67 @@ class ViewOpenTest(unittest.TestCase):
                 code, _, err = _run(["view", "close"])
                 self.assertEqual(code, output.NOT_MET)
                 self.assertIn("nothing to undo", err)
+
+
+@contextlib.contextmanager
+def _client():
+    yield object()
+
+
+class ViewSaveBlankTest(unittest.TestCase):
+    def _save(self, *extra, window):
+        blank = (4, 4, bytes([60, 60, 60, 255]) * 16)  # one flat colour
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(host, "WINDOWS", True), \
+                mock.patch.object(view, "_find_vr_view", lambda *a: window), \
+                mock.patch.object(view, "_find_headset_window", lambda: window), \
+                mock.patch.object(window_capture, "capture_client", lambda hwnd: blank):
+            return _run(["view", "save", "--out", str(Path(root) / "view.png"), *extra])
+
+    def test_a_blank_vr_view_names_the_null_driver_too(self):
+        code, out, _ = self._save(window=_window())
+        self.assertEqual(code, output.NOT_MET)
+        self.assertIn("(blank: the headset may have lost tracking or be in standby, or, under the virtual headset "
+                      "on SteamVR 2.19.4, the null driver may give the VR View no mirror", out)
+
+    def test_a_blank_headset_window_does_not(self):
+        # The virtual headset's own window gets the null headset's frames on 2.19.4 as well.
+        code, out, _ = self._save("--headset", window=window_capture.Window(1, 2, "vrcompositor.exe",
+                                                                            "Headset Window", True, False))
+        self.assertEqual(code, output.NOT_MET)
+        self.assertIn("(blank: the headset may have lost tracking or be in standby)", out)
+        self.assertNotIn("null driver", out)
+
+
+class ViewScreenshotTest(unittest.TestCase):
+    def test_no_file_written_is_said_on_stderr(self):
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(steamvr, "background_client", _client), \
+                mock.patch.object(screenshots, "take_stereo", lambda *a: []):
+            code, out, err = _run(["view", "screenshot", "--dir", root, "--format", "json"])
+        self.assertEqual(code, output.NOT_MET)
+        self.assertEqual(out, "")
+        self.assertIn(f"SteamVR took the screenshot request but wrote no file to {Path(root).resolve()} "
+                      "within 10 s", err)
+
+    def test_take_stereo_returns_nothing_when_no_file_appears(self):
+        class Screenshots:
+            def takeStereoScreenshot(self, preview, vr):
+                self.asked = (preview, vr)
+
+        shots = Screenshots()
+        with tempfile.TemporaryDirectory() as root:
+            files = screenshots.take_stereo(SimpleNamespace(VRScreenshots=lambda: shots), Path(root), "x", wait_s=0.1)
+        self.assertEqual(files, [])
+        self.assertTrue(shots.asked[0].endswith("x_preview"))
+
+    def test_written_files_go_to_stdout(self):
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(steamvr, "background_client", _client), \
+                mock.patch.object(screenshots, "take_stereo", lambda *a: [Path(root) / "x_vr.png"]):
+            code, out, err = _run(["view", "screenshot", "--dir", root])
+        self.assertEqual((code, err), (output.OK, ""))
+        self.assertEqual(out.strip(), str(Path(root) / "x_vr.png"))
 
 
 class ChaperoneSnapshotTest(unittest.TestCase):

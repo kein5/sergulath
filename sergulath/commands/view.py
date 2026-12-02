@@ -33,6 +33,12 @@ VR_VIEW_TITLES = ("VR View", "VRビュー")
 LABEL = "view"
 KEY = "steamvr.showMirrorView"
 
+# Why a saved window can be blank. Under the virtual headset, SteamVR 2.19.4's null driver gave the
+# VR View no mirror (2026-11-23); on 2.19.6 the VR View showed the scene (2026-12-01).
+BLANK_TRACKING = "the headset may have lost tracking or be in standby"
+BLANK_VR_VIEW = (BLANK_TRACKING + ", or, under the virtual headset on SteamVR 2.19.4, the null driver may give the "
+                 "VR View no mirror (`view save --headset` saves that headset's own window)")
+
 
 def add_arguments(parser) -> None:
     sub = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
@@ -195,7 +201,7 @@ def _save(args) -> int:
     png.write_rgba(out, width, height, rgba)
     blank = window_capture.is_blank(rgba) if args.headset else window_capture.vr_view_is_blank(rgba, width, height)
     record = {"file": str(out), "width": width, "height": height, "blank": blank, "window": window.title}
-    text = f"{out}: {width}x{height}" + (" (blank: the headset may have lost tracking or be in standby)" if blank else "")
+    text = f"{out}: {width}x{height}" + (f" (blank: {BLANK_TRACKING if args.headset else BLANK_VR_VIEW})" if blank else "")
     output.emit(record, text, args.format)
     return output.NOT_MET if blank else output.OK
 
@@ -205,6 +211,8 @@ def _screenshot(args) -> int:
         files = screenshots.take_stereo(openvr, Path(args.dir), args.name)
     for f in files:
         output.emit({"file": str(f)}, str(f), args.format)
+    if not files:
+        output.note(screenshots.nothing_written(Path(args.dir)))
     return output.OK if files else output.NOT_MET
 
 

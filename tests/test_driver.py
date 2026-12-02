@@ -133,16 +133,30 @@ class StartFailureHintTest(unittest.TestCase):
             # newline="": the logs are read as bytes, so Windows must not turn \n into \r\n here
             (folder / "vrstartup.txt").write_text(NO_HMD, newline="")  # an earlier start's failure
             (folder / "vrcompositor.txt").write_text(DRM_LEASE * 3, newline="")
-            sizes = driver.log_sizes(folder)
-            self.assertEqual(sizes["vrstartup-linux.txt"], 0)  # not there yet
+            marks = driver.log_marks(folder)
+            self.assertEqual(marks["vrstartup-linux.txt"], (0, None))  # not there yet
             with (folder / "vrstartup.txt").open("a", newline="") as f:
                 f.write(COMPOSITOR_CONNECT)
             (folder / "vrcompositor.txt").write_text("started anew\n", newline="")  # shorter: a new log
             (folder / "vrstartup-linux.txt").write_text(LAUNCHER, newline="")
-            texts = driver.written_since(folder, sizes)
+            texts = driver.written_since(folder, marks)
         self.assertEqual(texts, {"vrstartup.txt": COMPOSITOR_CONNECT, "vrcompositor.txt": "started anew\n",
                                  "vrstartup-linux.txt": LAUNCHER})
         self.assertEqual(driver.written_since(None, {}), {})
+
+    def test_a_log_replaced_by_a_longer_one_is_read_from_its_start(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            (folder / "vrstartup.txt").write_text(COMPOSITOR_CONNECT, newline="")
+            marks = driver.log_marks(folder)
+            # Another file takes the name (both exist at once, so it cannot reuse the inode).
+            (folder / "new.txt").write_text(NO_HMD + COMPOSITOR_CONNECT * 2, newline="")
+            os.replace(folder / "new.txt", folder / "vrstartup.txt")
+            texts = driver.written_since(folder, marks)
+        if marks["vrstartup.txt"][1] is None:
+            self.skipTest("this file system gives no file identity")
+        self.assertEqual(texts["vrstartup.txt"], NO_HMD + COMPOSITOR_CONNECT * 2)
+        self.assertIn("no headset was found", driver.start_failure_hint(texts, folder))
 
     def test_a_long_log_is_read_from_its_end_and_other_entries_are_skipped(self):
         with tempfile.TemporaryDirectory() as root, mock.patch.object(driver, "MAX_LOG_READ", len(NO_HMD)):
@@ -162,7 +176,7 @@ class StartFailureHintTest(unittest.TestCase):
     def test_a_failed_read_still_reports_the_failed_start(self):
         with mock.patch.object(host, "steam_launcher", lambda: ["steam"]), \
                 mock.patch.object(driver, "startup_logs_folder", lambda: self.folder), \
-                mock.patch.object(driver, "log_sizes", lambda folder: {}), \
+                mock.patch.object(driver, "log_marks", lambda folder: {}), \
                 mock.patch.object(driver, "written_since", side_effect=MemoryError), \
                 mock.patch.object(driver, "_wait", lambda *a, **k: False), \
                 mock.patch.object(driver, "quit_steamvr", lambda: None), \
@@ -182,6 +196,17 @@ class StartFailureHintTest(unittest.TestCase):
             release.set()  # let the left-behind thread end
         self.assertEqual(driver.best_effort(lambda: 1 / 0, "default"), "default")
         self.assertEqual(driver.best_effort(lambda: "read", "default"), "read")
+
+    def test_no_thread_to_be_had_gives_the_default(self):
+        class NoThread:
+            def __init__(self, **kwargs):
+                pass
+
+            def start(self):
+                raise RuntimeError("can't start new thread")
+
+        with mock.patch.object(driver.threading, "Thread", NoThread):
+            self.assertEqual(driver.best_effort(lambda: "read", "default"), "default")
 
     def test_a_first_start_still_finds_the_logs_folder(self):
         # Before SteamVR has written vrserver.txt, the folder comes from Steam's own folder.

@@ -274,7 +274,10 @@ def best_effort(fn, default, seconds: float = LOG_READ_S):
             pass
 
     worker = threading.Thread(target=run, name="sergulath-startup-logs", daemon=True)
-    worker.start()
+    try:
+        worker.start()
+    except RuntimeError:  # no thread to be had (resource limits): go on without diagnostics
+        return default
     worker.join(seconds)
     return result[0] if result else default
 
@@ -289,21 +292,31 @@ def startup_logs_folder() -> Path | None:
     return folder
 
 
-def log_sizes(folder: Path | None) -> dict[str, int]:
-    """How long each startup log is now, so that what a start adds can be read afterwards."""
-    sizes: dict[str, int] = {}
+Mark = tuple[int, tuple[int, int] | None]  # a log's size, and which file it is (None: unknown)
+
+
+def _identity(info: os.stat_result) -> tuple[int, int] | None:
+    return (info.st_dev, info.st_ino) if info.st_ino else None
+
+
+def log_marks(folder: Path | None) -> dict[str, Mark]:
+    """How long each startup log is now and which file it is, so that what a start adds can be read
+    afterwards."""
+    marks: dict[str, Mark] = {}
     for name in STARTUP_LOGS if folder else ():
         try:
-            sizes[name] = (folder / name).stat().st_size
+            info = (folder / name).stat()
+            marks[name] = (info.st_size, _identity(info))
         except OSError:
-            sizes[name] = 0
-    return sizes
+            marks[name] = (0, None)
+    return marks
 
 
-def written_since(folder: Path | None, sizes: dict[str, int]) -> dict[str, str]:
-    """What each startup log gained since `log_sizes`: the whole log when it was started anew, and
-    at most its last MAX_LOG_READ bytes. Anything but a plain file is left unread: it is opened
-    without waiting (a pipe would wait for a writer) and checked as the file that was opened."""
+def written_since(folder: Path | None, marks: dict[str, Mark]) -> dict[str, str]:
+    """What each startup log gained since `log_marks`, and at most its last MAX_LOG_READ bytes. A
+    log started anew (another file, or a shorter one) is read from its start. Anything but a plain
+    file is left unread: it is opened without waiting (a pipe would wait for a writer) and checked
+    as the file that was opened."""
     texts: dict[str, str] = {}
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     for name in STARTUP_LOGS if folder else ():
@@ -316,8 +329,11 @@ def written_since(folder: Path | None, sizes: dict[str, int]) -> dict[str, str]:
                 info = os.fstat(f.fileno())
                 if not stat.S_ISREG(info.st_mode):
                     continue
-                start = sizes.get(name, 0)
-                f.seek(max(start if info.st_size >= start else 0, info.st_size - MAX_LOG_READ))
+                size, identity = marks.get(name, (0, None))
+                current = _identity(info)
+                same = identity is None or current is None or identity == current
+                start = size if same and info.st_size >= size else 0
+                f.seek(max(start, info.st_size - MAX_LOG_READ))
                 texts[name] = f.read(MAX_LOG_READ).decode("utf-8", "replace")
         except OSError:
             continue
@@ -361,16 +377,16 @@ def start_steamvr(timeout: float = 90.0, attempts: int = 2) -> None:
         raise DriverError(f"Steam was not found ({host.steam_not_found_hint()})")
     def snapshot():
         folder = startup_logs_folder()
-        return folder, log_sizes(folder)
+        return folder, log_marks(folder)
 
-    logs, sizes = best_effort(snapshot, (None, {}))
+    logs, marks = best_effort(snapshot, (None, {}))
     for attempt in range(1, attempts + 1):
         subprocess.Popen([*launcher, "-applaunch", STEAMVR_APP_ID], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if _wait(lambda: not steamvr.missing_processes(), timeout):
             break
         if attempt == attempts:
-            hint = start_failure_hint(best_effort(lambda: written_since(logs, sizes), {}), logs)
+            hint = start_failure_hint(best_effort(lambda: written_since(logs, marks), {}), logs)
             raise DriverError("SteamVR did not start within %d s (%d attempts); %s" % (timeout, attempts, hint))
         quit_steamvr()
         time.sleep(5)

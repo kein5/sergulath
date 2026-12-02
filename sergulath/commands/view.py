@@ -12,7 +12,8 @@
 
 SteamVR reads showMirrorView only when it starts: changing it while SteamVR runs does not open the
 window, so `view open` restarts SteamVR. While the headset is not tracking (a Steam Frame lying in
-standby), the VR View is an empty grey below its toolbar; `view save` reports that as blank.
+standby), the VR View is one flat colour (black or grey) below its toolbar; `view save` reports that
+as blank.
 
 Neither includes screens a standalone headset draws itself, such as a Steam Frame's
 "outside the play area" camera screen: those never pass through the PC's compositor.

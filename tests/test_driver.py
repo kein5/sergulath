@@ -6,6 +6,8 @@ import json
 import math
 import os
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -169,6 +171,17 @@ class StartFailureHintTest(unittest.TestCase):
             with self.assertRaises(driver.DriverError) as raised:
                 driver.start_steamvr(timeout=1)
         self.assertIn(str(self.folder / "vrstartup.txt"), str(raised.exception))
+
+    def test_a_stalled_or_failed_read_gives_the_default(self):
+        release = threading.Event()
+        try:
+            started = time.monotonic()
+            self.assertEqual(driver.best_effort(release.wait, "default", seconds=0.05), "default")
+            self.assertLess(time.monotonic() - started, 2)
+        finally:
+            release.set()  # let the left-behind thread end
+        self.assertEqual(driver.best_effort(lambda: 1 / 0, "default"), "default")
+        self.assertEqual(driver.best_effort(lambda: "read", "default"), "read")
 
     def test_a_first_start_still_finds_the_logs_folder(self):
         # Before SteamVR has written vrserver.txt, the folder comes from Steam's own folder.

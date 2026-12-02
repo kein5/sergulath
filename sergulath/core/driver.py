@@ -21,6 +21,7 @@ import socket
 import stat
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -256,6 +257,26 @@ STARTUP_LOGS = ("vrstartup.txt", "vrstartup-linux.txt", "vrcompositor.txt")
 # The most read from each log after a failed start: the signs are its last lines, and a start
 # writes far less than this.
 MAX_LOG_READ = 1 << 20
+# How long reading those logs may take, before the start and after a failed one.
+LOG_READ_S = 5.0
+
+
+def best_effort(fn, default, seconds: float = LOG_READ_S):
+    """fn() when it returns within `seconds` without raising, else `default`. The startup logs only
+    explain a failure: reading them must neither stop nor hold up a start or the report of its
+    failure, so the read runs in a daemon thread that is left behind if it stalls."""
+    result = []
+
+    def run():
+        try:
+            result.append(fn())
+        except Exception:  # noqa: BLE001 - any failure means "no diagnostics"
+            pass
+
+    worker = threading.Thread(target=run, name="sergulath-startup-logs", daemon=True)
+    worker.start()
+    worker.join(seconds)
+    return result[0] if result else default
 
 
 def startup_logs_folder() -> Path | None:
@@ -321,7 +342,8 @@ def start_failure_hint(texts: dict[str, str], folder: Path | None) -> str:
         return ("no headset was found (vrstartup.txt: 'Hmd Not Found (108)'): connect the headset and turn it on, "
                 "or start SteamVR with the virtual headset (`sergulath hmd on`)")
     if folder is None:
-        return "Steam's logs folder was not found, so SteamVR's startup log (vrstartup.txt) was not read"
+        return ("Steam's logs folder was not found or could not be read, so SteamVR's startup log (vrstartup.txt) "
+                "was not read")
     return f"see SteamVR's log {folder / 'vrstartup.txt'} for why"
 
 
@@ -337,21 +359,18 @@ def start_steamvr(timeout: float = 90.0, attempts: int = 2) -> None:
     launcher = host.steam_launcher()
     if launcher is None:
         raise DriverError(f"Steam was not found ({host.steam_not_found_hint()})")
-    try:  # the logs only help explain a failure: looking for them must not stop the start
-        logs = startup_logs_folder()
-        sizes = log_sizes(logs)
-    except Exception:  # noqa: BLE001
-        logs, sizes = None, {}
+    def snapshot():
+        folder = startup_logs_folder()
+        return folder, log_sizes(folder)
+
+    logs, sizes = best_effort(snapshot, (None, {}))
     for attempt in range(1, attempts + 1):
         subprocess.Popen([*launcher, "-applaunch", STEAMVR_APP_ID], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if _wait(lambda: not steamvr.missing_processes(), timeout):
             break
         if attempt == attempts:
-            try:
-                hint = start_failure_hint(written_since(logs, sizes), logs)
-            except Exception:  # noqa: BLE001 - the hint only helps; the failure is reported regardless
-                hint = start_failure_hint({}, logs)
+            hint = start_failure_hint(best_effort(lambda: written_since(logs, sizes), {}), logs)
             raise DriverError("SteamVR did not start within %d s (%d attempts); %s" % (timeout, attempts, hint))
         quit_steamvr()
         time.sleep(5)

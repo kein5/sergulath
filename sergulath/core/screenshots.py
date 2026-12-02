@@ -30,5 +30,6 @@ def take_stereo(openvr, folder: Path, name: str, wait_s: float = WAIT_S) -> list
 
 
 def nothing_written(folder: Path, wait_s: float = WAIT_S) -> str:
-    """Why `take_stereo` returned no files: SteamVR took the request but wrote nothing in time."""
-    return f"SteamVR took the screenshot request but wrote no file to {folder.resolve()} within {wait_s:.0f} s"
+    """Why `take_stereo` returned no files: SteamVR took the request but wrote nothing in time
+    (`folder` as it was handed to `take_stereo`)."""
+    return f"SteamVR took the screenshot request but wrote no file to {folder} within {wait_s:.0f} s"

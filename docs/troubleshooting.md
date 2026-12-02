@@ -40,7 +40,7 @@ Or let one command carry the registration: `sergulath driver run --restart -- <c
 
 - Is the app running, and is the key right? Keys come from the profile (`sergulath profiles`, or your own profile file); `sergulath overlay --placement` shows what is actually there.
 - A Steam Frame (or any headset) **in standby** hands out no overlay pixels and answers no hit test, and the VR View goes black. That is the headset's state, not a failure of the read: wake it, or run the check under the virtual headset (`sergulath hmd run --with-driver -- ...`).
-- The VR View also goes blank (one flat colour) when the headset **loses tracking** — a Frame left on a desk does this. `view save` then reports the image as blank and exits 1. Under the virtual headset the VR View is always black; use `view save --headset` there.
+- The VR View also goes blank (one flat colour) when the headset **loses tracking** — a Frame left on a desk does this. `view save` then reports the image as blank and exits 1. Under the virtual headset the VR View is black on SteamVR 2.19.4 (the null driver gives it no mirror) but shows the scene on 2.19.6; `view save --headset` works under the virtual headset on both, so use it there.
 - A caption overlay fades out a few seconds after the last line, so `caption check` can find it shown but transparent right after a sample stops.
 
 ## Another command refuses to run: the PC lock (exit 4)

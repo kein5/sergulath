@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import host, steamvr
+from . import host, steamvr, steamvr_status
 
 PORT = 39581
 NAME = "sergulath"
@@ -248,27 +248,86 @@ def quit_steamvr(timeout: float = 30.0) -> None:
         raise DriverError("SteamVR did not quit")
 
 
+# The logs in Steam's logs folder that say why a start failed: vrstartup.txt has vrstartup's
+# VR_Init error; on Linux, vrstartup-linux.txt has the Steam Linux Runtime's own output and
+# vrcompositor.txt the compositor's error, which vrstartup.txt shows only as a failed connection.
+STARTUP_LOGS = ("vrstartup.txt", "vrstartup-linux.txt", "vrcompositor.txt")
+
+
+def startup_logs_folder() -> Path | None:
+    """Steam's logs folder, where SteamVR writes its startup logs (None when not found)."""
+    return steamvr_status.steam_logs_folder()
+
+
+def log_sizes(folder: Path | None) -> dict[str, int]:
+    """How long each startup log is now, so that what a start adds can be read afterwards."""
+    sizes: dict[str, int] = {}
+    for name in STARTUP_LOGS if folder else ():
+        try:
+            sizes[name] = (folder / name).stat().st_size
+        except OSError:
+            sizes[name] = 0
+    return sizes
+
+
+def written_since(folder: Path | None, sizes: dict[str, int]) -> dict[str, str]:
+    """What each startup log gained since `log_sizes`: the whole log when it was started anew."""
+    texts: dict[str, str] = {}
+    for name in STARTUP_LOGS if folder else ():
+        try:
+            with (folder / name).open("rb") as f:
+                start = sizes.get(name, 0)
+                f.seek(start if os.fstat(f.fileno()).st_size >= start else 0)
+                texts[name] = f.read().decode("utf-8", "replace")
+        except OSError:
+            continue
+    return texts
+
+
+def start_failure_hint(texts: dict[str, str], folder: Path | None) -> str:
+    """Why SteamVR did not start, from what its startup logs gained during the start (`texts`: log
+    name -> text). The signs are the ones measured on Linux on 2026-11-29 and 2026-12-01."""
+    def shows(name: str, sign: str) -> bool:
+        return sign in texts.get(name, "")
+
+    if shows("vrstartup-linux.txt", "is steam-runtime-launcher-service running?"):
+        return ("SteamVR could not reach Steam's runtime launcher service (vrstartup-linux.txt: 'is "
+                "steam-runtime-launcher-service running?'): on Linux, Steam has to be running and signed in, since "
+                "SteamVR starts its compositor through that service")
+    if shows("vrcompositor.txt", "CannotDRMLeaseDisplay"):
+        return ("the compositor could not lease a display for the headset (vrcompositor.txt: "
+                "VRInitError_Compositor_CannotDRMLeaseDisplay): on Linux under Wayland, SteamVR's compositor needs "
+                "direct mode, a headset display the desktop hands over by DRM lease, and found none")
+    if shows("vrstartup.txt", "Hmd Not Found (108)"):
+        return ("no headset was found (vrstartup.txt: 'Hmd Not Found (108)'): connect the headset and turn it on, "
+                "or start SteamVR with the virtual headset (`sergulath hmd on`)")
+    if folder is None:
+        return "Steam's logs folder was not found, so SteamVR's startup log (vrstartup.txt) was not read"
+    return f"see SteamVR's log {folder / 'vrstartup.txt'} for why"
+
+
 def start_steamvr(timeout: float = 90.0, attempts: int = 2) -> None:
     """Start SteamVR through Steam (so it runs as Steam's child, as it normally does).
 
     A wireless headset (a Steam Frame over Steam Link) sometimes does not come back to a SteamVR
     started moments after the previous one quit: vrserver runs, but the compositor never starts
     (vrserver.txt: VRInitError_Driver_WirelessHmdNotConnected). Quitting and starting once more
-    brought it back (2026-11-23), so a start that times out is tried again.
+    brought it back (2026-11-23), so a start that times out is tried again. When the last try
+    fails too, the error says what SteamVR's startup logs gained during the start.
     """
     launcher = host.steam_launcher()
     if launcher is None:
         raise DriverError(f"Steam was not found ({host.steam_not_found_hint()})")
+    logs = startup_logs_folder()
+    sizes = log_sizes(logs)
     for attempt in range(1, attempts + 1):
         subprocess.Popen([*launcher, "-applaunch", STEAMVR_APP_ID], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if _wait(lambda: not steamvr.missing_processes(), timeout):
             break
         if attempt == attempts:
-            hint = "" if host.WINDOWS else (
-                "; on Linux, Steam has to be running and signed in: SteamVR starts its compositor through "
-                "Steam's runtime launcher service (vrstartup-linux.txt: 'is steam-runtime-launcher-service running?')")
-            raise DriverError("SteamVR did not start within %d s (%d attempts)%s" % (timeout, attempts, hint))
+            hint = start_failure_hint(written_since(logs, sizes), logs)
+            raise DriverError("SteamVR did not start within %d s (%d attempts); %s" % (timeout, attempts, hint))
         quit_steamvr()
         time.sleep(5)
     # The server takes a few seconds more before clients and drivers are ready.

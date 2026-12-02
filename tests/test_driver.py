@@ -128,14 +128,15 @@ class StartFailureHintTest(unittest.TestCase):
     def test_only_what_the_start_wrote_counts(self):
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root)
-            (folder / "vrstartup.txt").write_text(NO_HMD)  # an earlier start's failure
-            (folder / "vrcompositor.txt").write_text(DRM_LEASE * 3)
+            # newline="": the logs are read as bytes, so Windows must not turn \n into \r\n here
+            (folder / "vrstartup.txt").write_text(NO_HMD, newline="")  # an earlier start's failure
+            (folder / "vrcompositor.txt").write_text(DRM_LEASE * 3, newline="")
             sizes = driver.log_sizes(folder)
             self.assertEqual(sizes["vrstartup-linux.txt"], 0)  # not there yet
-            with (folder / "vrstartup.txt").open("a") as f:
+            with (folder / "vrstartup.txt").open("a", newline="") as f:
                 f.write(COMPOSITOR_CONNECT)
-            (folder / "vrcompositor.txt").write_text("started anew\n")  # shorter: a new log
-            (folder / "vrstartup-linux.txt").write_text(LAUNCHER)
+            (folder / "vrcompositor.txt").write_text("started anew\n", newline="")  # shorter: a new log
+            (folder / "vrstartup-linux.txt").write_text(LAUNCHER, newline="")
             texts = driver.written_since(folder, sizes)
         self.assertEqual(texts, {"vrstartup.txt": COMPOSITOR_CONNECT, "vrcompositor.txt": "started anew\n",
                                  "vrstartup-linux.txt": LAUNCHER})

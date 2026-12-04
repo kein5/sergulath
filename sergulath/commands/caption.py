@@ -89,6 +89,8 @@ def _check(args, profile) -> int:
             record["view"] = {"file": None, "error": "the VR View window is not open"}
     text = f"{args.line}-line caption ({key}): " + ("rendered" if rendered else "not rendered") + \
         f" (visible={state.visible} alpha={state.alpha:.2f} drawn_px={state.drawn_px})"
+    if state.standby:
+        text += "; pixels not read: the headset is in standby"
     if "view" in record:
         text += f"; VR View -> {record['view'].get('file') or record['view'].get('error')}"
     output.emit(record, text, args.format)

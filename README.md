@@ -64,7 +64,7 @@ sergulath overlay --format json | jq -e 'select(.key == "ASTAROT1") | .visible'
 
 ### Checking a caption without anyone at the PC
 
-The app must run and SteamVR must run. Nothing needs to be opened by hand, even when the app sits in the tray.
+The app must run and SteamVR must run. Nothing needs to be opened by hand, even when the app sits in the tray: then `caption sample start` brings the main window up by starting the executable in `SERGULATH_APP_EXE` (the app under check, installed or not). Without that variable it starts nothing and exits 2, because the profile's install path may be another build than the one running.
 
 ```sh
 sergulath caption sample start              # bring up the main window, open the captions page, start the app's sample
@@ -86,7 +86,7 @@ A few settings can be given as environment variables instead of (or as a fallbac
 
 | Variable | What it does |
 |---|---|
-| `SERGULATH_APP_EXE` | The app's executable, instead of the profile's `exe` (an AppImage or an unpacked build, for example). `--exe` wins over it. |
+| `SERGULATH_APP_EXE` | The app's executable, instead of the profile's `exe` (an AppImage or an unpacked build, for example). `--exe` wins over it. `caption sample start` starts only this one (never the profile's) when it has to bring a hidden main window up. |
 | `SERGULATH_ATSPI_PYTHON` | On Linux, the Python that has the AT-SPI bindings, used to press the app's buttons. |
 | `SERGULATH_STATE_DIR` | The folder for the per-PC lock and its state (default: the local app-data folder). |
 | `SERGULATH_OWNER` | The identity this working folder holds the PC lock under (default: the folder's path). |

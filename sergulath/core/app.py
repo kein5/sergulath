@@ -67,9 +67,9 @@ def executable(profile_app: dict) -> Path:
     """The app's executable: SERGULATH_APP_EXE when set (an AppImage or an unpacked tar.gz on
     Linux, a ZIP build on Windows), else the profile's install path, falling back to an existing
     legacy path when 0.6.x is installed."""
-    override = os.environ.get("SERGULATH_APP_EXE", "").strip()
-    if override:
-        return Path(override).expanduser().resolve()
+    given = given_executable()
+    if given:
+        return given
     primary = host.expand_path(profile_app["exe"])
     if primary.is_file():
         return primary
@@ -80,6 +80,16 @@ def executable(profile_app: dict) -> Path:
     return primary
 
 
+class ExecutableNotGiven(RuntimeError):
+    """Bringing the main window up needs the app's executable started again, and none was given."""
+
+
+def given_executable() -> Path | None:
+    """SERGULATH_APP_EXE when set, else None (never the profile's install path)."""
+    override = os.environ.get("SERGULATH_APP_EXE", "").strip()
+    return Path(override).expanduser().resolve() if override else None
+
+
 def main_window_shown(pid: int, title: str) -> bool:
     if not host.WINDOWS:  # Linux: the app's windows on the accessibility bus (also under Wayland)
         from . import uia
@@ -88,8 +98,13 @@ def main_window_shown(pid: int, title: str) -> bool:
     return any(w.pid == pid and w.title == title and w.visible and not w.minimized for w in window_capture.windows())
 
 
-def show_main_window(profile_app: dict, wait_s: float = 10.0) -> int:
-    """Bring the running app's main window up; return its pid. Raises if the app does not run."""
+def show_main_window(profile_app: dict, wait_s: float = 10.0, require_given_exe: bool = False) -> int:
+    """Bring the running app's main window up; return its pid. Raises if the app does not run.
+
+    With `require_given_exe`, the executable started to bring the window up must be the one in
+    SERGULATH_APP_EXE: without it, ExecutableNotGiven is raised and nothing is started. The
+    profile's install path may be another build than the one running (an installed ASTAROT
+    beside a ZIP build under check), and starting it would run that app on its own settings."""
     pid = running_pid_for(profile_app)
     if pid is None:
         names = " or ".join(process_names(profile_app))
@@ -97,7 +112,11 @@ def show_main_window(profile_app: dict, wait_s: float = 10.0) -> int:
     title = profile_app["main_window_title"]
     if main_window_shown(pid, title):
         return pid
-    exe = executable(profile_app)
+    exe = given_executable() if require_given_exe else executable(profile_app)
+    if exe is None:
+        raise ExecutableNotGiven(
+            f"the main window '{title}' is not shown, and bringing it up starts the app's executable again; "
+            "set SERGULATH_APP_EXE to the executable of the app under check (nothing was started)")
     host.spawn([str(exe)], cwd=str(exe.parent), env=launch_env())
     deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline:

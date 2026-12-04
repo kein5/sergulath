@@ -9,7 +9,9 @@
 # the installed ASTAROT 0.7.0-beta.3 or later (E11, E14 and E15 close its settings window), the virtual controller driver built (`sergulath driver
 # build`), and for E20 and E23 SSH to the Frame (`sergulath frame`). On Linux, Steam signed in
 # (SteamVR starts its compositor through it), AT-SPI's Python bindings for the app's buttons, and
-# for an AppImage or tar.gz build of ASTAROT, SERGULATH_APP_EXE pointing at it.
+# for an AppImage or tar.gz build of ASTAROT, SERGULATH_APP_EXE pointing at it. `caption sample
+# start` brings a hidden main window up only with SERGULATH_APP_EXE set (to the installed ASTAROT
+# here); without it, that step stops with exit 2 and starts nothing.
 #
 # What it changes, all put back by the teardowns, also after a failure:
 # - The installed ASTAROT is stopped for the run; the cases run their own ASTAROT with a settings

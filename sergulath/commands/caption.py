@@ -4,7 +4,9 @@
       Brings the running app's main window up (a second start of its executable hands over to
       the running app), opens the captions settings page (in the settings window from ASTAROT
       0.7.0-beta.3) and starts the app's own sample, which it sends once a second while that
-      page stays open. Changes no setting.
+      page stays open. Changes no setting. When the main window is not shown, bringing it up
+      starts the executable in SERGULATH_APP_EXE; without it the command starts nothing and
+      exits 2 (the profile's install path may be another build than the one under check).
   caption sample stop
       Stops the sample and closes the settings window (or leaves the settings page).
   caption check [--line one|multi] [--save DIR] [--view FILE]
@@ -40,7 +42,11 @@ def add_arguments(parser) -> None:
 
 def _sample(args, profile) -> int:
     labels = profile["ui"][args.lang]
-    pid = app.show_main_window(profile["app"])
+    try:
+        pid = app.show_main_window(profile["app"], require_given_exe=args.state == "start")
+    except app.ExecutableNotGiven as e:
+        output.note(str(e))
+        return output.USAGE
     windows = uia.windows_for(profile["app"])
     if args.state == "start":
         steps = [

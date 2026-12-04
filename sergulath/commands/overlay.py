@@ -2,7 +2,9 @@
 
   overlay [--placement] [--save DIR] [--key KEY ...]
       List the profile's overlays: found, shown, alpha, width; --placement adds what each follows
-      and where it sits; --save writes their pixels as PNG. Read-only.
+      and where it sits; --save writes their pixels as PNG. Read-only. While the headset is in
+      standby, --save reads and writes no pixels (SteamVR hands out none, or the ones from
+      before standby): each record has "headset": "standby" and the command exits 1.
   overlay press --overlay KEY (--at U V | --button NAME) [--hand right] [--dry-run]
       Point a virtual controller's laser at a spot and click its trigger. U and V run 0..1 from
       the left and the top of what the overlay shows; --button takes the spot from the profile
@@ -100,4 +102,10 @@ def run(args) -> int:
     for state in states:
         label = labels.get(state.key, "")
         output.emit({**state.to_dict(), "label": label}, overlay.describe(state, label), args.format)
+    if args.save and any(s.standby for s in states):
+        # The pixels asked for are not there: report it like a blank view (exit 1), not as done.
+        output.note("the headset is in standby: no pixels were read or saved. Wake it, or restart SteamVR "
+                    "under the virtual headset (`sergulath hmd off` then `hmd on`); `sergulath view save "
+                    "--headset --overlay KEY` reads overlays from the virtual headset's window instead")
+        return output.NOT_MET
     return output.OK if any(s.found for s in states) else output.NOT_MET

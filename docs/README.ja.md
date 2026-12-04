@@ -64,7 +64,7 @@ sergulath overlay --format json | jq -e 'select(.key == "ASTAROT1") | .visible'
 
 ### 人が PC の前にいなくても字幕を確かめる
 
-アプリと SteamVR が動いていれば使えます。アプリがトレイにいても、手で何かを開く必要はありません。
+アプリと SteamVR が動いていれば使えます。アプリがトレイにいても、手で何かを開く必要はありません。そのときは `caption sample start` が `SERGULATH_APP_EXE` の実行ファイル（確認するアプリのもの。インストール済みでもそうでなくても）を起動してメイン画面を出します。この変数が無いと何も起動せず、終了コード 2 で止まります。プロファイルのインストール先が、動いているのとは別のビルドかもしれないからです。
 
 ```sh
 sergulath caption sample start              # メイン画面を出し、字幕の設定のページを開き、アプリのサンプルを始める
@@ -86,7 +86,7 @@ sergulath caption sample stop               # サンプルを止め、設定の�
 
 | 変数 | 役割 |
 |---|---|
-| `SERGULATH_APP_EXE` | プロファイルの `exe` の代わりに使うアプリの実行ファイル（AppImage や展開しただけのビルドなど）。`--exe` の方が優先されます。 |
+| `SERGULATH_APP_EXE` | プロファイルの `exe` の代わりに使うアプリの実行ファイル（AppImage や展開しただけのビルドなど）。`--exe` の方が優先されます。隠れたメイン画面を出すとき、`caption sample start` はこれだけを起動します（プロファイルの `exe` は起動しない）。 |
 | `SERGULATH_ATSPI_PYTHON` | Linux で、アプリのボタンを押すために使う、AT-SPI バインディングを持つ Python。 |
 | `SERGULATH_STATE_DIR` | PC ごとのロックとその状態を置くフォルダー（既定はローカルのアプリデータフォルダー）。 |
 | `SERGULATH_OWNER` | この作業フォルダーが PC のロックを持つときの名義（既定はフォルダーのパス）。 |

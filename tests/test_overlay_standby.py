@@ -128,6 +128,24 @@ class OverlayStandbyTest(unittest.TestCase):
         self.assertFalse(record["rendered"])
         self.assertEqual(record["headset"], "standby")
 
+    def test_a_png_that_cannot_be_written_is_reported_on_its_overlay_only(self):
+        from sergulath.core import png
+
+        openvr, _ = _openvr([IDLE])
+        real = png.write_rgba
+
+        def write(path, *args):
+            if path.name == "ASTAROT0.png":
+                raise PermissionError("locked")
+            real(path, *args)
+
+        with mock.patch.object(png, "write_rgba", write):
+            states = overlay.capture(openvr, ["ASTAROT0", "ASTAROT1"], self.root)
+        self.assertIsNone(states[0].image)
+        self.assertIn("PermissionError", states[0].error)
+        self.assertEqual(states[1].image, self.root / "ASTAROT1.png")
+        self.assertEqual(states[1].error, "")
+
     def test_an_unreadable_activity_level_does_not_block_the_read(self):
         fake = FakeOverlay()
         openvr = SimpleNamespace(IVROverlay=lambda: fake)  # no VRSystem

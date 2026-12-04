@@ -145,8 +145,12 @@ def capture(openvr, keys: list[str], out_dir: Path | None = None, retries: int =
             state.headset = STANDBY
         return states
     for state, width, height, rgba in pending:
-        state.image = out_dir / f"{state.key}.png"
-        png.write_rgba(state.image, width, height, rgba)
+        path = out_dir / f"{state.key}.png"
+        try:
+            png.write_rgba(path, width, height, rgba)
+            state.image = path
+        except Exception as e:  # noqa: BLE001 - report and go on with the other overlays
+            state.error = f"image: {type(e).__name__} {e}".rstrip()
     for state in states:
         state.headset = activity
     return states

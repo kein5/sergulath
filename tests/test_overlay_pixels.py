@@ -73,6 +73,52 @@ class OverlayPixelsTest(unittest.TestCase):
     def test_the_byte_order_can_be_forced(self):
         self.assertEqual(self._save(["--pixels", "rgba"]), (AMBER_RGBA, AMBER_BGRA))
 
+    def test_probes_exact_image_size_when_function_table_is_present(self):
+        calls = []
+
+        class FakeOverlayError(Exception):
+            @staticmethod
+            def check_error_value(code):
+                if code != 0:
+                    raise FakeOverlayError(f"code={code}")
+
+        def raw_get_image(handle, buf, size, w_ptr, h_ptr):
+            calls.append(("probe", handle, buf, size))
+            if handle == "BAD":
+                return 24
+            if handle == "HUGE":
+                w_ptr._obj.value = 10000
+                h_ptr._obj.value = 10000
+                return 22
+            w_ptr._obj.value = 2
+            h_ptr._obj.value = 1
+            return 22
+
+        class TableOverlay(FakeOverlay):
+            function_table = SimpleNamespace(getOverlayImageData=raw_get_image)
+
+            def getOverlayImageData(self, handle, buffer, size):
+                calls.append(("read", handle, size))
+                data = self.images[handle]
+                buffer[: len(data)] = data
+                return 2, 1
+
+        fake = TableOverlay({"GOOD": AMBER_RGBA * 2})
+        openvr = SimpleNamespace(
+            IVROverlay=lambda: fake,
+            VROverlayError_ArrayTooSmall=22,
+            error_code=SimpleNamespace(OverlayError=FakeOverlayError),
+        )
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(root, True))
+        states = overlay.capture(openvr, ["GOOD", "BAD", "HUGE"], root, retries=1)
+        self.assertEqual(calls[0], ("probe", "GOOD", None, 0))
+        self.assertEqual(calls[1], ("read", "GOOD", 8))
+        self.assertEqual((states[0].width_px, states[0].height_px, states[0].drawn_px), (2, 1, 2))
+        self.assertEqual(_read_png_pixel(root / "GOOD.png"), AMBER_RGBA)
+        self.assertIn("code=24", states[1].error)
+        self.assertIn("exceeds limit", states[2].error)
+
 
 if __name__ == "__main__":
     unittest.main()

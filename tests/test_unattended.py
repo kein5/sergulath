@@ -52,6 +52,20 @@ class LogsTest(unittest.TestCase):
         self.assertEqual(len(merged), 2)
         self.assertTrue(all(a.when <= b.when for a, b in zip(merged, merged[1:])))
 
+    def test_steamvr_microsecond_and_whole_second_timestamps_parse(self):
+        lines = logs.parse([
+            "Thu Nov 26 2026 13:35:25.844112 [Info] - vrserver 2.18.2 startup with PID=2264, arch=linuxarm64",
+            '   "NumVioResets" : 33',
+            "Sun Dec  6 2026 06:39:23.695301 [Info] - Read chaperone JSON",
+            "Sun Nov 22 2026 09:20:08 [Info] - whole second timestamp",
+        ], "vrserver")
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(lines[0].when.microsecond, 844112)
+        self.assertIn('"NumVioResets" : 33', lines[0].text)
+        self.assertEqual((lines[1].when.month, lines[1].when.day, lines[1].when.microsecond), (12, 6, 695301))
+        self.assertEqual(lines[2].when.microsecond, 0)
+        self.assertEqual(lines[2].text, "[Info] - whole second timestamp")
+
 
 if __name__ == "__main__":
     unittest.main()

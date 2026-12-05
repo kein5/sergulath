@@ -45,9 +45,26 @@ def _linux_arch_dir(machine: str | None = None) -> str | None:
     return None
 
 
-def _openvr_runtimes(vrpath: Path | None = None) -> list[Path]:
-    """Runtime folders listed in ~/.config/openvr/openvrpaths.vrpath."""
-    path = vrpath or (Path.home() / ".config" / "openvr" / "openvrpaths.vrpath")
+def _default_vrpath(env: dict[str, str] | None = None, home: Path | None = None) -> Path:
+    """Resolve openvrpaths.vrpath in OpenVR SDK precedence order."""
+    env = os.environ if env is None else env
+    override = (env.get("VR_PATHREG_OVERRIDE") or "").strip()
+    if override:
+        return Path(override)
+    xdg = (env.get("XDG_CONFIG_HOME") or "").strip()
+    if xdg:
+        return Path(xdg) / "openvr" / "openvrpaths.vrpath"
+    return (home or Path.home()) / ".config" / "openvr" / "openvrpaths.vrpath"
+
+
+def _openvr_runtimes(
+    vrpath: Path | None = None,
+    *,
+    env: dict[str, str] | None = None,
+    home: Path | None = None,
+) -> list[Path]:
+    """Runtime folders listed in openvrpaths.vrpath."""
+    path = vrpath if vrpath is not None else _default_vrpath(env=env, home=home)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -87,7 +104,7 @@ def openvr_library_candidates(
 
     arch_dir = _linux_arch_dir(machine)
     if arch_dir:
-        for runtime in _openvr_runtimes(vrpath):
+        for runtime in _openvr_runtimes(vrpath, env=env, home=home):
             add(runtime / "bin" / arch_dir / "libopenvr_api.so")
         for root in host.linux_steam_roots(home):
             add(root / "steamapps" / "common" / "SteamVR" / "bin" / arch_dir / "libopenvr_api.so")
@@ -114,7 +131,8 @@ def _load_fallback_library(loader, candidates: list[Path] | None = None) -> tupl
         if not candidate.is_file():
             continue
         try:
-            return candidate, loader(str(candidate))
+            absolute = candidate.absolute()
+            return absolute, loader(str(absolute))
         except OSError:
             continue
     return None

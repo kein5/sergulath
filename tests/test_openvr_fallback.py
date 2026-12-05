@@ -3,6 +3,7 @@
 import builtins
 import ctypes
 import json
+import os
 import sys
 import tempfile
 import types
@@ -64,6 +65,68 @@ class OpenVRCandidatesTest(unittest.TestCase):
                 system_runtimes=(root / "opt" / "steamvr",),
             )
         self.assertEqual(found, steamvr_so)
+
+    def test_vrpath_uses_override_then_xdg_then_home(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            override_file = root / "override.vrpath"
+            override_file.write_text(json.dumps({"runtime": ["/override/SteamVR"]}), encoding="utf-8")
+            xdg_file = root / "xdg" / "openvr" / "openvrpaths.vrpath"
+            xdg_file.parent.mkdir(parents=True)
+            xdg_file.write_text(json.dumps({"runtime": ["/xdg/SteamVR"]}), encoding="utf-8")
+            home_file = root / "home" / ".config" / "openvr" / "openvrpaths.vrpath"
+            home_file.parent.mkdir(parents=True)
+            home_file.write_text(json.dumps({"runtime": ["/home/SteamVR"]}), encoding="utf-8")
+
+            from_override = steamvr.openvr_library_candidates(
+                machine="aarch64",
+                env={"VR_PATHREG_OVERRIDE": str(override_file), "XDG_CONFIG_HOME": str(root / "xdg")},
+                home=root / "home",
+                system_runtimes=(),
+            )
+            self.assertEqual(from_override[0], Path("/override/SteamVR/bin/linuxarm64/libopenvr_api.so"))
+
+            from_xdg = steamvr.openvr_library_candidates(
+                machine="aarch64",
+                env={"XDG_CONFIG_HOME": str(root / "xdg")},
+                home=root / "home",
+                system_runtimes=(),
+            )
+            self.assertEqual(from_xdg[0], Path("/xdg/SteamVR/bin/linuxarm64/libopenvr_api.so"))
+
+            from_home = steamvr.openvr_library_candidates(
+                machine="aarch64",
+                env={},
+                home=root / "home",
+                system_runtimes=(),
+            )
+            self.assertEqual(from_home[0], Path("/home/SteamVR/bin/linuxarm64/libopenvr_api.so"))
+
+    def test_load_fallback_library_passes_absolute_path_for_relative_name(self):
+        with tempfile.TemporaryDirectory() as root:
+            root_path = Path(root)
+            rel_lib = root_path / "libopenvr_api.so"
+            rel_lib.write_bytes(b"arm64")
+            seen: list[str] = []
+            sentinel = object()
+
+            def fake_loader(path_str: str):
+                seen.append(path_str)
+                return sentinel
+
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(root_path)
+                loaded = steamvr._load_fallback_library(fake_loader, candidates=[Path("libopenvr_api.so")])
+            finally:
+                os.chdir(old_cwd)
+
+            self.assertIsNotNone(loaded)
+            loaded_path, loaded_obj = loaded
+            self.assertIs(loaded_obj, sentinel)
+            self.assertTrue(loaded_path.is_absolute())
+            self.assertEqual(loaded_path.resolve(), rel_lib.resolve())
+            self.assertEqual(seen, [str(loaded_path)])
 
 
 class ImportOpenVRFallbackTest(unittest.TestCase):

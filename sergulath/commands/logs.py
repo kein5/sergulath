@@ -22,7 +22,8 @@ from ..core import host, steamvr_status
 NAME = "logs"
 HELP = "one timeline from vrserver.txt, vrcompositor.txt and the app's log"
 
-STEAMVR_TIME = re.compile(r"^\w{3} (\w{3} \d{1,2} \d{4} \d{2}:\d{2}:\d{2}\.\d{3}) ")
+# SteamVR logs use 3 fractional digits (ms) on Windows and 6 (us) on Linux/Frame; some lines omit them.
+STEAMVR_TIME = re.compile(r"^\w{3} (\w{3}\s+\d{1,2} \d{4} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?) ")
 UTC_TIME = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) UTC ")
 
 
@@ -41,9 +42,15 @@ def parse(lines, source: str) -> list[Line]:
         raw = raw.rstrip("\r\n")
         m = STEAMVR_TIME.match(raw)
         if m:
-            when = datetime.strptime(m.group(1), "%b %d %Y %H:%M:%S.%f").replace(tzinfo=local)
-            found.append(Line(when, source, raw[m.end():].strip()))
-            continue
+            stamp = m.group(1)
+            fmt = "%b %d %Y %H:%M:%S.%f" if "." in stamp else "%b %d %Y %H:%M:%S"
+            try:
+                when = datetime.strptime(stamp, fmt).replace(tzinfo=local)
+            except ValueError:
+                pass
+            else:
+                found.append(Line(when, source, raw[m.end():].strip()))
+                continue
         m = UTC_TIME.match(raw)
         if m:
             when = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S,%f").replace(tzinfo=timezone.utc).astimezone(local)

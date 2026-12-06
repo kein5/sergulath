@@ -18,15 +18,15 @@ Then pass the **file path** wherever a command takes `--profile`:
 ```sh
 sergulath overlay --profile ./myapp.toml            # the app's overlays: found, shown, alpha
 sergulath overlay --profile ./myapp.toml --save records/overlays
-sergulath app status --profile ./myapp.toml
-sergulath watch --profile ./myapp.toml --overlay MYAPP0
+sergulath app --profile ./myapp.toml status
+sergulath watch --overlay MYAPP0                    # watch takes the overlay key directly (no --profile)
 ```
 
 A `--profile` value that names an existing file is read as that file; anything else is looked up as a bundled profile name. `sergulath profiles` lists only the bundled profiles.
 
 ## The smallest profile
 
-Only `[app]` and `[overlays]` are needed for the read-only overlay commands (`overlay`, `watch --overlay`):
+Only `[app]` and `[overlays]` are needed for the read-only `overlay` command:
 
 ```toml
 name = "My App"
@@ -46,7 +46,7 @@ How to find the facts:
 - `process`: the app's process name in the task manager / `ps`. On Linux the name is compared in the Windows spelling (lower case, `.exe` ending added), so `myapp.exe` also matches a Linux process named `myapp`.
 - `exe`: where the app is installed. On Windows, `%LOCALAPPDATA%` and other environment variables are expanded; `~` works on both systems. An AppImage or an unpacked build can be given per run with `--exe` or the `SERGULATH_APP_EXE` environment variable instead.
 - `main_window_title`: the title of the app's main window.
-- `[overlays]`: the keys the app passes to OpenVR when it creates its overlays (`SetOverlayKey`), in the app's order, each with a short description of what it shows. If the app is open source, search its code for the keys; otherwise list overlays while the app runs and match them by size and position (`sergulath overlay --placement`).
+- `[overlays]`: the keys the app passes to OpenVR when it creates its overlays (`IVROverlay::CreateOverlay`), in the app's order, each with a short description of what it shows. If the app is open source, search its code for the keys; otherwise list overlays while the app runs and match them by size and position (`sergulath overlay --placement`).
 
 ## Schema
 
@@ -76,7 +76,7 @@ Optional sections:
 
 | Section | Used by | Contents |
 |---|---|---|
-| `[overlays]` | `overlay`, `watch`, `soak`, `suite` | Overlay key = description, in the app's order. |
+| `[overlays]` | `overlay`, `soak`, `suite` | Overlay key = description, in the app's order. |
 | `[legacy_overlays]` | `overlay --legacy` | The same, for an older version's keys. |
 | `[captions]` | `caption` | `one = "KEY"` and `multi = "KEY"`: which overlay shows the one-line and the multi-line caption. |
 | `[ui.<lang>]` | `caption sample`, `app press` | The accessible names of the app's buttons in that UI language, exactly as the app shows them: `open_settings`, `page`, `details_prefix` (a name that starts with this), `tab_one`, `tab_multi`, `sample_start`, `sample_stop`, `back`, `close_settings`. Only the names a command actually walks to are needed. |

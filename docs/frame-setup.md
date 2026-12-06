@@ -32,12 +32,12 @@ Replace `<FRAME-ADDRESS>` with your Frame's address (for the original setup that
 
 ```sh
 ssh -i ~/.ssh/id_ed25519_steamframe steamos@<FRAME-ADDRESS> true   # should ask for no password
-sergulath frame overlays --host <FRAME-ADDRESS>
+sergulath frame --host <FRAME-ADDRESS> overlays
 ```
 
 `frame overlays` lists the headset's system overlays (found, shown, alpha). If you use the default key path and your Frame is at the default address, `--host` and `--identity` can be omitted — that is the original author's setup, not a property of every Frame.
 
 ## Notes
 
-- The probe that runs on the headset loads `/opt/steamvr/bin/linuxarm64/libopenvr_api.so`; on a headset whose SteamVR lives somewhere else, set `SERGULATH_OPENVR_LIB` to its path.
+- The probe that runs on the headset loads `/opt/steamvr/bin/linuxarm64/libopenvr_api.so`; on a headset whose SteamVR lives somewhere else, set `SERGULATH_OPENVR_LIB` to its path (on the PC, where `sergulath frame` forwards it over SSH, or in the headset's environment).
 - Removing access again is the same one line: delete the `sergulath-steamframe` line from the headset's `~/.ssh/authorized_keys`.

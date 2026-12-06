@@ -164,7 +164,7 @@ UNSUPPORTED = "the virtual controller driver is built only as a Windows DLL (bin
 
 
 def require_supported() -> None:
-    """The driver exists for Windows and Linux on x86-64 only (SteamVR's win64 and linux64)."""
+    """Require Windows or Linux (driver build and staging currently target win64 and linux64)."""
     if not (host.WINDOWS or host.LINUX):
         raise host.NotSupportedHere("the virtual controller driver", UNSUPPORTED)
 

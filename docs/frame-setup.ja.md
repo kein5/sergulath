@@ -32,12 +32,12 @@ cat ~/.ssh/id_ed25519_steamframe.pub | ssh steamos@<FRAMEのアドレス> "mkdir
 
 ```sh
 ssh -i ~/.ssh/id_ed25519_steamframe steamos@<FRAMEのアドレス> true   # パスワードを聞かれなければよい
-sergulath frame overlays --host <FRAMEのアドレス>
+sergulath frame --host <FRAMEのアドレス> overlays
 ```
 
 `frame overlays` がヘッドセットのシステムオーバーレイ（有無、表示、アルファ）を一覧すれば完了です。既定の鍵パスを使い、Frame が既定のアドレスにあれば `--host` と `--identity` は省略できます。それは作者の環境の話で、すべての Frame の性質ではありません。
 
 ## 補足
 
-- ヘッドセット上で動くプローブは `/opt/steamvr/bin/linuxarm64/libopenvr_api.so` を読みます。SteamVR の場所が違うヘッドセットでは、`SERGULATH_OPENVR_LIB` にそのパスを設定してください。
+- ヘッドセット上で動くプローブは `/opt/steamvr/bin/linuxarm64/libopenvr_api.so` を読みます。SteamVR の場所が違うヘッドセットでは、`SERGULATH_OPENVR_LIB` にそのパスを設定してください（PC 側で設定すると `sergulath frame` が SSH 越しに転送します。ヘッドセット側の環境に設定しても有効です）。
 - アクセスを取り消すのも同じ1行です。ヘッドセットの `~/.ssh/authorized_keys` から `sergulath-steamframe` の行を消してください。

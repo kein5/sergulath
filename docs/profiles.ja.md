@@ -18,15 +18,15 @@ cp examples/myapp-profile.toml ./myapp.toml
 ```sh
 sergulath overlay --profile ./myapp.toml            # アプリのオーバーレイ（有無、表示、アルファ）
 sergulath overlay --profile ./myapp.toml --save records/overlays
-sergulath app status --profile ./myapp.toml
-sergulath watch --profile ./myapp.toml --overlay MYAPP0
+sergulath app --profile ./myapp.toml status
+sergulath watch --overlay MYAPP0                    # watch はオーバーレイのキーを直接指定（--profile 不要）
 ```
 
 `--profile` の値が実在するファイルを指していればそのファイルを読み、そうでなければ同梱プロファイルの名前として探します。`sergulath profiles` に出るのは同梱分だけです。
 
 ## 最小のプロファイル
 
-読み取りだけのオーバーレイ系コマンド（`overlay`、`watch --overlay`）に必要なのは `[app]` と `[overlays]` だけです：
+読み取りだけの `overlay` コマンドに必要なのは `[app]` と `[overlays]` だけです：
 
 ```toml
 name = "My App"
@@ -46,7 +46,7 @@ MYAPP1 = "secondary overlay"
 - `process`：タスクマネージャーや `ps` で見るプロセス名。Linux では Windows 表記（小文字化し、`.exe` を付けた形）で比較するので、`myapp.exe` と書けば Linux の `myapp` というプロセスにも合います。
 - `exe`：アプリのインストール先。Windows では `%LOCALAPPDATA%` などの環境変数が展開され、`~` は両 OS で使えます。AppImage や展開しただけのビルドは、実行ごとに `--exe` か環境変数 `SERGULATH_APP_EXE` で渡せます。
 - `main_window_title`：アプリのメイン画面のタイトル。
-- `[overlays]`：アプリがオーバーレイを作るとき OpenVR に渡すキー（`SetOverlayKey`）を、アプリの順序で、短い説明とともに。アプリがオープンソースならコードからキーを探せます。そうでなければ、アプリを動かしながらオーバーレイを一覧し、大きさと位置で対応づけます（`sergulath overlay --placement`）。
+- `[overlays]`：アプリがオーバーレイを作るとき OpenVR に渡すキー（`IVROverlay::CreateOverlay`）を、アプリの順序で、短い説明とともに。アプリがオープンソースならコードからキーを探せます。そうでなければ、アプリを動かしながらオーバーレイを一覧し、大きさと位置で対応づけます（`sergulath overlay --placement`）。
 
 ## スキーマ
 
@@ -76,7 +76,7 @@ MYAPP1 = "secondary overlay"
 
 | 節 | 使うコマンド | 中身 |
 |---|---|---|
-| `[overlays]` | `overlay`、`watch`、`soak`、`suite` | オーバーレイのキー＝説明。アプリの順序で。 |
+| `[overlays]` | `overlay`、`soak`、`suite` | オーバーレイのキー＝説明。アプリの順序で。 |
 | `[legacy_overlays]` | `overlay --legacy` | 同じく、旧版のキー。 |
 | `[captions]` | `caption` | `one = "KEY"` と `multi = "KEY"`：1行字幕と複数行字幕がどのオーバーレイか。 |
 | `[ui.<言語>]` | `caption sample`、`app press` | その UI 言語でのボタンのアクセシビリティ名。アプリの表示どおり正確に。`open_settings`、`page`、`details_prefix`（この文字列で始まる名前）、`tab_one`、`tab_multi`、`sample_start`、`sample_stop`、`back`、`close_settings`。コマンドが実際にたどる名前だけでよい。 |

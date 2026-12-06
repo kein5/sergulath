@@ -61,6 +61,70 @@ class RegistryTest(unittest.TestCase):
         self.assertFalse(driver.is_registered(folder, {"external_drivers": None}))
         self.assertTrue(driver.is_registered(folder, {"external_drivers": [str(folder) + os.sep]}))
 
+    def test_platform_folder_resolves_windows_x86_64_and_arm64(self):
+        with mock.patch.object(host, "WINDOWS", True):
+            self.assertEqual(driver.platform_folder("x86_64"), "win64")
+            self.assertEqual(driver.platform_folder("aarch64"), "win64")
+        with mock.patch.object(host, "WINDOWS", False):
+            self.assertEqual(driver.platform_folder("aarch64"), "linuxarm64")
+            self.assertEqual(driver.platform_folder("arm64"), "linuxarm64")
+            self.assertEqual(driver.platform_folder("x86_64"), "linux64")
+            self.assertEqual(driver.platform_folder("amd64"), "linux64")
+            self.assertEqual(driver.platform_folder("riscv64"), "linux64")
+
+    def test_vrpathreg_resolves_linuxarm64_and_system_runtime(self):
+        with tempfile.TemporaryDirectory() as root:
+            root_path = Path(root)
+            rt = root_path / "steamvr"
+            arm_exe = rt / "bin" / "linuxarm64" / "vrpathreg"
+            x64_exe = rt / "bin" / "linux64" / "vrpathreg"
+            arm_exe.parent.mkdir(parents=True)
+            x64_exe.parent.mkdir(parents=True)
+            arm_exe.write_text("", encoding="utf-8")
+            x64_exe.write_text("", encoding="utf-8")
+
+            with mock.patch.object(host, "WINDOWS", False), mock.patch.object(host, "LINUX", True), \
+                    mock.patch.object(driver, "openvr_paths", lambda: {"runtime": [str(rt)]}), \
+                    mock.patch.object(steamvr, "_LINUX_SYSTEM_RUNTIMES", ()):
+                self.assertEqual(driver.vrpathreg(machine="aarch64"), arm_exe)
+                self.assertEqual(driver.vrpathreg(machine="x86_64"), x64_exe)
+
+            sys_rt = root_path / "opt-steamvr"
+            sys_arm_exe = sys_rt / "bin" / "linuxarm64" / "vrpathreg"
+            sys_arm_exe.parent.mkdir(parents=True)
+            sys_arm_exe.write_text("", encoding="utf-8")
+
+            with mock.patch.object(host, "WINDOWS", False), mock.patch.object(host, "LINUX", True), \
+                    mock.patch.object(driver, "openvr_paths", lambda: {}), \
+                    mock.patch.object(steamvr, "_LINUX_SYSTEM_RUNTIMES", (sys_rt,)):
+                self.assertEqual(driver.vrpathreg(machine="aarch64"), sys_arm_exe)
+
+            with mock.patch.object(host, "WINDOWS", False), mock.patch.object(host, "LINUX", True), \
+                    mock.patch.object(driver, "openvr_paths", lambda: {}), \
+                    mock.patch.object(steamvr, "_LINUX_SYSTEM_RUNTIMES", ()):
+                with self.assertRaises(driver.DriverError) as raised:
+                    driver.vrpathreg(machine="aarch64")
+            self.assertIn("bin/linuxarm64", str(raised.exception))
+
+    def test_vrpathreg_resolves_windows_exe(self):
+        with tempfile.TemporaryDirectory() as root:
+            rt = Path(root) / "SteamVR"
+            win_exe = rt / "bin" / "win64" / "vrpathreg.exe"
+            win_exe.parent.mkdir(parents=True)
+            win_exe.write_text("", encoding="utf-8")
+
+            with mock.patch.object(host, "WINDOWS", True), mock.patch.object(host, "LINUX", False), \
+                    mock.patch.object(driver, "openvr_paths", lambda: {"runtime": [str(rt)]}):
+                self.assertEqual(driver.vrpathreg(), win_exe)
+
+    def test_openvr_paths_file_honors_override_and_xdg(self):
+        with mock.patch.object(host, "WINDOWS", True), \
+                mock.patch.dict(os.environ, {"VR_PATHREG_OVERRIDE": "/custom/openvrpaths.vrpath"}, clear=False):
+            self.assertEqual(driver.openvr_paths_file(), Path("/custom/openvrpaths.vrpath"))
+        with mock.patch.object(host, "WINDOWS", False), \
+                mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/xdg/cfg", "VR_PATHREG_OVERRIDE": ""}, clear=False):
+            self.assertEqual(driver.openvr_paths_file(), Path("/xdg/cfg/openvr/openvrpaths.vrpath"))
+
     def test_a_reply_that_is_not_ok_is_an_error(self):
         class Socket:
             def __init__(self, reply):

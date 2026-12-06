@@ -5,9 +5,10 @@ and removed afterwards, so it never stays in an ordinary VR session. SteamVR loa
 it starts, so registering or removing takes effect at the next start; `restart_steamvr` quits
 SteamVR through its status window and starts it again through Steam.
 
-The driver is a DLL in `bin/win64` on Windows and a shared library in `bin/linux64` on Linux,
-built from the same sources. On Linux SteamVR runs inside the Steam Linux Runtime (a container
-that shares the home folder), so the staged folder has to be under the home folder.
+The driver is a DLL in `bin/win64` on Windows and a shared library in `bin/linux64` (x86-64) or
+`bin/linuxarm64` (ARM64) on Linux, built from the same sources. On Linux SteamVR runs inside the
+Steam Linux Runtime (a container that shares the home folder), so the staged folder has to be under
+the home folder.
 
 Even while registered, the driver adds no device until asked (`connect`).
 """
@@ -20,7 +21,6 @@ import shutil
 import socket
 import stat
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
@@ -35,15 +35,24 @@ STAGE = REPO / "build" / "driver" / NAME
 TARGET = REPO / "build" / "driver-target"
 STEAMVR_APP_ID = "250820"
 
+
+def platform_folder(machine: str | None = None) -> str:
+    """SteamVR's bin/ subfolder for this host (win64, linux64, or linuxarm64)."""
+    if host.WINDOWS:
+        return "win64"
+    return steamvr._linux_arch_dir(machine) or "linux64"
+
+
 # Where SteamVR looks for a driver's binary in its folder, and what cargo names it.
+PLATFORM_FOLDER = platform_folder()
 if host.WINDOWS:
-    PLATFORM_FOLDER, DLL_NAME, CARGO_OUTPUT = "win64", "driver_sergulath.dll", "driver_sergulath.dll"
+    DLL_NAME, CARGO_OUTPUT = "driver_sergulath.dll", "driver_sergulath.dll"
 else:
-    PLATFORM_FOLDER, DLL_NAME, CARGO_OUTPUT = "linux64", "driver_sergulath.so", "libdriver_sergulath.so"
+    DLL_NAME, CARGO_OUTPUT = "driver_sergulath.so", "libdriver_sergulath.so"
 
 
 def binary(folder: Path = STAGE) -> Path:
-    """The driver's binary inside a staged driver folder (bin/win64 or bin/linux64)."""
+    """The driver's binary inside a staged driver folder (bin/win64, bin/linux64, or bin/linuxarm64)."""
     return folder / "bin" / PLATFORM_FOLDER / DLL_NAME
 
 
@@ -130,10 +139,15 @@ def loaded() -> bool:
 # ---- SteamVR's driver registry -----------------------------------------------------------------
 
 def openvr_paths_file() -> Path:
-    base = os.environ.get("LOCALAPPDATA")
-    if sys.platform == "win32" and base:
-        return Path(base) / "openvr" / "openvrpaths.vrpath"
-    return Path.home() / ".config" / "openvr" / "openvrpaths.vrpath"
+    override = (os.environ.get("VR_PATHREG_OVERRIDE") or "").strip()
+    if override:
+        return Path(override)
+    if host.WINDOWS:
+        base = os.environ.get("LOCALAPPDATA")
+        if base:
+            return Path(base) / "openvr" / "openvrpaths.vrpath"
+        return Path.home() / ".config" / "openvr" / "openvrpaths.vrpath"
+    return steamvr._default_vrpath()
 
 
 def openvr_paths() -> dict:
@@ -151,20 +165,30 @@ def is_registered(folder: Path = STAGE, paths: dict | None = None) -> bool:
     return any(os.path.normcase(os.path.normpath(f)) == want for f in registered_folders(paths))
 
 
-def vrpathreg() -> Path:
-    runtimes = openvr_paths().get("runtime") or []
-    for runtime in runtimes:
-        exe = Path(runtime) / "bin" / ("win64/vrpathreg.exe" if sys.platform == "win32" else "linux64/vrpathreg")
+def vrpathreg(machine: str | None = None) -> Path:
+    folder = platform_folder(machine)
+    name = "vrpathreg.exe" if host.WINDOWS else "vrpathreg"
+    candidates: list[Path] = [Path(r) for r in (openvr_paths().get("runtime") or []) if r]
+    if host.LINUX:
+        seen = {os.path.normpath(str(p)) for p in candidates}
+        for runtime in steamvr._LINUX_SYSTEM_RUNTIMES:
+            key = os.path.normpath(str(runtime))
+            if key not in seen:
+                candidates.append(runtime)
+                seen.add(key)
+    for runtime in candidates:
+        exe = runtime / "bin" / folder / name
         if exe.is_file():
             return exe
-    raise DriverError("SteamVR's vrpathreg was not found (no runtime in openvrpaths.vrpath)")
+    raise DriverError(f"SteamVR's vrpathreg was not found (looked under bin/{folder})")
 
 
-UNSUPPORTED = "the virtual controller driver is built only as a Windows DLL (bin/win64) or a Linux library (bin/linux64)"
+UNSUPPORTED = ("the virtual controller driver is built only as a Windows DLL (bin/win64) or a Linux library "
+               "(bin/linux64 or bin/linuxarm64)")
 
 
 def require_supported() -> None:
-    """Require Windows or Linux (driver build and staging currently target win64 and linux64)."""
+    """Require Windows or Linux (driver build and staging target win64, linux64, and linuxarm64)."""
     if not (host.WINDOWS or host.LINUX):
         raise host.NotSupportedHere("the virtual controller driver", UNSUPPORTED)
 

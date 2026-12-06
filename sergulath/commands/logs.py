@@ -22,8 +22,17 @@ from ..core import host, steamvr_status
 NAME = "logs"
 HELP = "one timeline from vrserver.txt, vrcompositor.txt and the app's log"
 
+# English abbreviated month names written by SteamVR regardless of process locale.
+_MONTHS = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+
 # SteamVR logs use 3 fractional digits (ms) on Windows and 6 (us) on Linux/Frame; some lines omit them.
-STEAMVR_TIME = re.compile(r"^\w{3} (\w{3}\s+\d{1,2} \d{4} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?) ")
+STEAMVR_TIME = re.compile(
+    r"^[A-Za-z]{3} ([A-Za-z]{3})\s+(\d{1,2}) (\d{4}) (\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))? ",
+    re.ASCII,
+)
 UTC_TIME = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) UTC ")
 
 
@@ -34,6 +43,22 @@ class Line:
     text: str
 
 
+def _parse_steamvr_time(match: re.Match[str], tz) -> datetime | None:
+    month = _MONTHS.get(match.group(1).lower())
+    if month is None:
+        return None
+    frac = match.group(7)
+    microsecond = int(frac.ljust(6, "0")) if frac else 0
+    try:
+        return datetime(
+            int(match.group(3)), month, int(match.group(2)),
+            int(match.group(4)), int(match.group(5)), int(match.group(6)),
+            microsecond, tzinfo=tz,
+        )
+    except ValueError:
+        return None
+
+
 def parse(lines, source: str) -> list[Line]:
     """Timed lines from one log; untimed lines are joined to the line before them."""
     local = datetime.now().astimezone().tzinfo
@@ -42,13 +67,8 @@ def parse(lines, source: str) -> list[Line]:
         raw = raw.rstrip("\r\n")
         m = STEAMVR_TIME.match(raw)
         if m:
-            stamp = m.group(1)
-            fmt = "%b %d %Y %H:%M:%S.%f" if "." in stamp else "%b %d %Y %H:%M:%S"
-            try:
-                when = datetime.strptime(stamp, fmt).replace(tzinfo=local)
-            except ValueError:
-                pass
-            else:
+            when = _parse_steamvr_time(m, local)
+            if when is not None:
                 found.append(Line(when, source, raw[m.end():].strip()))
                 continue
         m = UTC_TIME.match(raw)

@@ -3,8 +3,9 @@
 import json
 import tempfile
 import unittest
-from datetime import timezone
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 from sergulath.commands import logs
 from sergulath.core import settings
@@ -65,6 +66,34 @@ class LogsTest(unittest.TestCase):
         self.assertEqual((lines[1].when.month, lines[1].when.day, lines[1].when.microsecond), (12, 6, 695301))
         self.assertEqual(lines[2].when.microsecond, 0)
         self.assertEqual(lines[2].text, "[Info] - whole second timestamp")
+
+    def test_steamvr_all_twelve_months_and_invalid_dates(self):
+        months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        raw = [f"Mon {name}  5 2026 12:34:56.789 [Info] - month {idx}" for idx, name in enumerate(months, start=1)]
+        raw.append("Mon Foo  5 2026 12:34:56.789 [Info] - invalid month")
+        raw.append("Mon Feb 30 2026 12:34:56.789 [Info] - invalid day")
+        parsed = logs.parse(raw, "vrserver")
+        self.assertEqual(len(parsed), 12)
+        self.assertEqual([line.when.month for line in parsed], list(range(1, 13)))
+        self.assertTrue(all(line.when.microsecond == 789000 for line in parsed))
+        # Invalid timestamp lines do not crash and stay attached as continuations.
+        self.assertIn("invalid month", parsed[-1].text)
+        self.assertIn("invalid day", parsed[-1].text)
+
+    def test_steamvr_month_parsing_is_independent_of_strptime_locale(self):
+        class _NoStrptimeDatetime(datetime):
+            @classmethod
+            def strptime(cls, *args, **kwargs):
+                raise AssertionError("SteamVR timestamp parsing must not depend on strptime locale")
+
+        with mock.patch.object(logs, "datetime", _NoStrptimeDatetime):
+            parsed = logs.parse([
+                "Thu Nov 26 2026 13:35:25.844112 [Info] - ok",
+                "Sun Dec  6 2026 06:39:23 [Info] - whole",
+            ], "vrserver")
+        self.assertEqual(len(parsed), 2)
+        self.assertEqual((parsed[0].when.month, parsed[0].when.day, parsed[0].when.microsecond), (11, 26, 844112))
+        self.assertEqual((parsed[1].when.month, parsed[1].when.day, parsed[1].when.microsecond), (12, 6, 0))
 
 
 if __name__ == "__main__":

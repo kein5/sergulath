@@ -91,7 +91,8 @@ sergulath caption sample stop               # サンプルを止め、設定の�
 | `SERGULATH_STATE_DIR` | PC ごとのロックとその状態を置くフォルダー（既定はローカルのアプリデータフォルダー）。 |
 | `SERGULATH_OWNER` | この作業フォルダーが PC のロックを持つときの名義（既定はフォルダーのパス）。 |
 | `SERGULATH_UPGRADE_FROM` / `SERGULATH_UPGRADE_TO` | `sergulath upgrade check` で `--from` / `--to` が無いときに使う、ローカルの配布ファイルのパス。 |
-| `SERGULATH_OPENVR_LIB` | ヘッドセット側で、`frame` のプローブが読む `libopenvr_api.so` のパス（既定 `/opt/steamvr/bin/linuxarm64/libopenvr_api.so`）。 |
+| `SERGULATH_OPENVR_LIB` | Linux でローカル実行する際の OpenVR フォールバック読み込みに使う `libopenvr_api.so` のパス（ヘッドセット側の環境に設定した場合は `frame` プローブもこれを参照。既定 `/opt/steamvr/bin/linuxarm64/libopenvr_api.so`）。 |
+| `SERGULATH_FRAME_OPENVR_LIB` | PC 側からヘッドセット上の `libopenvr_api.so` のパスを明示指定する変数。`sergulath frame` が SSH 越しに `SERGULATH_OPENVR_LIB` として転送するため、PC ローカルの `SERGULATH_OPENVR_LIB` と干渉しません。 |
 
 ほかに3つの名前がありますが、これらは SERGULATH 自身が補助プロセスへ渡すもので、利用者が設定するものではありません：`SERGULATH_UIA`（ボタンを押す補助プロセスへの要求）、`SERGULATH_KEYS` / `SERGULATH_SAVE_DIR`（SSH 越しにヘッドセット上で動くプローブへの受け渡し）。
 
@@ -175,7 +176,7 @@ VR の中でオーバーレイを確かめるには、ヘッドセットをか�
 | `sergulath lock status` / `release --force` | この PC で SteamVR を使っているのは誰かを表示する。SteamVR を起動・終了・再起動するコマンドと、ヘッドセット、ドライバー、設定を変えるコマンドは、PC ごとに一つの「利用権」を共有する。別の作業フォルダーからの実行は、相手のコマンドが終わるか、相手の変更（`hmd on`、`view open`、`chaperone apply`、`settings set`）が元に戻るまで、終了コード 4 で断る | 2（試作） |
 | `sergulath soak` | 動いているアプリを一定時間（既定 30 分）見守り、プロセスが落ちないこと、ウォームアップ後のプロセスツリーのメモリ使用量が増え続けないこと、指定したオーバーレイが表示され続けることを確かめる（読み取りだけ）。[docs/checks/soak-and-upgrade.md](checks/soak-and-upgrade.md) を参照 | 2（済み） |
 | `sergulath upgrade channel` / `check` | **現状は ASTAROT 専用**（NSIS インストーラー、`build-manifest.json`、プロファイルの `[upgrade]` 節など ASTAROT の配布形式を前提にしている）。更新チャネルのマニフェストを確認する（読み取りだけ）、または隔離したフォルダーで旧版（0.6.0）からベータチャネルかローカルの配布ファイルへ更新し、設定とモデルが引き継がれて通常起動できることを確かめる。[docs/checks/soak-and-upgrade.md](checks/soak-and-upgrade.md) を参照 | 2（済み） |
-| `sergulath app status` / `start` / `stop` / `press` | 確認するアプリ。専用の設定フォルダーで起動し（`--settings-dir`、`--fresh`）、止め、ボタンを名前で押す | 2（済み） |
+| `sergulath app status` / `start` / `stop` / `press` / `type` / `home` | 確認するアプリ。専用の設定フォルダーで起動し（`--settings-dir`、`--fresh`）、止め、ボタンを名前で押すほか、文字入力やホーム画面への復帰も行う | 2（済み） |
 
 段階0ではスクリプトとしてあった道具をコマンドにしました。段階1では実機のヘッドセットを人なしでどこまで確かめられるかを測りました。Steam Frame が待機中だと、SteamVR はオーバーレイの当たり判定を返さず、オーバーレイの画素も渡しません。位置を見失っているあいだは、VR表示も空です。段階2はこの結果から決めました。位置が要るものには仮想の機器を、画素が要るものにはヘッドセットの映像を、モデルが要るものには代わりのサーバーを使い、それらを1つにまとめて走らせる道具を作りました。
 

@@ -91,7 +91,8 @@ A few settings can be given as environment variables instead of (or as a fallbac
 | `SERGULATH_STATE_DIR` | The folder for the per-PC lock and its state (default: the local app-data folder). |
 | `SERGULATH_OWNER` | The identity this working folder holds the PC lock under (default: the folder's path). |
 | `SERGULATH_UPGRADE_FROM` / `SERGULATH_UPGRADE_TO` | Local package paths used by `sergulath upgrade check` when `--from` / `--to` are not given. |
-| `SERGULATH_OPENVR_LIB` | On the headset itself, the path of `libopenvr_api.so` the `frame` probe loads (default `/opt/steamvr/bin/linuxarm64/libopenvr_api.so`). |
+| `SERGULATH_OPENVR_LIB` | On Linux, path of `libopenvr_api.so` for local OpenVR fallback loading (and for the `frame` probe when set in the headset's own environment; default `/opt/steamvr/bin/linuxarm64/libopenvr_api.so`). |
+| `SERGULATH_FRAME_OPENVR_LIB` | On the PC, explicit path of `libopenvr_api.so` on the headset, forwarded by `sergulath frame` over SSH as `SERGULATH_OPENVR_LIB` without affecting PC-local OpenVR loading. |
 
 Three more names exist but are set by SERGULATH itself when it talks to its helpers, and are not for users to set: `SERGULATH_UIA` (the request handed to the button-pressing helper), and `SERGULATH_KEYS` / `SERGULATH_SAVE_DIR` (handed to the probe that runs on the headset over SSH).
 
@@ -175,7 +176,7 @@ Each part is a subcommand of `sergulath`. Commands that change something have a 
 | `sergulath lock status` / `release --force` | Who is using SteamVR on this PC. Commands that start, quit or restart SteamVR or change its headset, drivers or settings share one lease per PC; another working folder is refused (exit 4) until its command ends or its change (`hmd on`, `view open`, `chaperone apply`, `settings set`) is undone | 2, prototype |
 | `sergulath soak` | Watches a running app over time (default 30 min): process stays alive, process-tree memory stays bounded after warmup, and named overlays stay shown (read-only). See [docs/checks/soak-and-upgrade.md](docs/checks/soak-and-upgrade.md) | 2, done |
 | `sergulath upgrade channel` / `check` | **ASTAROT only, for now** (it assumes ASTAROT's packaging: the NSIS installer, `build-manifest.json`, and the profile's `[upgrade]` section). Checks the update channel manifest (read-only), or tests upgrading from an older version (0.6.0) to the beta channel or a local package in an isolated folder: settings and models survive and the updated app launches cleanly. See [docs/checks/soak-and-upgrade.md](docs/checks/soak-and-upgrade.md) | 2, done |
-| `sergulath app status` / `start` / `stop` / `press` | The app under check: start it with a settings folder of its own (`--settings-dir`, `--fresh`), stop it, press its buttons by accessible name | 2, done |
+| `sergulath app status` / `start` / `stop` / `press` / `type` / `home` | The app under check: start it with a settings folder of its own (`--settings-dir`, `--fresh`), stop it, press its buttons by accessible name, type text into a control, or return to the home view | 2, done |
 
 Stage 0 turned the scripts that already existed into commands. Stage 1 measured how far a real headset can be checked without a person: SteamVR answers no overlay hit and hands out no overlay pixels while a Steam Frame is in standby, and the VR View is empty while it does not track. Stage 2 follows from that: virtual devices for what needs a pose, the headset's image for what needs pixels, stand-in servers for what needs a model, and a suite runner that puts them together.
 

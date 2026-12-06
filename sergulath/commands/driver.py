@@ -2,7 +2,8 @@
 
   driver build [--toolchain NAME]   Build the driver with cargo and stage the folder SteamVR loads
                                     (build/driver/sergulath): a DLL in bin/win64 on Windows, a
-                                    shared library in bin/linux64 on Linux. Needs a Rust toolchain.
+                                    shared library in bin/linux64 (x86-64) or bin/linuxarm64
+                                    (ARM64) on Linux. Needs a Rust toolchain.
   driver register [--restart]       Add the staged driver to SteamVR's driver list (vrpathreg).
                                     SteamVR loads it at its next start; --restart quits SteamVR
                                     through its status window and starts it again through Steam.

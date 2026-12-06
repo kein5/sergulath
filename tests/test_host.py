@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from sergulath import cli, output
-from sergulath.core import driver, host, settings, soak, steamvr_status, suite
+from sergulath.core import driver, host, settings, soak, steamvr, steamvr_status, suite
 
 
 def _run(argv):
@@ -169,7 +169,7 @@ class LinuxPortTest(unittest.TestCase):
                     mock.patch.object(driver, "steamvr_holds", lambda folder: False):
                 folder = driver.build(target_dir=target)
             staged = driver.binary(folder)
-            self.assertEqual(staged.parent.name, "win64" if host.WINDOWS else "linux64")
+            self.assertEqual(staged.parent.name, "win64" if host.WINDOWS else (steamvr._linux_arch_dir() or "linux64"))
             self.assertEqual(staged.name, "driver_sergulath.dll" if host.WINDOWS else "driver_sergulath.so")
             self.assertEqual(staged.read_bytes(), b"library")
             self.assertTrue((folder / "driver.vrdrivermanifest").is_file())

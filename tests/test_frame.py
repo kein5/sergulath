@@ -47,7 +47,7 @@ class FrameOverlayStatesEnvTest(unittest.TestCase):
 
         remote_cmd = captured[0][-1]
         self.assertIn(f"SERGULATH_OPENVR_LIB={custom}", remote_cmd)
-        self.assertIn("LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64", remote_cmd)
+        self.assertIn("LD_LIBRARY_PATH=/srv/steamvr/bin/linuxarm64", remote_cmd)
         self.assertIn("SERGULATH_KEYS=system.systemui,XRService-CameraOverlay", remote_cmd)
 
     def test_quotes_spaces_in_frame_openvr_lib_and_keys(self):
@@ -64,7 +64,7 @@ class FrameOverlayStatesEnvTest(unittest.TestCase):
 
         remote_cmd = captured[0][-1]
         self.assertIn("SERGULATH_OPENVR_LIB='/opt/my steamvr/libopenvr_api.so'", remote_cmd)
-        self.assertIn("LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64", remote_cmd)
+        self.assertIn("LD_LIBRARY_PATH='/opt/my steamvr'", remote_cmd)
         self.assertIn("SERGULATH_KEYS='key with space'", remote_cmd)
 
 

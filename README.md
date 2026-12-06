@@ -102,7 +102,7 @@ The virtual controller driver (`driver/`, a SteamVR driver written in Rust: a DL
 
 ```sh
 sergulath driver build --toolchain 1.100.0-x86_64-pc-windows-gnu   # once; stages build/driver/sergulath
-# (Linux: `sergulath driver build`, which stages bin/linux64/driver_sergulath.so)
+# (Linux: `sergulath driver build`, which stages bin/linux64/driver_sergulath.so on x86-64 or bin/linuxarm64/driver_sergulath.so on ARM64)
 sergulath driver register --restart       # SteamVR loads drivers at start: quit it through its status window, start it through Steam
 sergulath controller connect --hand left
 sergulath controller pose --hand left --position -0.2 1.1 -0.4   # the launcher follows the left hand
@@ -231,7 +231,7 @@ The VR View shows the scene only while the headset tracks. When a Frame on a des
 | Pressing the app's buttons (`app press`/`type`/`home`, `caption sample`) | UI Automation (Windows PowerShell) | AT-SPI, through the system's Python with `gi` (`SERGULATH_ATSPI_PYTHON` to choose another). The app must not run with `NO_AT_BRIDGE=1`; `app start` takes it out. WebKitGTK shows a `<details>` fold's `<summary>` with no role; it is pressed like WebView2's button |
 | Window capture (`view open`/`close`/`save`, `caption check --view`) | PrintWindow | Xlib (`libX11`, `XGetImage`): the VR View (SteamVR's Qt has only xcb) and the null driver's window (vrcompositor-launcher.sh sets `SDL_VIDEODRIVER=x11`) are X11 windows, through XWayland on a Wayland desktop. Without `DISPLAY` these say they are not available |
 | `audio` | WASAPI loopback (PyAudioWPatch) | `pactl` lists, `parec` records (PulseAudio, or PipeWire with pipewire-pulse): a playback device is a sink, read through its monitor. ASTAROT's virtual microphone route is a sink too ("VRCT Managed TTS Input", `vrct.managed.tts`, from 0.6.x) |
-| Virtual controller driver | `bin/win64/driver_sergulath.dll` | `bin/linux64/driver_sergulath.so`. Build it on the PC that runs SteamVR (the runtime uses the host's C library when it is newer); keep the checkout under the home folder, which the runtime shares |
+| Virtual controller driver | `bin/win64/driver_sergulath.dll` | `bin/linux64/driver_sergulath.so` (x86-64) or `bin/linuxarm64/driver_sergulath.so` (ARM64). Build it on the PC that runs SteamVR (the runtime uses the host's C library when it is newer); keep the checkout under the home folder, which the runtime shares |
 | App profile | `%LOCALAPPDATA%\ASTAROT` | `[app.linux]`: the deb/rpm install `/opt/astarot/astarot`, logs in `$XDG_CONFIG_HOME/astarot/logs`. An AppImage or an unpacked tar.gz is given with `--exe` or `SERGULATH_APP_EXE`. A check's settings folder also holds the Linux data folder (`ASTAROT_DATA_DIR`) |
 | `upgrade check` | setup.exe or ZIP; HKCU snapshot | the release's tar.gz unpacked over the older version (`[upgrade.linux]`), its version from build-manifest.json, the main window found through AT-SPI |
 

@@ -12,7 +12,8 @@
 //! destructor, so the two ABIs lay out the same slots.
 //!
 //! Windows loads it as `bin/win64/driver_sergulath.dll`; Linux as `bin/linux64/driver_sergulath.so`
-//! (cargo's `libdriver_sergulath.so`, renamed when staged). SteamVR for Linux runs vrserver in the
+//! (x86-64) or `bin/linuxarm64/driver_sergulath.so` (ARM64) (cargo's `libdriver_sergulath.so`,
+//! renamed when staged). SteamVR for Linux runs vrserver in the
 //! Steam Linux Runtime, which uses the host's C library when it is the newer one, so a build on
 //! the machine that runs SteamVR links against a C library vrserver has. Windows has been tried
 //! with SteamVR; Linux has been built and its exports checked, not yet loaded by SteamVR.

@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
+import shlex
 import subprocess
 from dataclasses import dataclass
 from importlib import resources
@@ -41,8 +43,19 @@ def overlay_states(target: Target, keys: list[str], save_to: Path | None) -> lis
         if made.returncode:
             raise RuntimeError(f"ssh failed: {made.stderr.strip()}")
         remote_dir = made.stdout.strip()
-    env = f"SERGULATH_KEYS={','.join(keys)} SERGULATH_SAVE_DIR={remote_dir} "
-    command = env + "LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64 timeout 60 python3 -"
+    env_parts = [
+        f"SERGULATH_KEYS={shlex.quote(','.join(keys))}",
+        f"SERGULATH_SAVE_DIR={shlex.quote(remote_dir)}",
+    ]
+    openvr_lib = (os.environ.get("SERGULATH_OPENVR_LIB") or "").strip()
+    ld_dir = "/opt/steamvr/bin/linuxarm64"
+    if openvr_lib:
+        env_parts.append(f"SERGULATH_OPENVR_LIB={shlex.quote(openvr_lib)}")
+        lib_dir = posixpath.dirname(openvr_lib)
+        if lib_dir:
+            ld_dir = lib_dir
+    env_parts.append(f"LD_LIBRARY_PATH={shlex.quote(ld_dir)}")
+    command = " ".join(env_parts) + " timeout 60 python3 -"
     try:
         done = _run(target.ssh_base() + [target.login, command], stdin=script)
         if done.returncode and not done.stdout:
@@ -58,4 +71,4 @@ def overlay_states(target: Target, keys: list[str], save_to: Path | None) -> lis
         return records
     finally:
         if remote_dir:
-            _run(target.ssh_base() + [target.login, f"rm -rf {remote_dir}"])
+            _run(target.ssh_base() + [target.login, f"rm -rf {shlex.quote(remote_dir)}"])

@@ -91,7 +91,8 @@ sergulath caption sample stop               # サンプルを止め、設定の�
 | `SERGULATH_STATE_DIR` | PC ごとのロックとその状態を置くフォルダー（既定はローカルのアプリデータフォルダー）。 |
 | `SERGULATH_OWNER` | この作業フォルダーが PC のロックを持つときの名義（既定はフォルダーのパス）。 |
 | `SERGULATH_UPGRADE_FROM` / `SERGULATH_UPGRADE_TO` | `sergulath upgrade check` で `--from` / `--to` が無いときに使う、ローカルの配布ファイルのパス。 |
-| `SERGULATH_OPENVR_LIB` | `frame` のプローブが読む `libopenvr_api.so` のパス（PC 側で設定すると SSH 越しに転送されます。ヘッドセット上の既定は `/opt/steamvr/bin/linuxarm64/libopenvr_api.so`）。Linux でローカル実行する際の OpenVR フォールバック読み込みにも使われます。 |
+| `SERGULATH_OPENVR_LIB` | Linux でローカル実行する際の OpenVR フォールバック読み込みに使う `libopenvr_api.so` のパス（ヘッドセット側の環境に設定した場合は `frame` プローブもこれを参照。既定 `/opt/steamvr/bin/linuxarm64/libopenvr_api.so`）。 |
+| `SERGULATH_FRAME_OPENVR_LIB` | PC 側からヘッドセット上の `libopenvr_api.so` のパスを明示指定する変数。`sergulath frame` が SSH 越しに `SERGULATH_OPENVR_LIB` として転送するため、PC ローカルの `SERGULATH_OPENVR_LIB` と干渉しません。 |
 
 ほかに3つの名前がありますが、これらは SERGULATH 自身が補助プロセスへ渡すもので、利用者が設定するものではありません：`SERGULATH_UIA`（ボタンを押す補助プロセスへの要求）、`SERGULATH_KEYS` / `SERGULATH_SAVE_DIR`（SSH 越しにヘッドセット上で動くプローブへの受け渡し）。
 

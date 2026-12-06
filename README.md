@@ -91,7 +91,8 @@ A few settings can be given as environment variables instead of (or as a fallbac
 | `SERGULATH_STATE_DIR` | The folder for the per-PC lock and its state (default: the local app-data folder). |
 | `SERGULATH_OWNER` | The identity this working folder holds the PC lock under (default: the folder's path). |
 | `SERGULATH_UPGRADE_FROM` / `SERGULATH_UPGRADE_TO` | Local package paths used by `sergulath upgrade check` when `--from` / `--to` are not given. |
-| `SERGULATH_OPENVR_LIB` | Path of `libopenvr_api.so` for the `frame` probe (forwarded over SSH when set on the PC; default `/opt/steamvr/bin/linuxarm64/libopenvr_api.so` on the headset) and for Linux OpenVR fallback loading. |
+| `SERGULATH_OPENVR_LIB` | On Linux, path of `libopenvr_api.so` for local OpenVR fallback loading (and for the `frame` probe when set in the headset's own environment; default `/opt/steamvr/bin/linuxarm64/libopenvr_api.so`). |
+| `SERGULATH_FRAME_OPENVR_LIB` | On the PC, explicit path of `libopenvr_api.so` on the headset, forwarded by `sergulath frame` over SSH as `SERGULATH_OPENVR_LIB` without affecting PC-local OpenVR loading. |
 
 Three more names exist but are set by SERGULATH itself when it talks to its helpers, and are not for users to set: `SERGULATH_UIA` (the request handed to the button-pressing helper), and `SERGULATH_KEYS` / `SERGULATH_SAVE_DIR` (handed to the probe that runs on the headset over SSH).
 

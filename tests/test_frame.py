@@ -15,16 +15,16 @@ def _ok(stdout: str = '{"key": "system.systemui", "found": true, "visible": fals
 
 
 class FrameOverlayStatesEnvTest(unittest.TestCase):
-    def test_without_openvr_lib_env_uses_default_ld_path_and_omits_var(self):
+    def test_does_not_forward_local_openvr_lib_without_frame_override(self):
         captured: list[list[str]] = []
 
         def fake_run(args, stdin=None, timeout=90):
             captured.append(args)
             return _ok()
 
-        with mock.patch.dict(os.environ, {}, clear=False), \
+        with mock.patch.dict(os.environ, {"SERGULATH_OPENVR_LIB": "/pc/only/libopenvr_api.so"}, clear=False), \
                 mock.patch.object(frame, "_run", side_effect=fake_run):
-            os.environ.pop("SERGULATH_OPENVR_LIB", None)
+            os.environ.pop("SERGULATH_FRAME_OPENVR_LIB", None)
             records = frame.overlay_states(frame.Target(), ["system.systemui"], None)
 
         self.assertEqual(len(records), 1)
@@ -33,7 +33,7 @@ class FrameOverlayStatesEnvTest(unittest.TestCase):
         self.assertIn("LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64", remote_cmd)
         self.assertIn("SERGULATH_KEYS=system.systemui", remote_cmd)
 
-    def test_forwards_openvr_lib_env_and_sets_matching_ld_library_path(self):
+    def test_forwards_frame_openvr_lib_override_to_remote_probe(self):
         captured: list[list[str]] = []
 
         def fake_run(args, stdin=None, timeout=90):
@@ -41,16 +41,16 @@ class FrameOverlayStatesEnvTest(unittest.TestCase):
             return _ok()
 
         custom = "/srv/steamvr/bin/linuxarm64/libopenvr_api.so"
-        with mock.patch.dict(os.environ, {"SERGULATH_OPENVR_LIB": custom}, clear=False), \
+        with mock.patch.dict(os.environ, {"SERGULATH_FRAME_OPENVR_LIB": custom}, clear=False), \
                 mock.patch.object(frame, "_run", side_effect=fake_run):
             frame.overlay_states(frame.Target(), ["system.systemui", "XRService-CameraOverlay"], None)
 
         remote_cmd = captured[0][-1]
         self.assertIn(f"SERGULATH_OPENVR_LIB={custom}", remote_cmd)
-        self.assertIn("LD_LIBRARY_PATH=/srv/steamvr/bin/linuxarm64", remote_cmd)
+        self.assertIn("LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64", remote_cmd)
         self.assertIn("SERGULATH_KEYS=system.systemui,XRService-CameraOverlay", remote_cmd)
 
-    def test_quotes_spaces_in_openvr_lib_and_keys(self):
+    def test_quotes_spaces_in_frame_openvr_lib_and_keys(self):
         captured: list[list[str]] = []
 
         def fake_run(args, stdin=None, timeout=90):
@@ -58,13 +58,13 @@ class FrameOverlayStatesEnvTest(unittest.TestCase):
             return _ok()
 
         custom = "/opt/my steamvr/libopenvr_api.so"
-        with mock.patch.dict(os.environ, {"SERGULATH_OPENVR_LIB": f"  {custom}  "}, clear=False), \
+        with mock.patch.dict(os.environ, {"SERGULATH_FRAME_OPENVR_LIB": f"  {custom}  "}, clear=False), \
                 mock.patch.object(frame, "_run", side_effect=fake_run):
             frame.overlay_states(frame.Target(), ["key with space"], None)
 
         remote_cmd = captured[0][-1]
         self.assertIn("SERGULATH_OPENVR_LIB='/opt/my steamvr/libopenvr_api.so'", remote_cmd)
-        self.assertIn("LD_LIBRARY_PATH='/opt/my steamvr'", remote_cmd)
+        self.assertIn("LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64", remote_cmd)
         self.assertIn("SERGULATH_KEYS='key with space'", remote_cmd)
 
 

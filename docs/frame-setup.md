@@ -39,5 +39,5 @@ sergulath frame --host <FRAME-ADDRESS> overlays
 
 ## Notes
 
-- The probe that runs on the headset loads `/opt/steamvr/bin/linuxarm64/libopenvr_api.so`; on a headset whose SteamVR lives somewhere else, set `SERGULATH_OPENVR_LIB` to its path (on the PC, where `sergulath frame` forwards it over SSH, or in the headset's environment).
+- The probe that runs on the headset loads `/opt/steamvr/bin/linuxarm64/libopenvr_api.so`; on a headset whose SteamVR lives somewhere else, set `SERGULATH_FRAME_OPENVR_LIB` on the PC (forwarded over SSH as `SERGULATH_OPENVR_LIB`) or set `SERGULATH_OPENVR_LIB` in the headset's own environment.
 - Removing access again is the same one line: delete the `sergulath-steamframe` line from the headset's `~/.ssh/authorized_keys`.

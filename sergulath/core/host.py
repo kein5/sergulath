@@ -5,9 +5,10 @@ Process names keep the Windows spelling on both systems (lower case, ending in `
 callers compare one name: on Linux `vrserver` is listed as `vrserver.exe`.
 
 Features that are unavailable on the current operating system (for example outside Windows and
-Linux, or when a Linux desktop lacks `DISPLAY` or AT-SPI) raise `NotSupportedHere` (helpers may
-also call `require_windows` for Windows-only paths). The command line turns that into a one-line
-message and exit code 1, with `"status": "unsupported"` in JSON output.
+Linux, or when a Linux desktop lacks `DISPLAY`) raise `NotSupportedHere` (helpers may also call
+`require_windows` for Windows-only paths). Missing Linux AT-SPI Python bindings raise
+`RuntimeError` instead. The command line turns `NotSupportedHere` into a one-line message and exit
+code 1, with `"status": "unsupported"` in JSON output.
 """
 
 from __future__ import annotations

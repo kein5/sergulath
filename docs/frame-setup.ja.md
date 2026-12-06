@@ -39,5 +39,5 @@ sergulath frame --host <FRAMEのアドレス> overlays
 
 ## 補足
 
-- ヘッドセット上で動くプローブは `/opt/steamvr/bin/linuxarm64/libopenvr_api.so` を読みます。SteamVR の場所が違うヘッドセットでは、`SERGULATH_OPENVR_LIB` にそのパスを設定してください（PC 側で設定すると `sergulath frame` が SSH 越しに転送します。ヘッドセット側の環境に設定しても有効です）。
+- ヘッドセット上で動くプローブは `/opt/steamvr/bin/linuxarm64/libopenvr_api.so` を読みます。SteamVR の場所が違うヘッドセットでは、PC 側で `SERGULATH_FRAME_OPENVR_LIB` を設定する（SSH 越しに `SERGULATH_OPENVR_LIB` として転送されます）か、ヘッドセット側の環境で `SERGULATH_OPENVR_LIB` を設定してください。
 - アクセスを取り消すのも同じ1行です。ヘッドセットの `~/.ssh/authorized_keys` から `sergulath-steamframe` の行を消してください。

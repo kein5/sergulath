@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import os
-import posixpath
 import shlex
 import subprocess
 from dataclasses import dataclass
@@ -47,15 +46,11 @@ def overlay_states(target: Target, keys: list[str], save_to: Path | None) -> lis
         f"SERGULATH_KEYS={shlex.quote(','.join(keys))}",
         f"SERGULATH_SAVE_DIR={shlex.quote(remote_dir)}",
     ]
-    openvr_lib = (os.environ.get("SERGULATH_OPENVR_LIB") or "").strip()
-    ld_dir = "/opt/steamvr/bin/linuxarm64"
+    # Forward only the explicit headset override so a PC-local SERGULATH_OPENVR_LIB never breaks SSH probes.
+    openvr_lib = (os.environ.get("SERGULATH_FRAME_OPENVR_LIB") or "").strip()
     if openvr_lib:
         env_parts.append(f"SERGULATH_OPENVR_LIB={shlex.quote(openvr_lib)}")
-        lib_dir = posixpath.dirname(openvr_lib)
-        if lib_dir:
-            ld_dir = lib_dir
-    env_parts.append(f"LD_LIBRARY_PATH={shlex.quote(ld_dir)}")
-    command = " ".join(env_parts) + " timeout 60 python3 -"
+    command = " ".join(env_parts) + " LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64 timeout 60 python3 -"
     try:
         done = _run(target.ssh_base() + [target.login, command], stdin=script)
         if done.returncode and not done.stdout:

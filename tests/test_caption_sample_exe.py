@@ -82,6 +82,29 @@ class CaptionSampleExeTest(unittest.TestCase):
         self.assertEqual(code, output.OK)
         self.assertEqual(len(started), 1)
 
+    def test_stopped_app_is_not_launched_even_with_an_explicit_executable(self):
+        with mock.patch.object(uia, "require_supported"), mock.patch.object(app_core, "running_pid_for", return_value=None), \
+                mock.patch.object(host, "spawn") as spawn, mock.patch.object(uia, "press") as press, \
+                mock.patch.dict(os.environ, SERGULATH_APP_EXE="test.exe"), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(cli.main(["caption", "sample", "start"]), output.FAILED)
+        self.assertIn("start the app first", err.getvalue())
+        spawn.assert_not_called()
+        press.assert_not_called()
+
+    def test_failed_multi_line_sample_reports_unmet_and_checks_the_stop_control(self):
+        from sergulath import profiles
+
+        labels = profiles.load("astarot")["ui"]["ja"]
+        with mock.patch.object(uia, "require_supported"), mock.patch.object(app_core, "show_main_window", return_value=42), \
+                mock.patch.object(uia, "press", return_value={"ok": False, "error": "missing"}) as press, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code = cli.main(["caption", "sample", "start", "--line", "multi"])
+        self.assertEqual(code, output.NOT_MET)
+        self.assertIn("missing", out.getvalue())
+        steps = press.call_args.args[2]
+        self.assertEqual([s.name for s in steps[-3:]], [labels["tab_multi"], labels["sample_start"], labels["sample_stop"]])
+        self.assertTrue(steps[-1].check_only)
+
 
 if __name__ == "__main__":
     unittest.main()

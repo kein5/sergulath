@@ -117,5 +117,39 @@ class HmdCommandTest(unittest.TestCase):
         self.assertIn("hmd off", err)
 
 
+class HeadsetStatusTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.object(settings, "latest_snapshot", return_value=None))
+        self.enterContext(mock.patch.object(settings, "read", return_value={}))
+        self.enterContext(mock.patch.object(chaperone, "universe_pending", return_value=[Path("old"), Path("latest")]))
+        self.steam = self.enterContext(mock.patch.object(hmd, "steamvr"))
+        self.steam.missing_processes.return_value = []
+        self.vr = self.steam.background_client.return_value.__enter__.return_value
+        self.system = self.vr.VRSystem.return_value
+
+    def test_stopped_runtime_reports_pending_snapshot_without_connecting(self):
+        self.steam.missing_processes.return_value = ["vrserver.exe"]
+        code, out, _ = _run(["hmd", "status", "--format", "json"])
+        self.assertEqual(code, output.NOT_MET)
+        record = json.loads(out)
+        self.assertIsNone(record["forced_driver"])
+        self.assertEqual(record["pending_chaperone_snapshot"], "latest")
+        self.steam.background_client.assert_not_called()
+
+    def test_disconnected_headset_skips_properties(self):
+        self.system.isTrackedDeviceConnected.return_value = False
+        self.assertEqual(_run(["hmd", "status"])[0], output.NOT_MET)
+        self.system.getStringTrackedDeviceProperty.assert_not_called()
+
+    def test_virtual_headset_without_universe_still_reports_calibration(self):
+        self.system.getStringTrackedDeviceProperty.return_value = "null"
+        self.system.getUint64TrackedDeviceProperty.side_effect = RuntimeError("unavailable")
+        self.vr.VRChaperone.return_value.getCalibrationState.return_value = 9999
+        code, out, _ = _run(["hmd", "status", "--format", "json"])
+        self.assertEqual(code, output.OK)
+        record = json.loads(out)
+        self.assertEqual((record["universe"], record["calibration"]), (None, "9999"))
+
+
 if __name__ == "__main__":
     unittest.main()

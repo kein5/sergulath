@@ -3,12 +3,20 @@
 import array
 import json
 import math
+import subprocess
+import sys
+import tempfile
 import threading
 import unittest
 import urllib.request
+import wave
+from pathlib import Path
+from unittest import mock
 
+from sergulath import output
 from sergulath.commands import tts
 from sergulath.core import audio
+from tests.test_cli import _run
 
 
 class MeasureTest(unittest.TestCase):
@@ -46,6 +54,112 @@ class FakeTtsTest(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+
+class AudioLevelTest(unittest.TestCase):
+    device = audio.Device(1, "Cable", "output", 1, 1000)
+
+    def test_threshold_is_strict_and_minimum_counts_separate_bursts(self):
+        raw = array.array("h", [16384] * 40 + [0] * 20 + [16384] * 20).tobytes()
+        level = audio.level_of(self.device, raw, 0.08, -7, 60, None)
+        self.assertEqual((level.active_ms, level.longest_active_ms, level.sound), (60, 40, True))
+        self.assertFalse(audio.level_of(self.device, raw, 0.08, -7, 61, None).sound)
+        self.assertEqual(audio.level_of(self.device, raw, 0.08, -6, 1, None).active_ms, 0)
+
+    def test_wav_preserves_delivered_stereo_but_metrics_include_missing_time(self):
+        device = audio.Device(1, "Cable", "output", 2, 1000)
+        raw = array.array("h", [-32768, 0] * 20).tobytes()
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "new" / "capture.wav"
+        level = audio.level_of(device, raw, 0.04, -50, 20, path)
+        self.assertEqual((level.frames, level.rms_dbfs, level.peak_dbfs), ([-3.0, -120.0], -6.0, 0.0))
+        with wave.open(str(path)) as wav:
+            self.assertEqual(wav.getparams()[:4], (2, 2, 1000, 20))
+            self.assertEqual(wav.readframes(20), raw)
+
+    def test_exact_name_wins_and_ambiguous_playback_is_rejected(self):
+        other = audio.Device(2, "Cable Two", "output", 1, 1000)
+        found = [other, self.device]
+        self.assertIs(audio.find("CABLE", found=found), self.device)
+        with self.assertRaisesRegex(ValueError, "several devices"):
+            audio.find("cab", found=found)
+
+
+class AudioCommandTest(unittest.TestCase):
+    def setUp(self):
+        self.device = audio.Device(1, "Cable", "output", 1, 1000)
+        self.devices = self.enterContext(mock.patch.object(audio, "devices", return_value=[self.device]))
+        self.check = self.enterContext(mock.patch.object(audio, "check"))
+
+    def test_no_match_or_no_consent_never_records(self):
+        self.devices.return_value = [audio.Device(2, "Mic", "input", 1, 1000)]
+        for name, reason in [("Mic", "--allow-input"), ("unknown", "no audio device")]:
+            code, out, err = _run(["audio", "check", "--device", name])
+            self.assertEqual((code, out), (output.USAGE, ""))
+            self.assertIn(reason, err)
+        self.check.assert_not_called()
+
+    def test_during_command_is_deferred_until_recording_and_uses_the_same_python(self):
+        self.check.return_value = audio.level_of(self.device, b"", 1, -50, 300, None)
+        with mock.patch.object(subprocess, "run") as run:
+            code, _, _ = _run(["audio", "check", "--device", "Cable", "--", "sergulath", "profiles"])
+            self.assertEqual(code, output.NOT_MET)
+            run.assert_not_called()
+            during = self.check.call_args.args[-1]
+            during()
+            run.assert_called_once_with([sys.executable, "-m", "sergulath", "profiles"], capture_output=True)
+
+    def test_listing_reports_device_metadata_without_recording(self):
+        code, out, _ = _run(["audio", "devices", "--format", "json"])
+        self.assertEqual(code, output.OK)
+        self.assertEqual(json.loads(out), {"name": "Cable", "kind": "output", "index": 1, "rate": 1000, "channels": 1})
+        self.check.assert_not_called()
+
+    def test_heard_and_expected_determine_exit_code(self):
+        self.check.return_value = audio.level_of(self.device, b"", 1, -50, 300, None)
+        for expected, status in [("sound", output.NOT_MET), ("silence", output.OK)]:
+            code, out, _ = _run(["audio", "check", "--device", "Cable", "--expect", expected, "--format", "json"])
+            record = json.loads(out)
+            self.assertEqual((code, record["heard"], record["expected"]), (status, "silence", expected))
+            self.assertNotIn("frames", record)
+
+
+class BackendTest(unittest.TestCase):
+    def test_pactl_failure_reports_the_source_and_stderr(self):
+        with mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
+                mock.patch.object(audio, "_pulse_tool", return_value="pactl"), mock.patch.object(subprocess, "run") as run:
+            run.side_effect = [subprocess.CompletedProcess([], 0, "[]"), subprocess.CompletedProcess([], 1, "", "offline")]
+            with self.assertRaisesRegex(RuntimeError, "sources failed: offline"):
+                audio.devices()
+
+    def test_wasapi_ignores_other_apis_and_non_loopback_outputs(self):
+        with mock.patch.object(audio.host, "WINDOWS", True), mock.patch.object(audio, "_pyaudio") as api:
+            pa = api.return_value.PyAudio.return_value
+            pa.get_host_api_info_by_type.return_value = {"index": 3}
+            pa.get_device_count.return_value = 4
+            pa.get_device_info_by_index.side_effect = [
+                {"hostApi": 0}, {"hostApi": 3, "maxInputChannels": 0},
+                dict(hostApi=3, name="Cable [Loopback]", isLoopbackDevice=True, maxInputChannels=2, defaultSampleRate=48000),
+                dict(hostApi=3, name="Mic", maxInputChannels=1, defaultSampleRate=44100)]
+            self.assertEqual(audio.devices(), [audio.Device(2, "Cable", "output", 2, 48000),
+                                               audio.Device(3, "Mic", "input", 1, 44100)])
+            pa.terminate.assert_called_once_with()
+
+    def test_wasapi_callback_collects_audio_before_the_command_finishes(self):
+        with mock.patch.object(audio.host, "WINDOWS", True), mock.patch.object(audio, "_pyaudio") as api, \
+                mock.patch.object(audio, "time") as clock:
+            clock.monotonic.side_effect = [0, 1]
+            pa = api.return_value.PyAudio.return_value
+            stream = pa.open.return_value
+
+            def during():
+                stream.start_stream.assert_called_once_with()
+                pa.open.call_args.kwargs["stream_callback"](array.array("h", [16384] * 20).tobytes())
+
+            level = audio.check(audio.Device(1, "Cable", "output", 1, 1000), 0.02, during=during)
+            self.assertEqual(level.active_ms, 20)
+            clock.sleep.assert_called_once_with(0)
+            stream.close.assert_called_once_with()
+            pa.terminate.assert_called_once_with()
 
 
 if __name__ == "__main__":

@@ -14,10 +14,23 @@ from .commands import COMMANDS
 from .core import host, lock
 from .core.steamvr import SteamVRNotRunning
 
-EPILOG = """exit codes: 0 done, 1 ran but found nothing (or not available on this OS),
+# Direct launches only. A suite step or child command can invoke any of these.
+STEAMVR_STARTS = (
+    "steamvr start", "hmd on", "hmd off", "hmd run",
+    "view open", "view close", "chaperone restore",
+)
+STEAMVR_RESTARTS = (
+    "settings set", "settings restore", "driver register", "driver unregister", "driver run",
+)
+
+EPILOG = f"""exit codes: 0 done, 1 ran but found nothing (or not available on this OS),
 2 usage error, 3 SteamVR is not running, 4 failed
-Read-only commands never start SteamVR. Commands such as steamvr start
-and hmd on can start it through Steam.
+Read-only commands never start SteamVR.
+These commands can start SteamVR through Steam:
+  {", ".join(STEAMVR_STARTS)}
+Only with --restart:
+  {", ".join(STEAMVR_RESTARTS)}
+Suite steps and child commands can invoke these commands too.
 driver run and hmd run pass through the child command's exit code."""
 
 
@@ -68,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
             output.emit({"source": args.tool, "status": "busy", "lease": e.lease, "reason": str(e)}, "", "json")
         return output.FAILED
     except SteamVRNotRunning as e:
-        output.note(f"{e}. Start SteamVR first; the tools do not start it.")
+        output.note(f"{e}. Start SteamVR first with `sergulath steamvr start`.")
         return output.STEAMVR_NOT_RUNNING
     except host.NotSupportedHere as e:
         # Reported like other unsupported checks (`upgrade`): exit 1 and, in JSON, status "unsupported",

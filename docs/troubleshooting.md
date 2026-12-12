@@ -1,6 +1,8 @@
 # Troubleshooting
 
-The common ways a first run gets stuck, and what each exit code is telling you. Exit codes everywhere: `0` done, `1` ran but found nothing (or not available here), `2` usage error, `3` SteamVR is not running, `4` failed.
+This guide covers common problems on a first run.
+
+Exit codes are `0` for success, `1` for an unmet check or unavailable feature, `2` for usage errors, `3` when SteamVR is down and `4` for failure. `driver run` and `hmd run` pass through the child command’s exit code.
 
 ## "SteamVR is not running" (exit 3)
 

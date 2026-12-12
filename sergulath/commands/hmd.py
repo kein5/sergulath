@@ -20,8 +20,10 @@ nothing from the PC. `hmd off` (or `settings restore --restart`) brings it back.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+import uuid
 
 from .. import output
 from ..core import chaperone, driver, lock, settings, steamvr
@@ -70,10 +72,18 @@ def switch_on(window: list[int], with_driver: bool) -> None:
             "pending here: another checkout's `hmd on`, or one that did not finish. Nothing was changed. "
             "Run `sergulath hmd off` where it was turned on"
             + (f", or `sergulath settings restore --snapshot {clean}`" if clean else "") + ", then try again")
+    token = os.environ.pop("SERGULATH_HMD_TOKEN", "")
+    if token:
+        token = uuid.UUID(hex=token).hex
+    label = f"{token}-{LABEL}" if token else LABEL
     was_running = "vrserver.exe" in steamvr.running_processes()
+    marker = settings.SNAPSHOTS / f"{token}.stopping" if token and was_running else None
+    if marker:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch(exist_ok=False)
     try:
         driver.quit_steamvr()
-        _, snapshot = settings.apply(changes(window), settings.settings_file(), label=LABEL)
+        _, snapshot = settings.apply(changes(window), settings.settings_file(), label=label)
     except (Exception, KeyboardInterrupt):
         # No snapshot means the suite cannot safely call hmd off. Undo only our stop.
         if was_running and not settings.latest_snapshot(label=LABEL):
@@ -81,6 +91,8 @@ def switch_on(window: list[int], with_driver: bool) -> None:
             if "vrserver.exe" in steamvr.running_processes():
                 driver.quit_steamvr()
             driver.start_steamvr()
+            if marker:
+                marker.unlink(missing_ok=True)
         raise
     lock.hold(LABEL, snapshot)  # other sessions keep off SteamVR until `hmd off` restores this
     # A play area for the null headset's universe, so SteamVR does not open Room Setup.

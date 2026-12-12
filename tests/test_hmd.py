@@ -88,7 +88,12 @@ class HmdCommandTest(unittest.TestCase):
                     mock.patch.object(driver, "is_registered", lambda: True), \
                     mock.patch.object(driver, "unregister", lambda: calls.append("unregister")), \
                     mock.patch.object(host, "WINDOWS", True):  # the driver DLL is Windows-only; mocked here
-                hmd.switch_on([0, 0, 480, 270], with_driver=True)
+                token = "a" * 32
+                with mock.patch.dict(hmd.os.environ, SERGULATH_HMD_TOKEN=token):
+                    hmd.switch_on([0, 0, 480, 270], with_driver=True)
+                owned = settings.latest_snapshot(label=f"{token}-hmd")
+                self.assertIsNotNone(owned)
+                self.assertEqual(settings.latest_snapshot(label="hmd"), owned)
                 data = json.loads(file.read_text())
                 self.assertEqual(data["steamvr"]["forcedDriver"], "null")
                 self.assertIs(data["driver_null"]["enable"], True)

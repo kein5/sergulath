@@ -37,10 +37,12 @@ counted apart from failures, with its reason.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
 import tomllib
+import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -58,6 +60,7 @@ class Step:
     unsupported_when: dict = field(default_factory=dict)
     wait: float = 0.0
     timeout: float = 300.0
+    hmd_token: str = field(default="", init=False, repr=False)
 
 
 @dataclass
@@ -220,7 +223,8 @@ def run_step(step: Step, log=None) -> StepResult:
         time.sleep(step.wait)
     started = time.monotonic()
     try:
-        done = subprocess.run(command(step.run), capture_output=True, text=True, encoding="utf-8",
+        env = {**os.environ, "SERGULATH_HMD_TOKEN": step.hmd_token} if step.hmd_token else None
+        done = subprocess.run(command(step.run), env=env, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=step.timeout)
     except subprocess.TimeoutExpired:
         return StepResult(step.run, None, False, f"timed out after {step.timeout:.0f} s", time.monotonic() - started)
@@ -321,7 +325,10 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
 
     def invokes(argv, tool, action):
         # Python may be invoked by PATH, a symlink or a platform-specific spelling.
-        return command(argv)[1:5] == ["-m", "sergulath", tool, action]
+        args = command(argv)[1:]
+        while args and args[0].startswith("-") and args[0] not in ("-m", "-c", "--", "-"):
+            del args[:2 if args[0] in ("-X", "-W", "--check-hash-based-pycs") else 1]
+        return args[:4] == ["-m", "sergulath", tool, action]
 
     def execute(step):
         nonlocal hmd_snapshot, uses_hmd
@@ -330,13 +337,23 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
             if (settings.latest_snapshot(label="hmd") or chaperone.universe_pending(label="hmd")
                     or driver.is_registered()):
                 return StepResult(step.run, None, False, "virtual headset snapshot or driver registration already present")
+            token = uuid.uuid4().hex
+            marker = settings.SNAPSHOTS / f"{token}.stopping"
+            step.hmd_token = token
             try:
                 outcome = run_step(step, log)
             finally:
-                # Setup, cases and resets can all acquire a fresh snapshot, even on interruption.
-                snapshot = settings.latest_snapshot(label="hmd")
+                step.hmd_token = ""
+                # Only the child given this token can create this snapshot. A killed
+                # child may have stopped SteamVR before it could write the snapshot.
+                snapshot = settings.latest_snapshot(label=f"{token}-hmd")
                 if snapshot:
                     hmd_snapshot = snapshot
+                elif marker.exists() and not settings.latest_snapshot(label="hmd"):
+                    cleanup([["sergulath", "steamvr", "start"]], "phase_teardown",
+                            f"restart after interrupted setup of {active}:", phase=active)
+                if marker.exists():
+                    marker.unlink(missing_ok=True)
             if outcome.ok and outcome.exit_code == 0 and not snapshot:
                 return StepResult(step.run, 0, False, "hmd on did not leave a restore snapshot")
             return outcome

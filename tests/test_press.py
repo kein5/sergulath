@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +14,8 @@ from sergulath.core import aim, driver, press, steamvr, suite
 
 class WristTest(unittest.TestCase):
     def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(suite.settings, "SNAPSHOTS", Path(directory)))
         self.snapshot = self.enterContext(patch.object(suite.settings, "latest_snapshot", side_effect=[None, Path("new"), Path("new")]))
         self.enterContext(patch.object(suite.chaperone, "universe_pending", return_value=[]))
         self.enterContext(patch.object(driver, "is_registered", return_value=False))
@@ -215,6 +218,7 @@ class WristTest(unittest.TestCase):
         on = ["sergulath", "hmd", "on", "--with-driver"]
         case = next(c for c in self.plan.cases if c.id == "E16")
         for steps, snapshots, count in (
+            ([off, ["python", "-u", "-m", *on]], [None, Path("first"), None, Path("second"), Path("second")], 2),
             ([off, on], [None, Path("first"), None, Path("second"), Path("second")], 2),
             ([["sergulath", "settings", "restore", "--restart"]], [None, Path("first"), None], 1),
             ([off], [None, Path("first")], 1),
@@ -238,6 +242,41 @@ class WristTest(unittest.TestCase):
             results, _ = suite.run_suite(self.plan, only=["E16", "E17", "E22"])
         self.assertEqual([r.status for r in results], [suite.ERROR, suite.SKIPPED, suite.SKIPPED])
         self.assertFalse(any(c.args[0].run[1] == "view" for c in run.call_args_list))
+
+    def test_foreign_snapshot_during_interrupted_acquisition(self):
+        commands = []
+
+        def run(step, log):
+            commands.append(step.run)
+            if step.hmd_token:
+                (suite.settings.SNAPSHOTS / "another-hmd.json").touch()
+                raise KeyboardInterrupt
+            return suite.StepResult(step.run, 0, True)
+
+        self.snapshot.side_effect = lambda label: next(suite.settings.SNAPSHOTS.glob(f"*-{label}.json"), None)
+        with patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt):
+            suite.run_suite(self.plan, only=["E16"])
+        self.assertFalse(any(cmd in commands for cmd in self.plan.phases["virtual"].teardown))
+
+    def test_timeout_before_snapshot_reports_failed_restart(self):
+        commands = []
+
+        def run(step, log):
+            commands.append(step.run)
+            if step.hmd_token:
+                (suite.settings.SNAPSHOTS / f"{step.hmd_token}.stopping").touch()
+                return suite.StepResult(step.run, None, False, "timeout")
+            if step.run[1:] == ["steamvr", "start"]:
+                return suite.StepResult(step.run, 4, False, "restart failed")
+            return suite.StepResult(step.run, 0, True)
+
+        self.snapshot.side_effect = [None, None, None]
+        errors = []
+        with patch.object(suite, "run_step", run):
+            results, _ = suite.run_suite(self.plan, only=["E16"], cleanup_errors=errors)
+        self.assertEqual(results[0].status, suite.ERROR)
+        self.assertIn("restart failed", errors[0]["problem"])
+        self.assertFalse(any(cmd in commands for cmd in self.plan.phases["virtual"].teardown))
 
     def test_interrupted_disconnect(self):
         commands = []

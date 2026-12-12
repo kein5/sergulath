@@ -142,7 +142,7 @@ SERGULATH の機能はすべて `sergulath` のサブコマンドとして提供
 - データは標準出力に、メッセージは標準エラー出力に出します。
 - 既定の `--format text` は人が読むための形式です。`--format json` では JSON Lines（1行に1件のオブジェクト）で出力するので `jq` やほかのコマンドに渡せます。
 - 入力を求めたり待ったりしません。
-- 終了コードは `0` が完了、`1` が条件未達または機能を利用できない場合、`2` が使い方の誤り、`3` が SteamVR を利用できない場合、`4` が失敗です。`driver run` と `hmd run` は子コマンドの終了コードを返します。
+- 終了コードは `0` が完了、`1` が条件未達または機能を利用できない場合、`2` が使い方の誤り、`3` が SteamVR を利用できない場合、`4` が失敗です。`driver run` と `hmd run` は既定で子コマンドの終了コードを返します。復旧に失敗すると、標準エラーに理由と子の終了値（`child_exit`）を出します。`--` の前に `--strict-restore` を指定した場合だけ、復旧失敗時は `4` を優先します。
   - `frame overlays` は、指定したオーバーレイが 1 つも見つからなければ `1`、ヘッドセット側の OpenVR 初期化失敗（`init_error`）で `3`、インターフェース取得失敗（`interface_error`）で `4` を返します。
   - `suite run` はケースの失敗またはエラーで `1` を返します。`--strict-cleanup` を付けた場合はリセットや終了処理の失敗を示す `4` がケース失敗の `1` に優先します。指定がなければ復旧失敗を報告しても終了コードは変わりません。
 - 読み取り専用コマンドは SteamVR を起動しません。Steam 経由で SteamVR を起動することがあるのは次の操作です（`steamvr start`、`--restart`、`hmd on/off/run`、`view open/close`、`chaperone restore`）。これらを呼ぶスイートの処理も同様です。
@@ -183,7 +183,7 @@ sergulath controller pose --hand left --position -0.2 1.1 -0.4   # ランチャ�
 sergulath overlay press --overlay ASTAROT3 --button log --dry-run # 狙って、SteamVR 自身の当たり判定を表示する
 sergulath overlay press --overlay ASTAROT3 --button log           # トリガーも押す
 sergulath driver unregister --restart     # 普段の状態に戻す
-# 1つのコマンドのあいだだけ登録する（失敗しても解除する）:
+# 1つのコマンドのあいだだけ登録する（失敗時も解除を試みる）:
 sergulath driver run --restart -- sergulath overlay press --overlay ASTAROT3 --button log
 ```
 
@@ -201,11 +201,11 @@ ASTAROT などのアプリは `GetControllerState` でボタンの状態を読�
 sergulath hmd run --with-driver -- python examples/astarot_launcher_e2e.py 6
 ```
 
-`hmd run` は `steamvr.forcedDriver` と `driver_null.*` の写しを取ってから設定を変えます。続いて仮想コントローラーを登録し、Steam から SteamVR を起動し直します。null のヘッドセットが返す頭の位置は立ち位置の原点に固定されています。
+`hmd run` は `steamvr.forcedDriver` と `driver_null.*` の写しを取ってから設定を変えます。`--with-driver` を指定したときだけ仮想コントローラーを登録し、Steam から SteamVR を起動し直します。null のヘッドセットが返す頭の位置は立ち位置の原点に固定されています。
 
 ゲームが動いていないと SteamVR はダッシュボードを開きます。開いている間はアプリにボタン入力が届かないので、スクリプトはまずダッシュボードを閉じます。次にランチャーが頭のほうを向くように左手を置いてログのボタンを6回押します。2回の実行で12回とも VR パネルが開閉しました。手で試した10回もすべて開閉しました。
 
-終了時に `hmd run` は設定を戻してドライバーを外し、SteamVR を起動し直します。Steam Frame は自動でヘッドセットに戻りました。仮想のヘッドセットを使っている間は Frame が SteamVR のヘッドセットから外れるため、PC からの映像は映りません。
+終了時に `hmd run` は設定を戻して今回追加した登録を外し、SteamVR を起動し直します。Steam Frame は自動でヘッドセットに戻りました。仮想のヘッドセットを使っている間は Frame が SteamVR のヘッドセットから外れるため、PC からの映像は映りません。
 
 トリガーは 0.3 秒押し続けます。ASTAROT は 0.15 秒の押下を取りこぼしました。0.6 秒では長押しになり、ログのボタンならログを呼び戻します。
 
@@ -340,8 +340,9 @@ VR表示にシーンが映るのはヘッドセットの位置が取れている
 1. 既定では読み取りだけを行う。変更するときは動作を表す語かオプションを明示する。
 2. SteamVR の設定やプレイエリアに新しい値を適用する前に写しを取る。`hmd run` は失敗時も終了時に復元を試みる。手動の変更は対になる操作（`hmd off`、`settings restore`、`view close`、`chaperone restore`）まで残る。
 3. `driver register` の終了後も仮想コントローラーのドライバーは登録されたままになる。`driver register` には `driver unregister`、`hmd on` には `hmd off` を対にして使う。登録状態は `sergulath driver status` で確認する。
-   - `driver run` は登録に成功すると終了時に登録解除を試みる。もともと登録済みだった場合も登録後に SteamVR の再起動が失敗した場合も同じ。
-   - `hmd run` の終了処理は `hmd off` と同じ。`--with-driver` を指定しなくても既存の登録を解除することがある。設定やプレイエリアの復元などが先に失敗すると登録解除を試みる前に処理が止まる。
+   - `driver run`、`hmd on`、`hmd run` は対象パスが既に登録されていると、SteamVR を停止する前に終了します。HMD の操作で登録を追加するのは `--with-driver` を指定したときだけです。この指定がない `hmd run` の子コマンドは、一時登録に `driver run` を使えます。子が `driver register` で明示的に登録した場合は、別途 `driver unregister` で解除してください。
+   - `driver run`、`hmd run`、`hmd off` は、その実行で追加を確認した登録だけを解除します。登録後の再起動に失敗しても、両方の `run` は復旧を試みます。`hmd on` の失敗後は同じ作業フォルダーで `hmd off` を実行してください。
+   - 中断時や旧形式などで所有を確認できない場合は自動解除しません。旧版の HMD の写しに対応する登録記録がなく、登録が残っている場合、`hmd off` は設定とプレイエリアを戻し、SteamVR を停止したまま `4` を返します。開始時と同じ OpenVR 登録ファイルを使って復旧してください。子の `driver run` を含め、解除に失敗した場合はドライバーの再読み込みを防ぐため HMD 復旧時に SteamVR を停止したままにします。再度 `hmd off` を実行しても使用済みの記録では解除しません。解除完了を確認できず登録が残っているときは、その旨を通知して `4` で終了します。`driver status` でパスを調べ、自分の登録と確認できた場合だけ手動で解除してください。
 4. 確認前に ASTAROT を停止し、`app start --settings-dir DIR --require-isolation` で起動する。入力を送る前に ASTAROT が `DIR` を使っていることを確認する。検証済みの対象は ASTAROT のみ。通常の起動で `--settings-dir` を省くと、普段の設定が使われることがある。[宣言と制限](profiles.ja.md)を確認する。
 5. モデルの取得とマイクの使用はアプリ自身の画面で本人の同意を得てから行う。
 6. 使った PC、時刻（UTC との差を含む）、各ソフトの版を記録する。ある PC での結果を一般の保証として扱わない。

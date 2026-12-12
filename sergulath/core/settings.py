@@ -171,6 +171,14 @@ def clean_restored(label: str, snapshot_dir: Path | None = None) -> Path | None:
     return None
 
 
+def restored_snapshot_name(label: str) -> Path | None:
+    """Original path used as a session identifier after a settings-only restore."""
+    restored = clean_restored(label)
+    if restored:
+        return restored.with_name(restored.name.removesuffix(".restored.json") + ".json")
+    return None
+
+
 # Pre-release trial builds used three timestamp/UUID layouts without owner metadata.
 _LEGACY_TRIAL = re.compile(r"[0-9]{8}T[0-9]{6}(?:-|_[0-9]{9}_(?:[0-9]{10}_)?)[a-f0-9]{32}-sleep[.]json")
 

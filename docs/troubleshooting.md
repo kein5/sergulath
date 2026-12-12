@@ -2,7 +2,7 @@
 
 This guide covers common problems on a first run.
 
-Exit codes are `0` for success, `1` for an unmet check or unavailable feature, `2` for usage errors, `3` when SteamVR is unavailable and `4` for failure. `driver run` and `hmd run` pass through the child command’s exit code.
+Exit codes are `0` for success, `1` for an unmet check or unavailable feature, `2` for usage errors, `3` when SteamVR is unavailable and `4` for failure. `driver run` and `hmd run` pass through the child command’s exit code by default. If recovery fails, stderr reports the reason and the child’s code (`child_exit`). Add `--strict-restore` before `--` to return `4` on recovery failure.
 
 ## The first button press after closing the dashboard is lost
 
@@ -48,7 +48,7 @@ sergulath driver register --restart
 sergulath driver unregister --restart
 ```
 
-Or let one command carry the registration: `sergulath driver run --restart -- <command>` unregisters again afterwards, also when the command fails. Build the driver on the PC that runs SteamVR (on Linux the runtime uses the host's C library when it is newer), and keep the checkout under the home folder.
+Or let one command carry the registration: `sergulath driver run --restart -- <command>` requires an unregistered driver and attempts removal on exit, even when the command fails. After interruption, verify ownership before manual removal. Build the driver on the PC that runs SteamVR (on Linux the runtime uses the host's C library when it is newer), and keep the checkout under the home folder.
 
 ## An overlay is "not found", or its pixels are empty
 

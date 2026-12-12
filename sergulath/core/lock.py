@@ -208,6 +208,11 @@ def live(lease: dict | None) -> dict | None:
     lease = {**lease, "pids": pids, "holds": holds, "unverified_pids": uncertain,
             "tokens": {str(pid): tokens[str(pid)] for pid in pids if str(pid) in tokens},
             "starts": {str(pid): starts[str(pid)] for pid in pids if str(pid) in starts}}
+    if lease.get("hmd_wrapper_pid") not in pids:
+        lease.pop("hmd_wrapper_pid", None)
+        lease.pop("hmd_wrapper_snapshot", None)
+    if lease.get("registration_pid") not in pids:
+        lease.pop("registration_pid", None)
     if lease.get("input_pid") not in pids:
         lease.pop("input_pid", None)
     if not set(pids).difference(lease.get("suite_parents", [])):
@@ -314,6 +319,19 @@ def acquire(command: str, token: str | None = None) -> dict:
                 raise Busy(lease)
             lease["suite_parents"] = lease["pids"].copy()
             lease["suite_id"] = uuid.uuid4().hex
+        # Same-folder lease sharing must not race a registration check or cleanup.
+        if command in ("driver register", "driver unregister", "driver run", "hmd on", "hmd off",
+                       "hmd run", "hmd run --with-driver"):
+            if lease.get("registration_pid") is not None:
+                raise Busy(lease)
+            wrapper = lease.get("hmd_wrapper_pid")
+            if wrapper is not None:
+                # Only inherited driver commands may change registration inside a driver-free HMD run.
+                parents = os.environ.get("SERGULATH_RUN_TOKENS", "").split()
+                if not command.startswith("driver ") or lease["tokens"].get(str(wrapper)) not in parents:
+                    raise Busy(lease)
+            key = "hmd_wrapper_pid" if command == "hmd run" else "registration_pid"
+            lease[key] = os.getpid()
         # Holding the same lease does not make it safe to interleave a down
         # with another click's state check and finally-up.
         if command.startswith("controller ") or command == "overlay press":
@@ -364,11 +382,11 @@ def steamvr(command: str):
             try:
                 if command == "suite run":
                     os.environ[key] = lease["suite_id"]
-                elif command in ("driver run", "hmd run"):
+                elif command in ("driver run", "hmd run", "hmd run --with-driver"):
                     os.environ[key] = f"{previous or ''} {token}".strip()
                 yield
             finally:
-                if command in ("suite run", "driver run", "hmd run"):
+                if command in ("suite run", "driver run", "hmd run", "hmd run --with-driver"):
                     if previous is None:
                         os.environ.pop(key, None)
                     else:
@@ -406,7 +424,12 @@ def reserving(label: str, snapshot: Path):
         if lease.get("owner") != me:
             raise Busy(lease)
         lease["holds"] = [h for h in lease.get("holds", []) if h.get("label") != label]
-        lease["holds"].append(_hold_record(label, snapshot))
+        hold = _hold_record(label, snapshot)
+        lease["holds"].append(hold)
+        if lease.get("hmd_wrapper_pid") == os.getpid() and (label == "hmd" or label.endswith("-hmd")):
+            # A settings-only restore spends the hold before the wrapper exits.
+            # Keep its identity for nested driver recovery until the PID leaves.
+            lease["hmd_wrapper_snapshot"] = hold["snapshot"]
         _write(lease)
         yield
 

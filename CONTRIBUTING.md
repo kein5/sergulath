@@ -27,8 +27,8 @@ CI runs the Python unit tests and a package install on Windows and Linux for eve
 These are the project's standing rules (see also "Ground rules" in the README):
 
 1. Read-only by default. A change needs an explicit action word or flag.
-2. Snapshot before changing any SteamVR setting, play area or registration, and restore on exit, including after a failure.
-3. A virtual driver is registered only for the duration of a check.
+2. Snapshot SteamVR settings and the play area before changing them. Pair manual changes with explicit restores. Run wrappers attempt recovery even on failure and report recovery errors separately. Preserve the child exit code unless `--strict-restore` gives recovery failure precedence (4).
+3. Manual `driver register` persists until `driver unregister`. Refuse an existing registration before stopping SteamVR for `driver run`, `hmd on` or `hmd run`. Record the path, initial presence, owner and add result. Remove only a confirmed addition by that session, once. Leave interrupted or uncertain registrations for manual review.
 4. Never touch an app's own settings; when the tools start an app, they give it a separate settings folder.
 5. No model downloads and no microphone use without the person's consent in the app's own dialog.
 6. Records state the machine, the time (with the UTC offset) and the versions they were taken with.

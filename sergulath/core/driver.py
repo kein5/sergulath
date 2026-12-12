@@ -1,7 +1,7 @@
 """SERGULATH's virtual controller driver: build it, register it with SteamVR, talk to it.
 
-The driver (driver/ in this repository) is registered with SteamVR's own `vrpathreg` for a check
-and removed afterwards, so it never stays in an ordinary VR session. SteamVR loads drivers when
+The driver (driver/ in this repository) is registered with SteamVR's own `vrpathreg` for a check.
+Manual registrations persist until explicitly removed. SteamVR loads drivers when
 it starts, so registering or removing takes effect at the next start; `restart_steamvr` quits
 SteamVR through its status window and starts it again through Steam.
 

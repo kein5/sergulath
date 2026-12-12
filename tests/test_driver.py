@@ -329,7 +329,8 @@ class CommandsTest(unittest.TestCase):
 
     def test_driver_run_unregisters_even_when_the_command_fails(self):
         calls = []
-        with mock.patch.object(driver, "register", lambda *a: calls.append("register")), \
+        with mock.patch.object(driver, "is_registered", side_effect=[False, True]), \
+                mock.patch.object(driver, "register", lambda *a: calls.append("register")), \
                 mock.patch.object(driver, "unregister", lambda *a: calls.append("unregister")), \
                 mock.patch("subprocess.run", lambda *a, **k: SimpleNamespace(returncode=7)):
             code, _, _ = _run(["driver", "run", "--", "false"])

@@ -142,7 +142,7 @@ All commands follow the same conventions.
 - Commands write data to stdout and messages to stderr.
 - The default, `--format text`, produces human-readable output. Use `--format json` to send JSON Lines to `jq` or other commands. Each record contains one object.
 - No command prompts or waits for input.
-- Exit codes are `0` for success, `1` for an unmet check or unavailable feature, `2` for usage errors, `3` when SteamVR is unavailable and `4` for failure. `driver run` and `hmd run` pass through the child command’s exit code.
+- Exit codes are `0` for success, `1` for an unmet check or unavailable feature, `2` for usage errors, `3` when SteamVR is unavailable and `4` for failure. `driver run` and `hmd run` pass through the child command’s exit code by default. If recovery fails, stderr reports the reason and the child’s code (`child_exit`). Add `--strict-restore` before `--` to return `4` on recovery failure.
   - `frame overlays` returns `1` if none of the requested overlays were found, `3` if OpenVR initialization failed on the headset (`init_error`) and `4` if the overlay interface could not be obtained (`interface_error`).
   - `suite run` returns `1` if a case fails or encounters an error. With `--strict-cleanup`, a failed reset or teardown takes precedence and returns `4`. Without the flag, the command reports cleanup problems without changing the exit code.
 - Read-only commands never start SteamVR. Operations that can start it through Steam include `steamvr start`, `--restart`, `hmd on/off/run`, `view open/close`, `chaperone restore` and suite steps that call them.
@@ -201,11 +201,11 @@ We also tried the virtual headset (`sergulath hmd`) on the same PC on 2026-11-23
 sergulath hmd run --with-driver -- python examples/astarot_launcher_e2e.py 6
 ```
 
-`hmd run` takes a snapshot of `steamvr.forcedDriver` and `driver_null.*`, registers the virtual controllers and restarts SteamVR through Steam. The null headset reports a fixed head pose at the standing origin.
+`hmd run` takes a snapshot of `steamvr.forcedDriver` and `driver_null.*`, registers the virtual controllers only with `--with-driver` and restarts SteamVR through Steam. The null headset reports a fixed head pose at the standing origin.
 
 SteamVR opens its dashboard when no game is running. Apps receive no button input while it's open, so the script closes it first. The script then positions the left hand so the launcher faces the head and presses the launcher's log button six times. The VR panel toggled on 12 of 12 presses across two runs and on 10 of 10 additional manual presses.
 
-Afterwards, `hmd run` restores the settings, removes the driver and restarts SteamVR. The Steam Frame automatically became the active headset again. While the virtual headset is active, SteamVR stops using the Frame as its headset and the Frame shows nothing from the PC.
+Afterwards, `hmd run` restores the settings, removes any registration it added and restarts SteamVR. The Steam Frame automatically became the active headset again. While the virtual headset is active, SteamVR stops using the Frame as its headset and the Frame shows nothing from the PC.
 
 Each press holds the trigger for 0.3 s. ASTAROT missed a 0.15 s press and treats 0.6 s as a long press. A long press on the log button recalls the log.
 
@@ -338,8 +338,9 @@ With a virtual headset on SteamVR 2.19.4 (2026-11-23), the VR View stayed black 
 1. Commands are read-only by default. To make a change, specify an action word or flag.
 2. Take snapshots before changing SteamVR settings or the play area. `hmd run` tries to restore them on exit, even after a failure. Manual changes persist until you run the matching command (`hmd off`, `settings restore`, `view close` or `chaperone restore`).
 3. `driver register` leaves the virtual controller driver registered after it exits. Pair it with `driver unregister`, and pair `hmd on` with `hmd off`. Check registration with `sergulath driver status`.
-   - `driver run` attempts to unregister after successful registration, even if the driver was already registered or the subsequent SteamVR restart fails.
-   - `hmd run` uses the same cleanup as `hmd off`. It can remove an existing registration even without `--with-driver`. If a step such as restoring settings or the play area fails first, cleanup stops before it tries to unregister the driver.
+   - `driver run`, `hmd on` and `hmd run` refuse an existing registration of the staged path before stopping SteamVR. Only `--with-driver` adds a registration during an HMD switch. A child of `hmd run` without that flag can use `driver run` for a temporary registration. If the child uses `driver register`, it must also arrange for `driver unregister`.
+   - `driver run`, `hmd run` and `hmd off` remove only a registration confirmed added by that session. Both run commands attempt recovery even if the restart after registration fails. After a failed `hmd on`, run `hmd off` in the same working folder.
+   - An interruption or unknown ownership (including old snapshots) prevents automatic removal. If an old HMD snapshot has no matching registration record and the driver is still registered, `hmd off` restores settings and the play area, leaves SteamVR stopped and returns `4`. Use the same OpenVR registry file for setup and recovery. If driver removal fails, even in a nested `driver run`, HMD recovery leaves SteamVR stopped to avoid reloading the driver. Repeating `hmd off` cannot reuse a spent record. If removal was never confirmed and the driver is still registered, it reports the remaining registration and exits with `4`. Check the path with `driver status` and unregister manually only after confirming the registration is yours.
 4. Stop ASTAROT before running `app start --settings-dir DIR --require-isolation` for checks. Verify that ASTAROT uses `DIR` before sending input. Only ASTAROT has been tested. Without `--settings-dir`, a normal launch can use the usual settings. See [declarations and limits](docs/profiles.md).
 5. Get the person's consent in the app's own dialog before downloading models or using the microphone.
 6. Record the machine, time (including the UTC offset) and software versions for each check. Results from one PC carry no guarantee for other machines.

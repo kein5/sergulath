@@ -39,6 +39,9 @@ def _run(argv):
 
 
 class HmdCommandTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.object(driver, "is_registered", return_value=False))
+
     def test_snapshot_failure_restarts_only_a_running_server(self):
         for running in (set(), {"vrserver.exe"}):
             with (mock.patch.object(settings, "latest_snapshot", return_value=None),
@@ -85,7 +88,7 @@ class HmdCommandTest(unittest.TestCase):
                     mock.patch.object(driver, "start_steamvr", lambda: calls.append("start")), \
                     mock.patch.object(driver, "register", lambda: calls.append("register")), \
                     mock.patch.object(driver, "wait_loaded", lambda: calls.append("loaded")), \
-                    mock.patch.object(driver, "is_registered", lambda: True), \
+                    mock.patch.object(driver, "is_registered", side_effect=[False, False, True]), \
                     mock.patch.object(driver, "unregister", lambda: calls.append("unregister")), \
                     mock.patch.object(host, "WINDOWS", True):  # the driver DLL is Windows-only; mocked here
                 token = "a" * 32
@@ -117,7 +120,7 @@ class HmdCommandTest(unittest.TestCase):
                 hmd.switch_off()
             stop.assert_not_called()
 
-    def test_suite_off_finishes_its_own_settings_only_restore(self):
+    def test_suite_off_stops_before_reloading_an_unverified_legacy_registration(self):
         with (tempfile.TemporaryDirectory() as folder,
               mock.patch.object(settings, "SNAPSHOTS", Path(folder)),
               mock.patch.dict(hmd.os.environ, SERGULATH_EXPECTED_HMD="ours-hmd.json"),
@@ -128,9 +131,10 @@ class HmdCommandTest(unittest.TestCase):
               mock.patch.object(driver, "start_steamvr") as start,
               mock.patch.object(hmd.lock, "unhold")):
             (Path(folder) / "ours-hmd.restored.json").touch()
-            hmd.switch_off()
-            unregister.assert_called_once()
-            start.assert_called_once()
+            with self.assertRaisesRegex(RuntimeError, "SteamVR remains stopped"):
+                hmd.switch_off()
+            unregister.assert_not_called()
+            start.assert_not_called()
 
     def test_a_universe_that_was_there_is_left_alone(self):
         with tempfile.TemporaryDirectory() as root:
@@ -168,8 +172,8 @@ class HmdCommandTest(unittest.TestCase):
     def test_run_restores_even_when_the_command_fails(self):
         calls = []
         with mock.patch.object(settings, "latest_snapshot", lambda **k: None), \
-                mock.patch.object(hmd, "switch_on", lambda *a: calls.append("on")), \
-                mock.patch.object(hmd, "switch_off", lambda: calls.append("off")), \
+                mock.patch.object(hmd, "switch_on", lambda *a, **kw: calls.append("on") or Path("x-hmd.json")), \
+                mock.patch.object(hmd, "switch_off", lambda **kw: calls.append("off")), \
                 mock.patch("subprocess.run", lambda *a, **k: SimpleNamespace(returncode=5)):
             code, _, _ = _run(["hmd", "run", "--", "false"])
         self.assertEqual(code, 5)

@@ -1,14 +1,12 @@
 """sergulath app: the app under check (from its profile): status, start, stop, press.
 
   app status                       Whether it runs, its process ids and executable.
-  app start [--exe FILE] [--settings-dir DIR [--fresh] [--set KEY=VALUE ...]]
-                                   Start it. With --settings-dir it runs with a settings folder of
-                                   its own (ASTAROT_CONFIG_DIR / VRCT_CONFIG_DIR), with the WebView2
-                                   folder (Windows) and the data folder (ASTAROT_DATA_DIR, Linux)
-                                   inside it, so a check never touches the user's settings
-                                   (ground rule 4). --fresh writes DIR/config.json from the
-                                   profile's [app.check_settings] (plus --set) first. Waits until
-                                   its main process runs.
+  app start [--profile FILE] [--exe FILE] [--settings-dir DIR [--require-isolation]]
+                                   Pass the profile's settings variables to the child. Without a
+                                   declaration, use ASTAROT defaults unless isolation is required.
+                                   Only ASTAROT is tested. The app may ignore the variables.
+                                   --fresh writes ASTAROT config.json from [app.check_settings]
+                                   plus any --set KEY=VALUE overrides. Wait for the main process.
   app stop                         End every process of the app, with its WebView2 children.
   app type --field NAME --text TEXT [--then BUTTON ...]
                                    Set a field's text (such as the message box), then press buttons.
@@ -35,7 +33,9 @@ On Linux the buttons are pressed through AT-SPI (see sergulath/core/uia.py).
 
 from __future__ import annotations
 
+import argparse
 import json
+import math
 import time
 from pathlib import Path
 
@@ -45,7 +45,7 @@ from ..core import settings as settings_core
 from ..core import host, uia
 
 NAME = "app"
-HELP = "the app under check: status, start (with its own settings folder), stop, press buttons"
+HELP = "the app under check: status, start (optional settings folder), stop, press buttons"
 
 
 def add_arguments(parser) -> None:
@@ -54,8 +54,11 @@ def add_arguments(parser) -> None:
     status = sub.add_parser("status", help="whether the app runs")
     output.add_format(status)
     start = sub.add_parser("start", help="start the app")
+    start.add_argument("--profile", default=argparse.SUPPRESS, metavar="FILE", help="bundled profile name or TOML path")
+    start.add_argument("--require-isolation", action="store_true",
+                       help="require --settings-dir and an explicit [app.isolation] declaration")
     start.add_argument("--exe", metavar="FILE", help="executable to start instead of the profile's (or SERGULATH_APP_EXE)")
-    start.add_argument("--settings-dir", metavar="DIR", help="run with this settings folder instead of the user's")
+    start.add_argument("--settings-dir", metavar="DIR", help="request a separate settings folder (tested with ASTAROT)")
     start.add_argument("--fresh", action="store_true", help="write DIR/config.json from the profile's check settings")
     start.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="a setting for --fresh (JSON value)")
     start.add_argument("--wait", type=float, default=20.0, help="seconds to wait for it (default 20)")
@@ -102,6 +105,8 @@ def _all_pids(names: list[str]) -> list[tuple[str, int]]:
 
 
 def run(args) -> int:
+    if args.action == "start":
+        return _start(args)
     profile = profiles.load(args.profile)
     info = profile["app"]
     names = app_core.process_names(info)
@@ -143,45 +148,125 @@ def run(args) -> int:
                            [uia.Step(name, prefix=args.prefix, timeout=args.timeout) for name in args.names])
         output.emit(result, ("pressed " + ", ".join(args.names)) if result.get("ok") else f"failed: {result}", args.format)
         return output.OK if result.get("ok") else output.NOT_MET
-    if args.action == "type":
-        pid = app_core.show_main_window(info)
-        steps = [uia.Step(args.field, value=args.text)] + [uia.Step(name) for name in args.then]
-        result = uia.press(pid, uia.windows_for(info), steps)
-        output.emit(result, f"typed into {args.field}" if result.get("ok") else f"failed: {result}", args.format)
-        return output.OK if result.get("ok") else output.NOT_MET
-    # start
-    exe = Path(args.exe).resolve() if getattr(args, "exe", None) else app_core.executable(info)
-    target_process = exe.name
-    env = app_core.launch_env()
-    if args.settings_dir:
-        folder = Path(args.settings_dir).resolve()
-        folder.mkdir(parents=True, exist_ok=True)
-        config = folder / "config.json"
-        if args.fresh:
-            values = dict(info.get("check_settings", {}))
-            for pair in args.set:
-                key, _, value = pair.partition("=")
-                values[key] = settings_core.parse_value(value)
-            config.write_text(json.dumps(values, ensure_ascii=False, indent=2), encoding="utf-8")
-        env.update(app_core.isolated_env(folder))
-    elif args.fresh or args.set:
-        output.note("--fresh and --set need --settings-dir: the user's own settings are never written")
+    # type
+    pid = app_core.show_main_window(info)
+    steps = [uia.Step(args.field, value=args.text)] + [uia.Step(name) for name in args.then]
+    result = uia.press(pid, uia.windows_for(info), steps)
+    output.emit(result, f"typed into {args.field}" if result.get("ok") else f"failed: {result}", args.format)
+    return output.OK if result.get("ok") else output.NOT_MET
+
+
+def _config(args, info: dict, config_format: str) -> bytes | None:
+    if not args.fresh:
+        if args.set:
+            raise ValueError("--set requires --fresh")
+        return None
+    if config_format != "astarot-json":
+        raise ValueError("--fresh and --set require the ASTAROT config format")
+    settings = info.get("check_settings", {})
+    if not isinstance(settings, dict):
+        raise ValueError("expected [app.check_settings]")
+    values = settings.copy()
+    for pair in args.set:
+        key, sep, value = pair.partition("=")
+        if not sep or not key.strip():
+            raise ValueError("--set expects KEY=VALUE")
+        values[key] = settings_core.parse_value(value)
+    try:
+        return json.dumps(values, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("settings must be JSON compatible") from exc
+
+
+def _valid_names(items) -> bool:
+    return isinstance(items, list) and all(isinstance(item, str) and item.strip() for item in items)
+
+
+def _settings_folder(directory: str) -> Path:
+    folder = Path(directory).resolve()
+    if folder.exists() and not folder.is_dir():
+        raise ValueError("--settings-dir must name a directory")
+    for child in ("config.json", "data", "webview"):
+        path = folder / child
+        if path.is_symlink() or path.resolve() != path:
+            raise ValueError("settings destinations must not be redirected")
+        if path.exists():
+            valid = (path.is_file() and path.stat().st_nlink == 1) if child == "config.json" else path.is_dir()
+            if not valid:
+                raise ValueError("expected private config.json file and data/webview directories")
+    return folder
+
+
+def _start(args) -> int:
+    try:
+        profile = profiles.load(args.profile)
+    except (profiles.UnknownProfile, ValueError):
+        output.note("unknown or invalid app profile")
         return output.USAGE
+    info = profile.get("app")
+    if (not isinstance(info, dict) or not _valid_names([info.get("process")])
+            or not _valid_names(info.get("legacy_process", []))):
+        output.note("app start requires app.process")
+        return output.USAGE
+    try:
+        mapping, config_format = app_core.isolation_settings(info)
+        if not args.settings_dir and (args.require_isolation or args.fresh or args.set):
+            raise ValueError("--require-isolation, --fresh and --set need --settings-dir: the user's own settings are never written")
+        if args.settings_dir == "" or args.exe == "" or not math.isfinite(args.wait) or args.wait < 0:
+            raise ValueError("expected non-empty paths and a finite non-negative --wait")
+        config = _config(args, info, config_format)
+    except ValueError as exc:
+        output.note(str(exc))
+        return output.USAGE
+    declared = "isolation" in info
+    if args.require_isolation and not declared:
+        output.note("profile has no [app.isolation] declaration")
+        return output.NOT_MET
+    if not args.exe and not app_core.given_executable():
+        if not _valid_names([info.get("exe")]) or not _valid_names(info.get("legacy_exe", [])):
+            output.note("invalid or missing app executable settings")
+            return output.USAGE
+    exe = Path(args.exe).resolve() if args.exe else app_core.executable(info)
+    target_process = exe.name
     if not exe.is_file():
         hint = "" if host.WINDOWS else (" (the profile's Linux path is the deb/rpm install; for an AppImage or the "
                                         "tar.gz pass --exe or set SERGULATH_APP_EXE)")
         output.note(f"no executable at {exe}{hint}")
         return output.FAILED
-    existing = [pid for _, pid in _all_pids(names)]
-    if existing and not args.settings_dir:
-        output.emit({"started": False, "pids": existing}, f"{target_process} already runs", args.format)
-        return output.OK
+    isolation = {"method": "none", "variables": []}
+    env = app_core.launch_env()
+    if args.settings_dir:
+        try:
+            folder = _settings_folder(args.settings_dir)
+        except ValueError as exc:
+            output.note(str(exc))
+            return output.USAGE
+        except (OSError, RuntimeError):
+            output.note("could not inspect the settings directory")
+            return output.FAILED
+        overrides = app_core.isolated_env(folder, mapping)
+        isolation = {"method": "profile" if declared else "legacy", "variables": list(overrides)}
+        env.update(overrides)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            if config is not None:
+                (folder / "config.json").write_bytes(config)
+        except OSError:
+            output.note("could not prepare the settings directory")
+            return output.FAILED
+    else:
+        existing = [pid for _, pid in _all_pids(app_core.process_names(info))]
+        if existing:
+            output.emit({"started": False, "pids": existing, "isolation": isolation},
+                        f"{target_process} already runs (isolation: none)", args.format)
+            return output.OK
     started = host.spawn([str(exe)], cwd=str(exe.parent), env=env)
     deadline = time.monotonic() + args.wait
     while time.monotonic() < deadline and started.pid not in pids(target_process):
         time.sleep(0.3)
     running = started.pid in pids(target_process)
-    output.emit({"started": running, "pid": started.pid, "process": target_process, "settings_dir": args.settings_dir},
+    description = " ".join([isolation["method"], *isolation["variables"]])
+    output.emit({"started": running, "pid": started.pid, "process": target_process, "isolation": isolation},
                 f"{'started' if running else 'did not start'} {target_process} ({started.pid})"
-                + (f" with settings in {args.settings_dir}" if args.settings_dir else ""), args.format)
+                + f" isolation: {description}", args.format)
     return output.OK if running else output.FAILED

@@ -7,8 +7,9 @@
   suite run --cases FILE [--only ID ...] [--slow] [--record DIR] [--strict-cleanup]
                                      Run setup, the cases in order, then teardown (always, also
                                      after a failure or an interruption). One line per case, then
-                                     a summary. With --record, every command's output goes to
-                                     DIR/<n>-<command>.log.
+                                     a summary. With --record, the runner saves command
+                                     output to DIR/<n>-<command>.log even on nonzero exit.
+                                     Timeouts and launch failures produce no command log.
 
 Statuses: pass; fail (a step's exit code or JSON did not match); error (a setup failed, so the
 case could not run); unsupported (no means yet, with the reason); manual (needs a person, with
@@ -45,7 +46,7 @@ def add_arguments(parser) -> None:
             p.add_argument("--only", action="append", metavar="ID", help="select only this case (repeatable)")
             p.add_argument("--slow", action="store_true", help="include the long cases (slow = true)")
         if name == "run":
-            p.add_argument("--record", metavar="DIR", help="write every command's output under DIR")
+            p.add_argument("--record", metavar="DIR", help="log completed commands under DIR (no log on timeout or launch failure)")
             p.add_argument("--strict-cleanup", action="store_true",
                            help="exit 4 if reset or teardown fails, even if a case also failed")
         output.add_format(p)

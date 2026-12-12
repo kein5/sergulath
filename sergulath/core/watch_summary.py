@@ -1,0 +1,96 @@
+"""Summarize a single watch JSON Lines recording without connecting to SteamVR."""
+
+from __future__ import annotations
+
+import codecs
+import io
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass
+class InvalidRun:
+    start_sample: int
+    end_sample: int
+    start_time: str
+    end_time: str
+
+
+@dataclass
+class Summary:
+    hmd_samples: int
+    missing_hmd: int
+    standby: int
+    frame_errors: int
+    invalid_runs: list[InvalidRun]
+
+
+def _invalid_constant(value: str):
+    raise ValueError(f"invalid JSON constant {value}")
+
+
+def _row(line: str) -> dict:
+    row = json.loads(line, parse_constant=_invalid_constant)
+    if not isinstance(row, dict) or row.get("source") not in ("steamvr", "overlay", "frame"):
+        raise ValueError("expected a watch record with source steamvr, overlay or frame")
+    number, when = row.get("sample"), row.get("time")
+    if type(number) is not int or number < 0:
+        raise ValueError("expected a non-negative integer sample")
+    # With no devices, watch emits auxiliary rows with sample 0 and an empty time.
+    if not isinstance(when, str) or (not when and (number or row["source"] == "steamvr")):
+        raise ValueError("expected a sample time")
+    # Run endpoints are printed verbatim on the terminal.
+    if not when.isprintable():
+        raise ValueError("non-printable character in sample time")
+    if row["source"] == "steamvr":
+        if row.get("device_class") not in ("controller", "hmd"):
+            raise ValueError("expected a headset or controller")
+        if row["device_class"] == "hmd":
+            if not isinstance(row.get("pose_valid"), bool) or not isinstance(row.get("activity"), str):
+                raise ValueError("expected boolean pose_valid and string activity for the headset")
+    elif row["source"] == "frame" and "key" not in row:
+        if not (isinstance(row.get("error"), str) or type(row.get("init_error")) is int
+                or type(row.get("interface_error")) is int):
+            raise ValueError("expected a Frame overlay or probe error")
+    elif not isinstance(row.get("key"), str):
+        raise ValueError("expected an overlay key")
+    return row
+
+
+def summarize(path: Path) -> Summary:
+    hmd: dict[int, tuple[str, bool, str]] = {}
+    errors: set[int] = set()
+    last = -1
+    with path.open("rb") as raw:
+        # Windows PowerShell 5.1 redirects native output to UTF-16 with a BOM.
+        utf16 = raw.peek(2).startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+        stream = io.TextIOWrapper(raw, encoding="utf-16" if utf16 else "utf-8-sig")
+        for line_number, line in enumerate(stream, 1):
+            try:
+                row = _row(line)
+            except (ValueError, RecursionError) as e:
+                raise ValueError(f"line {line_number}: {e}") from e
+            number = row["sample"]
+            last = max(last, number)
+            if row["source"] == "steamvr" and row["device_class"] == "hmd":
+                state = (row["time"], row["pose_valid"], row["activity"])
+                if hmd.setdefault(number, state) != state:
+                    raise ValueError(f"line {line_number}: conflicting headset rows for sample {number}")
+            # A keyed error means one overlay was not found. The probe itself ran.
+            elif row["source"] == "frame" and "key" not in row:
+                errors.add(number)
+
+    runs: list[InvalidRun] = []
+    standby = 0
+    for number, (when, valid, activity) in sorted(hmd.items()):
+        if activity == "standby":
+            standby += 1
+        if valid:
+            continue
+        if runs and runs[-1].end_sample + 1 == number:
+            runs[-1].end_sample = number
+            runs[-1].end_time = when
+        else:
+            runs.append(InvalidRun(number, number, when, when))
+    return Summary(len(hmd), last + 1 - len(hmd), standby, len(errors), runs)

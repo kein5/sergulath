@@ -1,6 +1,6 @@
 # アプリのプロファイル
 
-SERGULATH が1つのアプリについて知る必要のある事柄（プロセス名、インストール先、オーバーレイのキー、ボタンの名前）は、アプリごとに1つの TOML ファイルである**プロファイル**に置きます。コマンド側は汎用のままにして、アプリ固有の事実はプロファイルが持ちます。
+プロセス名、インストール先、オーバーレイのキー、ボタン名などは、アプリごとに1つの TOML ファイルである**プロファイル**に置きます。
 
 同梱されているプロファイルは [ASTAROT](https://github.com/kein5/astarot) 用の `astarot`（`sergulath/profiles/astarot.toml`）の1件だけです。下記のスキーマの実例として最も完全なものでもあります。
 
@@ -55,7 +55,7 @@ MYAPP1 = "secondary overlay"
 - `process`：タスクマネージャーや `ps` で見るプロセス名。Linux では Windows 表記（小文字化し、`.exe` を付けた形）で比較するので、`myapp.exe` と書けば Linux の `myapp` というプロセスにも合います。
 - `exe`：アプリのインストール先。Windows では `%LOCALAPPDATA%` などの環境変数が展開され、`~` は両 OS で使えます。AppImage や展開しただけのビルドは、実行ごとに `--exe` か環境変数 `SERGULATH_APP_EXE` で渡せます。
 - `main_window_title`：アプリのメイン画面のタイトル。
-- `[overlays]`：アプリがオーバーレイを作るとき OpenVR に渡すキー（`IVROverlay::CreateOverlay`）を、アプリの順序で、短い説明とともに。アプリがオープンソースならコードからキーを探せます。`sergulath overlay --placement` で照会できるのは既知のキーだけです。
+- `[overlays]`：アプリがオーバーレイを作るとき OpenVR に渡すキー（`IVROverlay::CreateOverlay`）を、アプリの順序で、短い説明とともに。アプリがオープンソースならコードからキーを探せます。`sergulath overlay --placement` が照会するのは `[overlays]`（`--legacy` なら `[legacy_overlays]`）のキーだけです。`--key KEY` を指定すると、代わりにそのキーだけを照会します（複数指定可）。どちらの方法でも未知のキーは探せません。
 
 ## スキーマ
 
@@ -78,6 +78,7 @@ MYAPP1 = "secondary overlay"
 | `legacy_log` | 文字列のリスト | `logs` | 旧版のログの場所。 |
 | `other_windows` | 文字列またはリストの表 | `app press`、`app type`、`app home`、`caption sample` | ボタンを探す対象の、メイン画面以外のトップレベル画面。役割ごと：`settings = ["Settings", "設定"]`（UI言語ごとのタイトル）。 |
 | `check_settings` | 表 | `app start --fresh`、`upgrade` | 確認用に隔離した設定フォルダーへ最初に入れる設定。初回設定なしで確認を始められるようにするもの。キーはアプリ自身の設定名。 |
+| `isolation` | 表 | `app start` | 設定の保存先を指定する環境変数と設定形式（下記）。 |
 
 トップレベルの各表には `[<表>.windows]` か `[<表>.linux]` のサブテーブルを置けます。読み込み時に、動いている OS の値が表自身の値に上書きされ、サブテーブルは取り除かれます。同梱プロファイルは Linux のインストール先とログの場所に `[app.linux]` を使っています。
 
@@ -94,11 +95,37 @@ MYAPP1 = "secondary overlay"
 | `[buttons.<キー>]` | `overlay press --button` | ボタン名＝`[u, v]`。そのオーバーレイ上の位置を、左と上から 0..1 で。 |
 | `[upgrade]` | `upgrade` | 更新チャネルと配布物の情報。**実質 ASTAROT 専用**（実装が ASTAROT の配布形式を前提にしている。下記参照）。 |
 
+## 設定の保存先を分けて起動する
+
+自分で管理する確認専用のディレクトリを指定します。次の例では同梱の ASTAROT プロファイルを `./astarot.toml` にコピーし、実行ファイルのパスを環境に合わせて変更してください。`app --profile FILE start` と `app start --profile FILE` の両方を使えます。SteamVR は不要です。
+
+```sh
+sergulath app start --profile ./astarot.toml --exe ./astarot --settings-dir ./checks/settings --require-isolation
+```
+
+```toml
+[app.isolation]
+format = "astarot-json"
+
+[app.isolation.env]
+ASTAROT_CONFIG_DIR = "settings"
+VRCT_CONFIG_DIR = "settings"
+ASTAROT_DATA_DIR = "data"
+VRCT_DATA_DIR = "data"
+WEBVIEW2_USER_DATA_FOLDER = "webview"
+```
+
+任意の宣言 `[app.isolation]` を書く場合、必須の表 `[app.isolation.env]` で、子プロセスに渡す環境変数名と保存先のラベルを対応付けます。現在許可するのは、旧 VRCT 名も含めた上記5組の完全な対応だけです。`settings` は DIR、`data` は DIR/data、`webview` は DIR/webview を指します。項目の過不足、組み合わせの変更、パスの直接指定、`[app.isolation]` の未知の項目はエラーです。
+
+- 宣言がある場合、`format` の既定値は `"env-only"` です。環境変数だけを渡し、`--fresh` と `--set` は拒否します。`"astarot-json"` の場合だけ `--fresh` で DIR/config.json を置き換えます。`[app.check_settings]` を元に、複数指定できる `--set KEY=VALUE` で値を上書きします。`--set` は `--fresh` と併用します。ほかの設定形式には対応していません。
+- DIR を指定して宣言がない場合、`--require-isolation` を付けなければ従来の ASTAROT 用変数と JSON の扱いを維持します。DIR なしでは保存先を上書きしません。`--require-isolation`、`--fresh`、`--set` には DIR が必要です。
+- テキストと JSON には適用方式（`profile`、`legacy`、`none`）と変数名だけを表示します。JSON では `isolation.method` と `isolation.variables` に格納し、従来の `settings_dir` の値は出しません。
+- 終了コードは成功（DIR なしで起動済みの場合を含む）が 0、必須の宣言がない場合が 1、引数や宣言の不正が 2、起動失敗が 4 です。検査はディレクトリ作成、設定の書き込み、起動の前に行います。
+
+**検証済みの対象は ASTAROT のみです。** 宣言だけではアプリが環境変数を尊重する保証はありません。変数を無視するアプリは通常の設定を使う可能性があります。
+
 ## まだ ASTAROT 固有な部分
 
-プロファイルに何を書いても、次の2点は現状 ASTAROT を前提にしています：
-
 - `sergulath upgrade` は `[upgrade]`（`repository`、`package_asset`、`legacy_package_assets`、`installer_asset`、`stable_manifest`、`beta_manifest`、`models_dir`、`registry_keys`、`base_version`、`sentinel_settings`）を読むものの、確認自体が ASTAROT の NSIS インストーラーの配置（`.upd/new`、`.upd/old`）をなぞり、Linux の版を `build-manifest.json` から読み、プロファイルに無い項目は ASTAROT の既定値（`kein5/astarot`、`ASTAROT.zip`、基準版 `0.6.0`）に落ちます。`upgrade` は ASTAROT 用のコマンドとして扱ってください。
-- `app start --settings-dir` の設定フォルダーの隔離は、ASTAROT 自身の環境変数（`ASTAROT_CONFIG_DIR`、`ASTAROT_DATA_DIR`、旧表記の `VRCT_*`、加えて `WEBVIEW2_USER_DATA_FOLDER`）で行います。他のアプリでは、そのアプリがそれらの変数を読まない限り効かず、起動したアプリは通常の設定を使うことになります。「アプリ自身の設定には触らない」という原則が保証されるのは ASTAROT の場合だけです。
 
 それ以外（`overlay`、`watch`、`view`、`steamvr`、`settings`、`chaperone`、`driver`、`controller`、`hmd`、`asr`、`tts`、`audio`）は、プロファイル自体が不要か、上記の節だけを読みます。

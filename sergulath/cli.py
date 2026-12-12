@@ -15,7 +15,7 @@ from .core import host, lock
 from .core.steamvr import SteamVRNotRunning
 
 EPILOG = """exit codes: 0 done, 1 ran but found nothing (or not available on this OS),
-2 usage error, 3 SteamVR is not running (the tools never start it), 4 failed"""
+2 usage error, 3 SteamVR is not running, 4 failed"""
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -39,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
 # take the SteamVR lease (`core.lock`), so two sessions on one PC cannot run them over each other.
 LOCKED = {
     "steamvr": {"start", "stop"},
+    "sleep": {"run"},
     "settings": {"set", "restore"},
     "hmd": {"on", "off", "run"},
     "driver": {"register", "unregister", "run"},

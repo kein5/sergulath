@@ -148,6 +148,27 @@ sergulath suite run  --cases suites/astarot-e2e.toml --only E16
 
 What still needs a person: a worn, tracking headset (captions in the VR View, the headset waking from standby), lifting the headset (tracking coming back), and anything the standalone headset draws itself.
 
+## Temporary SteamVR power settings
+
+These trials aim to delay SteamVR turning off the screens or keep the compositor drawing in standby. They can increase power use. They cannot reliably relight a sleeping Frame from the PC. They leave Frame and OS settings alone. A moving mirror, valid tracking and a lit headset are three separate observations.
+
+Start with SteamVR running and the real headset selected. Finish other sessions and undo pending changes first. Measure a baseline, then try each option separately. Both options can also be used together.
+
+```sh
+sergulath sleep status --format json
+sergulath sleep run --duration 900 --screen-timeout 1800 --restart --format json
+sergulath sleep run --duration 900 --keep-rendering --restart --format json
+sergulath sleep wait --timeout 30 --format json
+```
+
+- `status` reads the two file values and lists pending snapshots. An absent key (`{"__absent__": true}`) leaves the effective default unknown.
+- `run` requires positive finite seconds and explicit permission to restart. It takes the SteamVR lease exclusively, refuses virtual HMD settings, stops SteamVR, snapshots only the selected keys and restarts through Steam. `--screen-timeout` sets `power.turnOffScreensTimeout` in seconds. `--keep-rendering` sets `power.pauseCompositorOnStandby=false`. The duration starts after restart and file readback. Allow extra time for both restarts. On completion or Ctrl+C it stops SteamVR, restores the same keys (removing originally absent ones), restarts and checks the file again. Exit 0 confirms the trial and restoration, with no claim about the display.
+- `wait` observes without sending input. It exits 0 when the HMD is connected with a valid pose, `running_ok` tracking and `user_interaction` activity, or 1 on timeout. It can succeed on the first sample. Physical wake stays `unknown`. Usage errors exit 2, missing required SteamVR exits 3 and conflicts, interruptions or restoration failures exit 4.
+
+After a forced stop or failed restoration, check `sergulath lock status`, `sergulath sleep status` and `sergulath settings pending` in the original folder. Once the trial process has ended, use **the exact sleep snapshot path** printed on stderr with `sergulath settings restore --snapshot "FILE" --restart`. Check status again. The snapshot stays pending until restart and readback succeed. Finish a virtual headset session with `hmd off` before testing. Never override virtual-headset protection for a trial.
+
+Save JSON Lines for host, time with UTC offset, OS, SERGULATH and SteamVR versions (when available), target HMD, changes and restore result. Record the Frame and app versions separately. During the trial use `watch` and a recording of a changing display to compare device samples and the last visible update. Log hand identity, `hit_uv` and the independent app result if testing input. These commands perform no presses and cannot see inside the headset.
+
 ## Why
 
 Checking an overlay app in VR needs someone in the headset. A Steam Frame on a desk loses its tracking, goes to standby after a few minutes and takes its controllers with it, and the VR view mirror turns one flat colour (black or grey). SERGULATH gathers the steps that make such checks repeatable and, where possible, unattended, so they do not live as one-off scripts in each app's repository.
@@ -166,6 +187,7 @@ Each part is a subcommand of `sergulath`. Commands that change something have a 
 | `sergulath logs` | Builds one timeline from `vrserver.txt`, `vrcompositor.txt` and the app's log (local time with its offset) | 0, done |
 | `sergulath steamvr status` | Reports SteamVR: running or not, whether `vrmonitor` runs, its version, the headset's and controllers' state | 0, done |
 | `sergulath steamvr start` / `wait` / `stop` | Starts SteamVR through Steam, waits for the headset (connected or tracking), quits SteamVR | 0, done |
+| `sergulath sleep status` / `run` / `wait` | [Temporary SteamVR power settings](#temporary-steamvr-power-settings) and read-only tracking observation | prototype |
 | `sergulath settings show` / `set` / `restore` / `pending` | SteamVR settings (`section.name=value`), changed only after a snapshot of the keys, restored key by key. A snapshot taken while a virtual headset was already on (its "before" holds `forcedDriver` `null`) is marked and not restored unless `--allow-virtual-before` | 0, done |
 | `sergulath view save` / `screenshot` | Saves what the headset shows: the VR View window (scene and overlays), the virtual headset's window (`--headset`), or a SteamVR screenshot (scene only). `--headset --overlay KEY` cuts one overlay out of the virtual headset's image, for overlays whose pixels SteamVR does not hand out. See [What the PC can see](#what-the-pc-can-see) and [docs/checks/headset-view.md](docs/checks/headset-view.md) | 0, done |
 | `sergulath caption sample start` / `stop`, `sergulath caption check` | Sends the app's sample caption from the session side, and checks that the caption overlay renders | 0, done |

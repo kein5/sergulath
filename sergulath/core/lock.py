@@ -147,7 +147,9 @@ def acquire(command: str) -> dict:
     me = owner()
     with _guard():
         lease = live(read())
-        if lease and lease.get("owner") != me:
+        # A sleep trial owns the whole restart/restore interval, even within one folder.
+        if lease and (lease.get("owner") != me or
+                      (lease["pids"] and "sleep run" in (command, lease.get("command")))):
             raise Busy(lease)
         if lease is None:
             lease = {"owner": me, "command": command, "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"),

@@ -48,6 +48,17 @@ def add_arguments(parser) -> None:
     output.add_format(pending)
 
 
+def restart_and_verify(path, changes):
+    driver.start_steamvr()
+    if not path.is_file():
+        raise RuntimeError(f"settings file missing after restart: {path}")
+    data = settings.read(path)
+    for change in changes:
+        actual = settings.get(data, change.key)
+        if actual != change.after or isinstance(actual, bool) != isinstance(change.after, bool):
+            raise RuntimeError(f"{change.key}: read {actual!r} after restart, expected {change.after!r}")
+
+
 def _guard_running(restart: bool) -> bool:
     if "vrserver.exe" in steamvr.running_processes():
         if not restart:
@@ -92,6 +103,17 @@ def run(args) -> int:
             except settings.SuspectSnapshot as e:
                 output.note(str(e))
                 return output.FAILED
+    if snapshot and snapshot.stem.endswith("-sleep"):
+        if not args.restart:
+            output.note(f"restore {snapshot} with --restart to verify the sleep trial's settings")
+            return output.USAGE
+        try:
+            driver.quit_steamvr()
+            undone = settings.restore(snapshot, verify=restart_and_verify)
+        except (Exception, KeyboardInterrupt) as exc:
+            raise RuntimeError(f"restore failed for {snapshot}: {exc}") from exc
+        _emit_changes(undone, args.format, snapshot)
+        return output.OK
     if not _guard_running(args.restart):
         return output.FAILED
     if args.action == "set":

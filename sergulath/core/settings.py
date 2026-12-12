@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -105,7 +106,8 @@ def virtual_before(record: dict) -> list[str]:
     return virtual_keys({c["key"]: c["before"] for c in record.get("changes", [])})
 
 
-def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: str = "") -> tuple[list[Change], Path]:
+def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: str = "",
+          *, before_write: Callable[[Path], None] | None = None) -> tuple[list[Change], Path]:
     """Write a snapshot, then the new values. Returns the changes and the snapshot file."""
     snapshot_dir = snapshot_dir or SNAPSHOTS
     data = read(path)
@@ -116,7 +118,11 @@ def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: st
     suspect = virtual_before(record)
     if suspect:
         record["virtual_before"] = suspect
-    snapshot.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    temporary = snapshot.with_suffix(".tmp")
+    temporary.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    temporary.replace(snapshot)
+    if before_write:
+        before_write(snapshot)
     for change in done:
         put(data, change.key, change.after)
     write(data, path)
@@ -157,7 +163,8 @@ def check_restorable(snapshot: Path) -> None:
             "To restore it anyway: `sergulath settings restore --snapshot FILE --allow-virtual-before`")
 
 
-def restore(snapshot: Path, allow_virtual_before: bool = False) -> list[Change]:
+def restore(snapshot: Path, allow_virtual_before: bool = False, *,
+            verify: Callable[[Path, list[Change]], None] | None = None) -> list[Change]:
     """Put back the keys a snapshot recorded, and mark the snapshot as restored."""
     if not allow_virtual_before:
         check_restorable(snapshot)
@@ -170,6 +177,8 @@ def restore(snapshot: Path, allow_virtual_before: bool = False) -> list[Change]:
         put(data, item["key"], item["before"])
         undone.append(Change(item["key"], now, item["before"]))
     write(data, path)
+    if verify:  # Leave it pending if restarting or checking the file fails.
+        verify(path, undone)
     snapshot.replace(snapshot.with_name(snapshot.stem + ".restored.json"))
     return undone
 

@@ -1,0 +1,179 @@
+"""SteamVR is fake. Snapshots, readback, leases and CLI dispatch use temporary files."""
+
+import contextlib
+import io
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from sergulath import cli
+from sergulath.commands import sleep
+from sergulath.core import driver, lock, settings, steamvr, steamvr_status, watch
+
+RUN = ["sleep", "run", "--restart", "--duration", "0.001", "--screen-timeout", "1800"]
+
+
+def invoke(argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = cli.main([*argv, "--format", "json"])
+    return code, [json.loads(line) for line in out.getvalue().splitlines()], err.getvalue()
+
+
+class SleepTest(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = root / "steamvr.vrsettings"
+        self.original = {"power": {"turnOffScreensTimeout": 300, "other": True}}
+        settings.write(self.original, self.path)
+        self.enterContext(mock.patch.dict(os.environ, SERGULATH_STATE_DIR=str(root), SERGULATH_OWNER="A"))
+        self.enterContext(mock.patch.object(settings, "SNAPSHOTS", root / "records"))
+        self.enterContext(mock.patch.object(settings, "settings_file", return_value=self.path))
+        self.enterContext(mock.patch.object(steamvr_status, "read_status", return_value=steamvr_status.Status(version="2")))
+        self.enterContext(mock.patch.object(steamvr, "running_processes", return_value=set()))
+        self.client = self.enterContext(mock.patch.object(steamvr, "background_client"))
+        vr = self.client.return_value.__enter__.return_value
+        vr.VRSystem.return_value.getStringTrackedDeviceProperty.return_value = "Test HMD"
+        self.stop = self.enterContext(mock.patch.object(driver, "quit_steamvr"))
+        self.start = self.enterContext(mock.patch.object(driver, "start_steamvr"))
+
+    def test_status_is_read_only(self):
+        code, rows, _ = invoke(["sleep", "status"])
+        self.assertEqual(code, 0)
+        self.assertEqual(rows[0]["settings"][sleep.PAUSE], settings.MISSING)
+        self.assertEqual(rows[0]["pending"], [])
+        self.assertFalse(lock.lease_file().exists())
+        self.client.assert_not_called()
+        self.stop.assert_not_called()
+
+    def test_restore_absent_and_preserve_unrelated_changes(self):
+        seen = []
+
+        def restart():
+            data = settings.read()
+            seen.append(data["power"].copy())
+            data["power"]["other"] = False
+            settings.write(data, self.path)
+
+        self.start.side_effect = restart
+        code, rows, _ = invoke([*RUN, "--keep-rendering"])
+        self.assertEqual(code, 0)
+        self.assertEqual(seen, [{"turnOffScreensTimeout": 1800, "pauseCompositorOnStandby": False, "other": True},
+                                {"turnOffScreensTimeout": 300, "other": False}])
+        self.assertEqual(self.stop.call_count, 2)
+        self.assertEqual([r["status"] for r in rows], ["applied", "restored"])
+        self.assertEqual(rows[0]["snapshot"], rows[1]["snapshot"])
+        self.assertEqual(rows[0]["target_hmd"], "Test HMD")
+        self.assertEqual(settings.pending(), [])
+        self.assertIsNone(lock.read())
+
+    def test_interrupt_restores(self):
+        with mock.patch.object(sleep.time, "sleep", side_effect=KeyboardInterrupt):
+            code, rows, _ = invoke(["sleep", "run", "--restart", "--duration", "90", "--keep-rendering"])
+        self.assertEqual(code, 4)
+        self.assertTrue(rows[-1]["restored"])
+        self.assertEqual(len(rows[0]["changes"]), 1)
+        self.assertEqual(settings.read(), self.original)
+        self.assertEqual(self.start.call_count, 2)
+
+    def test_first_restart_fails(self):
+        self.start.side_effect = [RuntimeError("failed"), None]
+        code, rows, _ = invoke(RUN)
+        self.assertEqual(code, 4)
+        self.assertTrue(rows[-1]["restored"])
+        self.assertEqual(settings.read(), self.original)
+
+    def test_failed_restore_blocks_new_run_and_can_be_retried(self):
+        self.stop.side_effect = [None, RuntimeError("still running")]
+        code, rows, err = invoke(RUN)
+        self.assertEqual(code, 4)
+        snapshot, = settings.pending()
+        self.assertFalse(rows[-1]["restored"])
+        self.assertIn(str(snapshot), err)
+        self.assertEqual(invoke(["settings", "pending"])[0], 0)
+        self.assertIn(str(snapshot), invoke(["sleep", "status"])[1][0]["pending"])
+        code, _, err = invoke(RUN)
+        self.assertEqual(code, 4)
+        self.assertIn("settings restore", err)
+        self.assertEqual(self.stop.call_count, 2)
+        self.stop.side_effect = None
+        retry = ["settings", "restore", "--snapshot", str(snapshot), "--restart"]
+        self.start.side_effect = RuntimeError("startup failed")
+        self.assertEqual(invoke(retry)[0], 4)
+        self.assertTrue(snapshot.exists())
+        self.start.side_effect = None
+        self.assertEqual(invoke(retry)[0], 0)
+        self.assertEqual(settings.read(), self.original)
+        self.assertIsNone(lock.read())
+        self.assertEqual(invoke(RUN)[0], 0)
+
+    def test_abandoned_trial_is_visible_even_from_another_folder(self):
+        _, saved = settings.apply({sleep.PAUSE: False}, self.path, label="sleep")
+        lock.hold("sleep", saved)
+        with mock.patch.object(settings, "SNAPSHOTS", self.path.parent / "elsewhere"):
+            code, rows, err = invoke(["sleep", "status"])
+            self.assertEqual(code, 0)
+            self.assertIn(str(saved.resolve()), rows[0]["pending"])
+            self.assertIn("settings restore", err)
+            self.assertEqual(invoke(RUN)[0], 4)
+        self.stop.assert_not_called()
+        self.assertEqual(invoke(["settings", "restore", "--snapshot", str(saved), "--restart"])[0], 0)
+        self.assertEqual(settings.read(), self.original)
+
+    def test_readback_mismatch_keeps_snapshot(self):
+        def rewrite():
+            settings.write({"power": {"turnOffScreensTimeout": 1800}}, self.path)
+
+        self.start.side_effect = rewrite
+        code, _, err = invoke(RUN)
+        self.assertEqual(code, 4)
+        self.assertIn("expected 300", err)
+        self.assertEqual(len(settings.pending()), 1)
+
+    def test_virtual_and_pending_refused(self):
+        settings.write({"steamvr": {"forcedDriver": "null"}}, self.path)
+        self.assertIn("virtual headset", invoke(RUN)[2])
+        settings.write(self.original, self.path)
+        settings.apply({sleep.PAUSE: False}, self.path)
+        self.assertEqual(invoke(RUN)[0], 4)
+        self.stop.assert_not_called()
+
+    def test_busy_even_in_same_working_folder(self):
+        with lock.steamvr("suite run"):
+            self.assertEqual(invoke(RUN)[0], 4)
+            with mock.patch.dict(os.environ, SERGULATH_OWNER="B"):
+                self.assertEqual(invoke(RUN)[0], 4)
+        with lock.steamvr("sleep run"):
+            self.assertEqual(invoke(["settings", "restore"])[0], 4)
+        self.stop.assert_not_called()
+
+    def test_wait_observes_tracking_only(self):
+        sample = watch.DeviceSample("t", 0, 0, "hmd", "-", True, True, "running_ok", "standby")
+        with mock.patch.object(watch, "sample_devices", return_value=[sample]):
+            wait = ["sleep", "wait", "--timeout", "0.001"]
+            self.assertEqual(invoke(wait)[0], 1)
+            sample.activity = "user_interaction"
+            code, rows, _ = invoke(wait)
+            self.assertEqual(code, 0)
+            self.assertEqual(rows[0]["wake"], "unknown")
+        self.stop.assert_not_called()
+        self.start.assert_not_called()
+
+    def test_not_running(self):
+        self.client.side_effect = steamvr.SteamVRNotRunning("stopped")
+        self.assertEqual(invoke(RUN)[0], 3)
+        self.assertEqual(invoke(["sleep", "wait", "--timeout", "1"])[0], 3)
+        self.stop.assert_not_called()
+
+    def test_usage(self):
+        for flags in (["--restart", "--keep-rendering"], ["--duration", "1", "--keep-rendering"],
+                      ["--restart", "--duration", "nan"], ["--restart", "--duration", "0"],
+                      ["--restart", "--duration", "1", "--screen-timeout", "inf"]):
+            with self.subTest(flags=flags), self.assertRaises(SystemExit) as caught:
+                invoke(["sleep", "run", *flags])
+            self.assertEqual(caught.exception.code, 2)
+        self.assertEqual(invoke(["sleep", "run", "--duration", "1", "--restart"])[0], 2)
+        self.stop.assert_not_called()

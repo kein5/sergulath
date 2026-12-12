@@ -319,7 +319,10 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
         if on_result:
             on_result(result)
 
+    hmd_off = ["sergulath", "hmd", "off"]
+
     def cleanup(commands, kind, label, **context):
+        nonlocal retry_hmd_off
         interrupted = False
         for argv in commands:
             try:
@@ -329,6 +332,9 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                 problem = f"{' '.join(argv)}: interrupted"
             except OSError as e:
                 problem = f"{' '.join(argv)}: recording failed: {e}"
+            if kind == "reset" and argv[:3] == hmd_off and hmd_snapshot:
+                # Settings may already be restored while play-area or driver cleanup failed.
+                retry_hmd_off = bool(problem)
             if problem:
                 problems.append(f"{label} {problem}")
                 if cleanup_errors is not None:
@@ -363,12 +369,16 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
     def teardown_phase(phase):
         commands = suite.phases[phase].teardown
         uses_hmd = any(argv[:3] == ["sergulath", "hmd", "on"] for argv in suite.phases[phase].setup)
-        if uses_hmd and (not hmd_snapshot or settings.latest_snapshot(label="hmd") != hmd_snapshot):
-            commands = [argv for argv in commands if argv[:3] not in (
-                ["sergulath", "hmd", "off"], ["sergulath", "controller", "disconnect"])]
+        if uses_hmd:
+            current = settings.latest_snapshot(label="hmd") if hmd_snapshot else None
+            if not hmd_snapshot or current != hmd_snapshot:
+                commands = [argv for argv in commands if argv[:3] != ["sergulath", "controller", "disconnect"]]
+                if not (hmd_snapshot and current is None and retry_hmd_off):
+                    commands = [argv for argv in commands if argv[:3] != hmd_off]
         cleanup(commands, "phase_teardown", f"teardown of {phase}:", phase=phase)
 
     hmd_snapshot = None
+    retry_hmd_off = False
     stopped_by = ""
 
     active = ""  # the phase whose setup ran and whose teardown is owed
@@ -392,6 +402,7 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                 failed_phase = ""
                 if case.phase:
                     hmd_snapshot = None
+                    retry_hmd_off = False
                     active = case.phase  # teardown is owed even if setup is interrupted
                     problem = setup_phase(active)
                     if problem:

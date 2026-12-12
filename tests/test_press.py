@@ -166,6 +166,23 @@ class WristTest(unittest.TestCase):
         self.assertIn("disk full", errors[0]["problem"])
         self.assertEqual(commands[-5:], self.plan.phases["virtual"].teardown + self.plan.teardown)
 
+    def test_retry_partial_reset_unless_another_session_has_taken_over(self):
+        off = ["sergulath", "hmd", "off"]
+        self.plan.reset = [off]
+        for current, count in ((None, 2), (Path("another"), 1)):
+            self.snapshot.side_effect = [None, Path("ours"), current]
+            commands = []
+
+            def run(step, log):
+                commands.append(step.run)
+                failed = step.run == self.open.run or (step.run == off and commands.count(off) == 1)
+                return SimpleNamespace(ok=not failed, unsupported=False, why="failed")
+
+            with patch.object(suite, "run_step", run):
+                suite.run_suite(self.plan, only=["E16"])
+            self.assertEqual(commands.count(off), count)
+            self.assertFalse(any("disconnect" in cmd for cmd in commands))
+
     def test_interrupted_disconnect(self):
         commands = []
 

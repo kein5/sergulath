@@ -39,6 +39,20 @@ def _run(argv):
 
 
 class HmdCommandTest(unittest.TestCase):
+    def test_snapshot_failure_restarts_only_a_running_server(self):
+        for running in (set(), {"vrserver.exe"}):
+            with (mock.patch.object(settings, "latest_snapshot", return_value=None),
+                  mock.patch.object(settings, "read", return_value={}),
+                  mock.patch.object(settings, "settings_file", return_value=Path("mock")),
+                  mock.patch.object(settings, "apply", side_effect=PermissionError("snapshot")),
+                  mock.patch.object(hmd.steamvr, "running_processes", side_effect=[running, set()]),
+                  mock.patch.object(driver, "quit_steamvr") as stop,
+                  mock.patch.object(driver, "start_steamvr") as start):
+                with self.assertRaisesRegex(PermissionError, "snapshot"):
+                    hmd.switch_on([0, 0, 480, 270], with_driver=False)
+                stop.assert_called_once()
+                self.assertEqual(start.call_count, int(bool(running)))
+
     def test_on_sets_the_null_driver_and_off_restores_exactly(self):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
@@ -53,6 +67,7 @@ class HmdCommandTest(unittest.TestCase):
                     mock.patch.object(settings, "settings_file", lambda: file), \
                     mock.patch.object(chaperone, "chaperone_file", lambda: chap), \
                     mock.patch.object(chaperone, "UNIVERSE_SNAPSHOTS", root / "chaperone"), \
+                    mock.patch.object(hmd.steamvr, "running_processes", return_value=set()), \
                     mock.patch.object(driver, "quit_steamvr", lambda: calls.append("quit")), \
                     mock.patch.object(driver, "start_steamvr", lambda: calls.append("start")), \
                     mock.patch.object(driver, "register", lambda: calls.append("register")), \

@@ -301,6 +301,29 @@ class WatchOverlayTest(unittest.TestCase):
                 record.close()
                 self.assertEqual(csv.read_text().splitlines(), [",".join(watch.FIELDS)])
 
+    def test_csv_follows_dangling_symlinks_but_protects_profile_links(self):
+        from sergulath.core import watch
+
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "profile.toml"
+            path.write_text('[overlays]\nA = "first"')
+            source = (path, path.stat())
+            link = Path(root) / "out.csv"
+            target = Path(root) / "target.csv"
+            try:
+                link.symlink_to("next.csv")
+            except OSError as e:
+                self.skipTest(f"cannot create symlinks here: {e}")
+            (Path(root) / "next.csv").symlink_to(target.name)
+            watch.CsvRecord(link, protect=source).close()
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(target.read_text().splitlines(), [",".join(watch.FIELDS)])
+            target.unlink()
+            target.symlink_to(path.name)
+            with self.assertRaises(watch.InputOverwriteError):
+                watch.CsvRecord(link, protect=source)
+            self.assertEqual(path.read_text(), '[overlays]\nA = "first"')
+
     def test_csv_protects_both_versions_when_profile_is_replaced_after_read(self):
         from sergulath import profiles
 

@@ -121,6 +121,10 @@ class CsvRecord:
             try:
                 existing = path.stat()
             except FileNotFoundError:
+                # Exclusive creation sees a dangling symlink itself as an existing file.
+                # Follow it to the missing destination, including relative link chains.
+                if path.is_symlink():
+                    path = path.resolve()
                 # Exclusive creation cannot overwrite a file that appears after the check.
                 mode = "x"
             else:

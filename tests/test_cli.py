@@ -135,6 +135,87 @@ class WatchFrameTest(unittest.TestCase):
 
 
 class WatchOverlayTest(unittest.TestCase):
+    def test_profile_order_missing_overlays_and_device_only_csv(self):
+        from sergulath import profiles
+        from sergulath.core import overlay, watch
+
+        def devices(openvr, n):
+            return [watch.DeviceSample("t0", n, 0, "hmd", "-", True, True, "running_ok", "standby")]
+
+        def missing(openvr, keys, *, read_placement):
+            self.assertTrue(read_placement)
+            return [overlay.OverlayState(key, False) for key in keys]
+
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "myapp.toml"
+            path.write_text('[overlays]\nZ = "first"\nA = "second"\n[legacy_overlays]\nB = "old"\n')
+            csv = Path(root) / "devices.csv"
+            with mock.patch.object(steamvr, "background_client", _fake_client), \
+                    mock.patch.object(profiles, "load", wraps=profiles.load) as load, \
+                    mock.patch.object(watch, "sample_devices", devices), \
+                    mock.patch.object(overlay, "capture", side_effect=missing) as capture:
+                code, out, err = _run(["watch", "--profile", str(path), "--count", "2", "--interval", "0",
+                                       "--csv", str(csv), "--format", "json"])
+            self.assertEqual(code, output.OK, err)
+            load.assert_called_once_with(str(path))
+            self.assertEqual(capture.call_count, 2)
+            self.assertEqual(csv.read_text().splitlines(), [",".join(watch.FIELDS)] +
+                             [",".join(map(str, devices(None, n)[0].row())) for n in range(2)])
+        records = [json.loads(line) for line in out.splitlines()]
+        self.assertEqual([(r["sample"], r["source"], r.get("key"), r.get("found")) for r in records],
+                         [(n, source, key, found) for n in range(2) for source, key, found in
+                          [("steamvr", None, None), ("overlay", "Z", False), ("overlay", "A", False)]])
+
+    def test_overlay_filters_profile_in_profile_order_or_stands_alone(self):
+        from sergulath.core import overlay, watch
+
+        options = ["--overlay", "ASTAROT3", "--overlay", "other", "--overlay", "ASTAROT1", "--overlay", "ASTAROT3"]
+        for args, expected in [
+            (["--profile", "astarot", *options], ["ASTAROT1", "ASTAROT3"]),
+            (options, ["ASTAROT3", "other", "ASTAROT1", "ASTAROT3"]),
+            ([], []),
+        ]:
+            with self.subTest(args=args), mock.patch.object(steamvr, "background_client", _fake_client), \
+                    mock.patch.object(watch, "sample_devices", return_value=[]), \
+                    mock.patch.object(overlay, "capture", return_value=[]) as capture:
+                code, _, err = _run(["watch", "--count", "1", *args])
+                self.assertEqual(code, output.OK, err)
+                if expected:
+                    capture.assert_called_once_with(_FakeOpenVR, expected, read_placement=True)
+                else:
+                    capture.assert_not_called()
+
+    def test_empty_or_invalid_profile_stops_before_csv_and_steamvr(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(steamvr, "background_client") as client:
+            path = Path(root) / "myapp.toml"
+            csv = Path(root) / "devices.csv"
+            argv = ["watch", "--profile", str(path), "--csv", str(csv)]
+            self.assertEqual(_run(argv)[0], output.USAGE)
+            for content, expected in [("[legacy_overlays]", output.NOT_MET), ("[overlays]", output.NOT_MET),
+                                      ("[overlays", output.USAGE), ("overlays = 1", output.USAGE),
+                                      ('[overlays]\n"" = "empty"', output.USAGE)]:
+                with self.subTest(content=content):
+                    path.write_text(content)
+                    self.assertEqual(_run(argv)[0], expected)
+            path.write_text('[overlays]\nA = "first"')
+            self.assertEqual(_run([*argv, "--overlay", "B"])[0], output.NOT_MET)
+            self.assertEqual(_run([*argv, "--overlay", ""])[0], output.USAGE)
+            with mock.patch("sergulath.profiles.load", side_effect=PermissionError("denied")):
+                self.assertEqual(_run(argv)[0], output.FAILED)
+            client.assert_not_called()
+            self.assertFalse(csv.exists())
+
+    def test_profile_watch_preserves_runtime_exit_codes(self):
+        from sergulath.core import overlay, watch
+
+        argv = ["watch", "--profile", "astarot", "--count", "1"]
+        with mock.patch.object(steamvr, "background_client", side_effect=steamvr.SteamVRNotRunning("stopped")):
+            self.assertEqual(_run(argv)[0], output.STEAMVR_NOT_RUNNING)
+        with mock.patch.object(steamvr, "background_client", _fake_client), \
+                mock.patch.object(watch, "sample_devices", return_value=[]), \
+                mock.patch.object(overlay, "capture", side_effect=OSError("read failed")):
+            self.assertEqual(_run(argv)[0], output.FAILED)
+
     def test_each_sample_names_the_overlay_its_alpha_and_what_it_follows(self):
         from sergulath.core import overlay, watch
 

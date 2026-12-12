@@ -12,10 +12,11 @@ launcher on the wrist ever attaches to the hand and fades in while the headset i
 from __future__ import annotations
 
 import argparse
+import tomllib
 from dataclasses import asdict
 from pathlib import Path
 
-from .. import output
+from .. import output, profiles
 from ..core import frame, overlay, steamvr, watch, watch_summary
 
 NAME = "watch"
@@ -34,6 +35,8 @@ def add_arguments(parser) -> None:
     parser.add_argument("--frame", action="store_true",
                         help="also read the headset's own system overlays over SSH in every sample")
     parser.add_argument("--frame-host", default=frame.Target.host, help=f"headset address (default {frame.Target.host})")
+    parser.add_argument("--profile", help="watch current overlay keys in profile order (bundled name or TOML path); "
+                                         "repeat --overlay KEY to select a subset")
     parser.add_argument("--overlay", metavar="KEY", action="append",
                         help="also read this overlay in every sample: shown, alpha and where it sits (repeatable), "
                              "e.g. --overlay ASTAROT3 for ASTAROT's launcher")
@@ -104,6 +107,31 @@ def run(args) -> int:
     if args.count < 1:
         output.note("--count must be 1 or more")
         return output.USAGE
+    keys = args.overlay
+    if args.profile is not None:
+        try:
+            profile = profiles.load(args.profile)
+        except profiles.UnknownProfile:
+            output.note(f"unknown profile or file: {args.profile!r}")
+            return output.USAGE
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+            output.note(f"{args.profile!r}: {e}")
+            return output.USAGE
+        overlays = profile.get("overlays", {})
+        if not isinstance(overlays, dict) or any(not key.strip() or "\0" in key for key in overlays):
+            output.note(f"{args.profile!r}: expected an [overlays] table with non-empty overlay keys")
+            return output.USAGE
+        keys = profiles.overlay_keys(profile)
+        if args.overlay:
+            if any(not key.strip() for key in args.overlay):
+                output.note("--overlay requires a non-empty key")
+                return output.USAGE
+            selected = set(args.overlay)
+            keys = [key for key in keys if key in selected]
+        if not keys:
+            output.note(f"no matching overlay keys in profile {args.profile!r}")
+            return output.NOT_MET
+
     record = watch.CsvRecord(Path(args.csv)) if args.csv else None
     target = frame.Target(host=args.frame_host) if args.frame else None
     try:
@@ -116,7 +144,7 @@ def run(args) -> int:
                     for s in samples:
                         output.emit({"source": "steamvr", **asdict(s)}, "", "json")
                 number = samples[0].sample if samples else 0
-                overlay_text = _overlay_part(openvr, args.overlay, number, when, args.format) if args.overlay else ""
+                overlay_text = _overlay_part(openvr, keys, number, when, args.format) if keys else ""
                 frame_text = _frame_part(target, number, when, args.format) if target else ""
                 if args.format != "json":
                     line = "; ".join(part for part in (f"{when} {watch.summary(samples)}".strip(), overlay_text, frame_text) if part)

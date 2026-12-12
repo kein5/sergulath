@@ -19,8 +19,13 @@ Then pass the **file path** wherever a command takes `--profile`:
 sergulath overlay --profile ./myapp.toml            # the app's overlays: found, shown, alpha
 sergulath overlay --profile ./myapp.toml --save records/overlays
 sergulath app --profile ./myapp.toml status
-sergulath watch --overlay MYAPP0                    # watch takes the overlay key directly (no --profile)
+sergulath watch --profile ./myapp.toml --count 10 --interval 1
+sergulath watch --profile ./myapp.toml --overlay MYAPP0 --count 10 --interval 1
 ```
+
+With `watch --profile`, each sample reads the current `[overlays]` keys in profile order. Repeat `--overlay KEY` to limit the reads to matching keys. More keys add work to each sample, and the interval starts after those reads. Without a profile, only explicitly named overlays are read.
+
+An empty selection exits with 1 before sampling. A selected overlay that SteamVR cannot find still gets a record (`found: false` in JSON). The CSV contains device rows only.
 
 A `--profile` value that names an existing file is read as that file; anything else is looked up as a bundled profile name. `sergulath profiles` lists only the bundled profiles. Use the spelling shown there (for example `astarot`). A case variant such as `ASTAROT` only works if the bundled resource store resolves it.
 
@@ -86,7 +91,7 @@ Optional sections:
 
 | Section | Used by | Contents |
 |---|---|---|
-| `[overlays]` | `overlay` | Overlay key = description, in the app's order. |
+| `[overlays]` | `overlay`, `watch --profile` | Overlay key = description, in the app's order. |
 | `[legacy_overlays]` | `overlay --legacy` | The same, for an older version's keys. |
 | `[captions]` | `caption check` | `one = "KEY"` and `multi = "KEY"`: which overlay shows the one-line and the multi-line caption. |
 | `[ui.<lang>]` | `caption sample`, `app home` | The accessible names of the app's buttons in that UI language, exactly as the app shows them: `open_settings`, `page`, `details_prefix` (a name that starts with this), `tab_one`, `tab_multi`, `sample_start`, `sample_stop`, `back`, `close_settings`. Only the names a command actually walks to are needed. |

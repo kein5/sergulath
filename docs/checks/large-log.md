@@ -35,7 +35,7 @@ controllers, because the large log follows the left hand.
    ```sh
    sergulath controller connect --hand left
    sergulath controller connect --hand right
-   sergulath controller dashboard close
+   sergulath controller dashboard close  # add --require-input before sending button presses
    sergulath controller pose --hand left --show ASTAROT1 --distance 0.4 --below 0.05
    ```
 

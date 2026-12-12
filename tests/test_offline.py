@@ -79,6 +79,20 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(profile["name"], "My App")
         self.assertEqual(profiles.overlay_keys(profile), ["MYAPP0"])
 
+    def test_symlink_loop_does_not_hide_a_bundled_profile(self):
+        import errno
+        from pathlib import Path
+
+        original = Path.stat
+
+        def stat(path, *args, **kwargs):
+            if path == Path("astarot"):
+                raise OSError(errno.ELOOP, "symlink loop")
+            return original(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "stat", stat):
+            self.assertIn("ASTAROT0", profiles.load("astarot")["overlays"])
+
     def test_bundled_names_follow_resource_case_rules(self):
         with mock.patch.object(profiles, "names", return_value=["astarot"]), \
                 mock.patch.object(profiles.resources, "files") as files:

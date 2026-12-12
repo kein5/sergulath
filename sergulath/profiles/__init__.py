@@ -49,13 +49,17 @@ def load(name: str) -> dict:
     `--profile profiles/myapp.toml`); see docs/profiles.md for the schema. A name that is
     neither a bundled profile nor an existing file raises UnknownProfile.
     """
+    import errno
     import stat
     from pathlib import Path
 
     candidate = Path(name)
     try:
         is_file = stat.S_ISREG(candidate.stat().st_mode)
-    except (FileNotFoundError, NotADirectoryError):
+    except OSError as e:
+        # A missing path or symlink loop cannot select a local file. Keep real I/O errors.
+        if e.errno not in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EBADF):
+            raise
         is_file = False
     if is_file:
         text = candidate.read_text(encoding="utf-8")

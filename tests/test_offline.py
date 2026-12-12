@@ -79,15 +79,20 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(profile["name"], "My App")
         self.assertEqual(profiles.overlay_keys(profile), ["MYAPP0"])
 
-    def test_bundled_names_follow_host_case_rules(self):
-        import ntpath
-        import posixpath
-
-        with mock.patch("os.path.normcase", ntpath.normcase):
-            self.assertEqual(profiles.load("ASTAROT"), profiles.load("astarot"))
-        with mock.patch("os.path.normcase", posixpath.normcase):
+    def test_bundled_names_follow_resource_case_rules(self):
+        with mock.patch.object(profiles, "names", return_value=["astarot"]), \
+                mock.patch.object(profiles.resources, "files") as files:
+            resource = files.return_value.joinpath.return_value
+            resource.is_file.return_value = False
             with self.assertRaises(profiles.UnknownProfile):
                 profiles.load("ASTAROT")
+            resource.read_text.assert_not_called()
+            resource.is_file.return_value = True
+            resource.read_text.return_value = 'name = "Example"'
+            self.assertEqual(profiles.load("ASTAROT")["name"], "Example")
+            files.return_value.joinpath.assert_called_with("ASTAROT.toml")
+            with self.assertRaises(profiles.UnknownProfile):
+                profiles.load("../ASTAROT")
 
     def test_only_normal_overlay_keys_are_required(self):
         items = requirements({"overlays": {"KEY": "main"}, "app": False}, "overlay")

@@ -50,7 +50,6 @@ def load(name: str) -> dict:
     neither a bundled profile nor an existing file raises UnknownProfile.
     """
     import stat
-    from os.path import normcase
     from pathlib import Path
 
     candidate = Path(name)
@@ -61,10 +60,14 @@ def load(name: str) -> dict:
     if is_file:
         text = candidate.read_text(encoding="utf-8")
     else:
-        bundled = next((key for key in names() if normcase(key) == normcase(name)), None)
-        if bundled is None:
+        bundled = names()
+        if name not in bundled and not any(key.casefold() == name.casefold() for key in bundled):
             raise UnknownProfile(name)
-        text = resources.files(__package__).joinpath(f"{bundled}.toml").read_text(encoding="utf-8")
+        # Let the resource store decide whether a case variant actually resolves.
+        resource = resources.files(__package__).joinpath(f"{name}.toml")
+        if name not in bundled and not resource.is_file():
+            raise UnknownProfile(name)
+        text = resource.read_text(encoding="utf-8")
     return for_platform(tomllib.loads(text))
 
 

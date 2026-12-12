@@ -22,7 +22,7 @@ sergulath app --profile ./myapp.toml status
 sergulath watch --overlay MYAPP0                    # watch はオーバーレイのキーを直接指定（--profile 不要）
 ```
 
-`--profile` の値が実在するファイルを指していればそのファイルを読み、そうでなければ同梱プロファイルの名前として探します。`sergulath profiles` に出るのは同梱分だけです。
+`--profile` の値が実在するファイルを指していればそのファイルを読み、そうでなければ同梱プロファイルの名前として探します。`sergulath profiles` に出るのは同梱分だけです。一覧どおりの表記（例 `astarot`）を使ってください。`ASTAROT` など大文字・小文字が異なる名前は、同梱先がその表記でもファイルを見つけられる場合にのみ使えます。
 
 ## 使うコマンドの要件を事前に確認する
 

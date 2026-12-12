@@ -22,7 +22,7 @@ sergulath app --profile ./myapp.toml status
 sergulath watch --overlay MYAPP0                    # watch takes the overlay key directly (no --profile)
 ```
 
-A `--profile` value that names an existing file is read as that file; anything else is looked up as a bundled profile name. `sergulath profiles` lists only the bundled profiles.
+A `--profile` value that names an existing file is read as that file; anything else is looked up as a bundled profile name. `sergulath profiles` lists only the bundled profiles. Use the spelling shown there (for example `astarot`). A case variant such as `ASTAROT` only works if the bundled resource store resolves it.
 
 ## Check a profile before use
 

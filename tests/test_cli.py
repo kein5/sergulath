@@ -3,7 +3,9 @@
 import contextlib
 import io
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from sergulath import cli, output
@@ -166,6 +168,57 @@ class SteamVRStatusCommandTest(unittest.TestCase):
 
 
 class ProfilesCommandTest(unittest.TestCase):
+    def test_check_bundled_profile_and_same_named_file(self):
+        argv = ["profiles", "check", "--profile", "astarot", "--for", "overlay"]
+        code, out, _ = _run(argv)
+        self.assertEqual(code, output.OK)
+        self.assertIn("overlays.ASTAROT0", out)
+        with tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
+            Path("astarot").write_text('[overlays]\nLOCAL = "local"', encoding="utf-8")
+            code, out, _ = _run(argv)
+        self.assertEqual(code, output.OK)
+        self.assertIn("overlays.LOCAL", out)
+        self.assertNotIn("ASTAROT0", out)
+
+    @mock.patch.dict("os.environ", SERGULATH_APP_EXE="")
+    def test_check_reports_the_effective_os_and_counts(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "profile.toml"
+            path.write_text('[app]\nprocess = "test"\n[app.windows]\nexe = "test.exe"\n[app.linux]\nexe = 3',
+                            encoding="utf-8")
+            for system, expected in (("windows", output.OK), ("linux", output.NOT_MET)):
+                with self.subTest(system=system), mock.patch("sergulath.profiles.platform", return_value=system):
+                    code, out, _ = _run(["profiles", "check", "--for", "app-status", "--profile", str(path),
+                                         "--format", "json"])
+                    self.assertEqual(code, expected)
+                    result = json.loads(out)
+                    self.assertEqual(result["platform"], system)
+                    self.assertEqual(result["summary"]["invalid"], int(system == "linux"))
+                    self.assertEqual(result["items"][-1]["path"], "app.exe")
+
+    def test_check_missing_caption_language(self):
+        code, out, _ = _run(["profiles", "check", "--profile", "astarot", "--for", "caption-sample",
+                             "--lang", "en", "--line", "one"])
+        self.assertEqual(code, output.NOT_MET)
+        self.assertIn("missing: ui.en", out)
+        self.assertIn("1 missing", out)
+
+    def test_check_rejects_unknown_target_and_invalid_line(self):
+        for options in (["--for", "watch"], ["--for", "caption-sample", "--line", "two"]):
+            with self.subTest(options=options), self.assertRaises(SystemExit) as error:
+                _run(["profiles", "check", "--profile", "astarot", *options])
+            self.assertEqual(error.exception.code, output.USAGE)
+
+    def test_check_input_errors(self):
+        argv = ["profiles", "check", "--for", "overlay", "--profile"]
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "broken.toml"
+            self.assertEqual(_run(argv + [str(path)])[0], output.USAGE)
+            path.write_text("[bad", encoding="utf-8")
+            self.assertEqual(_run(argv + [str(path)])[0], output.USAGE)
+            with mock.patch.object(Path, "read_text", side_effect=PermissionError("denied")):
+                self.assertEqual(_run(argv + [str(path)])[0], output.FAILED)
+
     def test_lists_astarot_without_steamvr(self):
         code, out, _ = _run(["profiles", "--format", "json"])
         self.assertEqual(code, output.OK)

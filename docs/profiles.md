@@ -24,18 +24,27 @@ sergulath watch --overlay MYAPP0                    # watch takes the overlay ke
 
 A `--profile` value that names an existing file is read as that file; anything else is looked up as a bundled profile name. `sergulath profiles` lists only the bundled profiles.
 
+## Check a profile before use
+
+`profiles check` applies the current OS overrides and checks one command offline, without starting SteamVR or the app.
+
+```sh
+sergulath profiles check --profile ./myapp.toml --for overlay
+sergulath profiles check --profile astarot --for app-status --format json
+sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en --line one
+```
+
+- `overlay` checks for at least one key and string description in `[overlays]` for the default listing.
+- `app-status` checks `app.process` and, unless `SERGULATH_APP_EXE` overrides it, `app.exe`.
+- `caption-sample` checks `app.process`, `app.main_window_title` and the selected language's labels for both start and stop. Defaults are `--lang ja --line one`. Only the selected tab (`tab_one` or `tab_multi`) is required. Stop needs `back`, while `close_settings` is optional. You can omit `[captions]`. If the main window is hidden, bringing it back requires `SERGULATH_APP_EXE` on start and either that variable or `app.exe` on stop.
+
+Output includes the OS, field paths, missing or invalid values (including type errors) and totals. Exit codes are 0 for a match, 1 for unmet requirements, 2 for an unknown selection or malformed TOML and 4 for a read failure. This cannot verify actual UI names, executable existence or settings isolation.
+
 ## The smallest profile
 
-Only `[app]` and `[overlays]` are needed for the read-only `overlay` command:
+The default `overlay` listing only needs this table.
 
 ```toml
-name = "My App"
-
-[app]
-process = "myapp.exe"
-exe = "%LOCALAPPDATA%\\MyApp\\myapp.exe"
-main_window_title = "My App"
-
 [overlays]
 MYAPP0 = "main overlay"
 MYAPP1 = "secondary overlay"
@@ -46,7 +55,7 @@ How to find the facts:
 - `process`: the app's process name in the task manager / `ps`. On Linux the name is compared in the Windows spelling (lower case, `.exe` ending added), so `myapp.exe` also matches a Linux process named `myapp`.
 - `exe`: where the app is installed. On Windows, `%LOCALAPPDATA%` and other environment variables are expanded; `~` works on both systems. An AppImage or an unpacked build can be given per run with `--exe` or the `SERGULATH_APP_EXE` environment variable instead.
 - `main_window_title`: the title of the app's main window.
-- `[overlays]`: the keys the app passes to OpenVR when it creates its overlays (`IVROverlay::CreateOverlay`), in the app's order, each with a short description of what it shows. If the app is open source, search its code for the keys; otherwise list overlays while the app runs and match them by size and position (`sergulath overlay --placement`).
+- `[overlays]`: the keys the app passes to OpenVR when it creates its overlays (`IVROverlay::CreateOverlay`), in the app's order, each with a short description of what it shows. If the app is open source, search its code for the keys; `sergulath overlay --placement` only queries known keys.
 
 ## Schema
 
@@ -60,26 +69,26 @@ Top level:
 
 | Key | Type | Required by | Meaning |
 |---|---|---|---|
-| `process` | string | `app`, `soak`, `upgrade`, `caption` | Current process name. |
+| `process` | string | `app`, `soak`, `upgrade`, `caption sample` | Current process name. |
 | `legacy_process` | list of string | the same | Older process names (after a rename). |
-| `exe` | string | `app start`, `caption`, `upgrade` | Install path of the executable. |
+| `exe` | string | `app status`, `app start`, `app press`, `app type`, `app home`, `caption sample stop`, `upgrade` | Install path of the executable. |
 | `legacy_exe` | list of string | the same | Older install paths, tried in order when `exe` does not exist. |
-| `main_window_title` | string | `app`, `caption` | The main window's title. |
+| `main_window_title` | string | `app press`, `app type`, `app home`, `caption sample` | The main window's title. |
 | `log` | string | `logs` | The app's log file. |
 | `legacy_log` | list of string | `logs` | Older log paths. |
-| `other_windows` | table of lists | `app press`, `caption` | Other top-level windows to search for buttons, by role: `settings = ["Settings", "設定"]` (titles in any UI language). |
+| `other_windows` | table of strings or lists | `app press`, `app type`, `app home`, `caption sample` | Other top-level windows to search for buttons, by role: `settings = ["Settings", "設定"]` (titles in any UI language). |
 | `check_settings` | table | `app start --fresh`, `upgrade` | Settings seeded into the isolated settings folder a check starts the app with, so a check needs no first-run setup. The keys are the app's own setting names. |
 
-Any table may carry a `[<table>.windows]` or `[<table>.linux]` subtable: at load, the running system's values are merged over the table's own and both subtables are dropped. The bundled profile uses `[app.linux]` for the Linux install and log paths.
+Any top-level table may carry a `[<table>.windows]` or `[<table>.linux]` subtable: at load, the running system's values are merged over the table's own and both subtables are dropped. The bundled profile uses `[app.linux]` for the Linux install and log paths.
 
 Optional sections:
 
 | Section | Used by | Contents |
 |---|---|---|
-| `[overlays]` | `overlay`, `soak`, `suite` | Overlay key = description, in the app's order. |
+| `[overlays]` | `overlay` | Overlay key = description, in the app's order. |
 | `[legacy_overlays]` | `overlay --legacy` | The same, for an older version's keys. |
-| `[captions]` | `caption` | `one = "KEY"` and `multi = "KEY"`: which overlay shows the one-line and the multi-line caption. |
-| `[ui.<lang>]` | `caption sample`, `app press` | The accessible names of the app's buttons in that UI language, exactly as the app shows them: `open_settings`, `page`, `details_prefix` (a name that starts with this), `tab_one`, `tab_multi`, `sample_start`, `sample_stop`, `back`, `close_settings`. Only the names a command actually walks to are needed. |
+| `[captions]` | `caption check` | `one = "KEY"` and `multi = "KEY"`: which overlay shows the one-line and the multi-line caption. |
+| `[ui.<lang>]` | `caption sample`, `app home` | The accessible names of the app's buttons in that UI language, exactly as the app shows them: `open_settings`, `page`, `details_prefix` (a name that starts with this), `tab_one`, `tab_multi`, `sample_start`, `sample_stop`, `back`, `close_settings`. Only the names a command actually walks to are needed. |
 | `[overlay_pixels]` | `overlay --save` | `bgra = ["KEY", ...]`: overlays whose pixels SteamVR hands back as BGRA. Overlays the app sets as raw pixels are RGBA and need no entry. |
 | `[laser]` | `overlay press` | `pitch_up_deg`: how far the app's laser tilts up from the controller's tip, in degrees. |
 | `[buttons.<KEY>]` | `overlay press --button` | Button name = `[u, v]`, the spot on that overlay in 0..1 from the left and the top. |

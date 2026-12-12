@@ -24,18 +24,27 @@ sergulath watch --overlay MYAPP0                    # watch はオーバーレ�
 
 `--profile` の値が実在するファイルを指していればそのファイルを読み、そうでなければ同梱プロファイルの名前として探します。`sergulath profiles` に出るのは同梱分だけです。
 
+## 使うコマンドの要件を事前に確認する
+
+`profiles check` は SteamVR やアプリを起動せず、実行中の OS の上書きを適用してから検査します。
+
+```sh
+sergulath profiles check --profile ./myapp.toml --for overlay
+sergulath profiles check --profile astarot --for app-status --format json
+sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en --line one
+```
+
+- `overlay` は通常の一覧用に、キーと説明（文字列）が1組以上ある `[overlays]` を確認します。
+- `app-status` は `app.process` と、環境変数 `SERGULATH_APP_EXE` で指定していない場合は `app.exe` を確認します。
+- `caption-sample` は `app.process`、`app.main_window_title` と、指定言語の開始・停止両方の名前を確認します。既定は `--lang ja --line one` です。`tab_one` と `tab_multi` は選んだ方だけが必要です。`back` は必須、`close_settings` は任意です。`[captions]` は不要です。メイン画面が隠れていると、再表示には開始時に `SERGULATH_APP_EXE`、停止時に同変数か `app.exe` が必要です。
+
+出力には対象 OS、項目パス、欠落・型不正などの結果と集計が含まれます。終了コードは適合で 0、要件不足で 1、不明な指定や TOML 構文エラーで 2、読み取り失敗で 4 です。実際の UI 名の一致、実行ファイルの存在、設定の分離は検査しません。
+
 ## 最小のプロファイル
 
-読み取りだけの `overlay` コマンドに必要なのは `[app]` と `[overlays]` だけです：
+通常の `overlay` 一覧には次の表だけで十分です。
 
 ```toml
-name = "My App"
-
-[app]
-process = "myapp.exe"
-exe = "%LOCALAPPDATA%\\MyApp\\myapp.exe"
-main_window_title = "My App"
-
 [overlays]
 MYAPP0 = "main overlay"
 MYAPP1 = "secondary overlay"
@@ -46,7 +55,7 @@ MYAPP1 = "secondary overlay"
 - `process`：タスクマネージャーや `ps` で見るプロセス名。Linux では Windows 表記（小文字化し、`.exe` を付けた形）で比較するので、`myapp.exe` と書けば Linux の `myapp` というプロセスにも合います。
 - `exe`：アプリのインストール先。Windows では `%LOCALAPPDATA%` などの環境変数が展開され、`~` は両 OS で使えます。AppImage や展開しただけのビルドは、実行ごとに `--exe` か環境変数 `SERGULATH_APP_EXE` で渡せます。
 - `main_window_title`：アプリのメイン画面のタイトル。
-- `[overlays]`：アプリがオーバーレイを作るとき OpenVR に渡すキー（`IVROverlay::CreateOverlay`）を、アプリの順序で、短い説明とともに。アプリがオープンソースならコードからキーを探せます。そうでなければ、アプリを動かしながらオーバーレイを一覧し、大きさと位置で対応づけます（`sergulath overlay --placement`）。
+- `[overlays]`：アプリがオーバーレイを作るとき OpenVR に渡すキー（`IVROverlay::CreateOverlay`）を、アプリの順序で、短い説明とともに。アプリがオープンソースならコードからキーを探せます。`sergulath overlay --placement` で照会できるのは既知のキーだけです。
 
 ## スキーマ
 
@@ -60,26 +69,26 @@ MYAPP1 = "secondary overlay"
 
 | キー | 型 | 必要なコマンド | 意味 |
 |---|---|---|---|
-| `process` | 文字列 | `app`、`soak`、`upgrade`、`caption` | 現在のプロセス名。 |
+| `process` | 文字列 | `app`、`soak`、`upgrade`、`caption sample` | 現在のプロセス名。 |
 | `legacy_process` | 文字列のリスト | 同上 | 改名後の旧プロセス名。 |
-| `exe` | 文字列 | `app start`、`caption`、`upgrade` | 実行ファイルのインストール先。 |
+| `exe` | 文字列 | `app status`、`app start`、`app press`、`app type`、`app home`、`caption sample stop`、`upgrade` | 実行ファイルのインストール先。 |
 | `legacy_exe` | 文字列のリスト | 同上 | 旧版のインストール先。`exe` が無ければ順に試す。 |
-| `main_window_title` | 文字列 | `app`、`caption` | メイン画面のタイトル。 |
+| `main_window_title` | 文字列 | `app press`、`app type`、`app home`、`caption sample` | メイン画面のタイトル。 |
 | `log` | 文字列 | `logs` | アプリのログファイル。 |
 | `legacy_log` | 文字列のリスト | `logs` | 旧版のログの場所。 |
-| `other_windows` | リストの表 | `app press`、`caption` | ボタンを探す対象の、メイン画面以外のトップレベル画面。役割ごと：`settings = ["Settings", "設定"]`（UI言語ごとのタイトル）。 |
+| `other_windows` | 文字列またはリストの表 | `app press`、`app type`、`app home`、`caption sample` | ボタンを探す対象の、メイン画面以外のトップレベル画面。役割ごと：`settings = ["Settings", "設定"]`（UI言語ごとのタイトル）。 |
 | `check_settings` | 表 | `app start --fresh`、`upgrade` | 確認用に隔離した設定フォルダーへ最初に入れる設定。初回設定なしで確認を始められるようにするもの。キーはアプリ自身の設定名。 |
 
-どの表にも `[<表>.windows]` か `[<表>.linux]` のサブテーブルを置けます。読み込み時に、動いている OS の値が表自身の値に上書きされ、サブテーブルは取り除かれます。同梱プロファイルは Linux のインストール先とログの場所に `[app.linux]` を使っています。
+トップレベルの各表には `[<表>.windows]` か `[<表>.linux]` のサブテーブルを置けます。読み込み時に、動いている OS の値が表自身の値に上書きされ、サブテーブルは取り除かれます。同梱プロファイルは Linux のインストール先とログの場所に `[app.linux]` を使っています。
 
 任意の節：
 
 | 節 | 使うコマンド | 中身 |
 |---|---|---|
-| `[overlays]` | `overlay`、`soak`、`suite` | オーバーレイのキー＝説明。アプリの順序で。 |
+| `[overlays]` | `overlay` | オーバーレイのキー＝説明。アプリの順序で。 |
 | `[legacy_overlays]` | `overlay --legacy` | 同じく、旧版のキー。 |
-| `[captions]` | `caption` | `one = "KEY"` と `multi = "KEY"`：1行字幕と複数行字幕がどのオーバーレイか。 |
-| `[ui.<言語>]` | `caption sample`、`app press` | その UI 言語でのボタンのアクセシビリティ名。アプリの表示どおり正確に。`open_settings`、`page`、`details_prefix`（この文字列で始まる名前）、`tab_one`、`tab_multi`、`sample_start`、`sample_stop`、`back`、`close_settings`。コマンドが実際にたどる名前だけでよい。 |
+| `[captions]` | `caption check` | `one = "KEY"` と `multi = "KEY"`：1行字幕と複数行字幕がどのオーバーレイか。 |
+| `[ui.<言語>]` | `caption sample`、`app home` | その UI 言語でのボタンのアクセシビリティ名。アプリの表示どおり正確に。`open_settings`、`page`、`details_prefix`（この文字列で始まる名前）、`tab_one`、`tab_multi`、`sample_start`、`sample_stop`、`back`、`close_settings`。コマンドが実際にたどる名前だけでよい。 |
 | `[overlay_pixels]` | `overlay --save` | `bgra = ["KEY", ...]`：SteamVR が画素を BGRA で返すオーバーレイ。生の画素で設定されたオーバーレイは RGBA で、記載は要らない。 |
 | `[laser]` | `overlay press` | `pitch_up_deg`：アプリのレーザーがコントローラーの先端から何度上を向くか。 |
 | `[buttons.<キー>]` | `overlay press --button` | ボタン名＝`[u, v]`。そのオーバーレイ上の位置を、左と上から 0..1 で。 |

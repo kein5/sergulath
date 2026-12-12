@@ -45,12 +45,19 @@ def load(name: str) -> dict:
     `--profile profiles/myapp.toml`); see docs/profiles.md for the schema. A name that is
     neither a bundled profile nor an existing file raises FileNotFoundError.
     """
+    import stat
     from pathlib import Path
 
     candidate = Path(name)
-    if candidate.is_file():
+    try:
+        is_file = stat.S_ISREG(candidate.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        is_file = False
+    if is_file:
         text = candidate.read_text(encoding="utf-8")
     else:
+        if name not in names():
+            raise FileNotFoundError(name)
         text = resources.files(__package__).joinpath(f"{name}.toml").read_text(encoding="utf-8")
     return for_platform(tomllib.loads(text))
 

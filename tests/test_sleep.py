@@ -34,6 +34,7 @@ class SleepTest(unittest.TestCase):
         self.enterContext(mock.patch.object(settings, "settings_file", return_value=self.path))
         self.enterContext(mock.patch.object(steamvr_status, "read_status", return_value=steamvr_status.Status(version="2")))
         self.enterContext(mock.patch.object(steamvr, "running_processes", return_value=set()))
+        self.enterContext(mock.patch.object(steamvr, "missing_processes", return_value=[]))
         self.client = self.enterContext(mock.patch.object(steamvr, "background_client"))
         vr = self.client.return_value.__enter__.return_value
         vr.VRSystem.return_value.getStringTrackedDeviceProperty.return_value = "Test HMD"
@@ -190,7 +191,8 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(settings.read(), self.original)
 
     def test_same_second_changes_keep_independent_snapshots(self):
-        with mock.patch.object(settings.time, "strftime", return_value="20261213T000000"):
+        with mock.patch.object(settings.time, "time_ns", return_value=1800000000000000000), \
+                mock.patch.object(settings.uuid, "uuid4", side_effect=[mock.Mock(hex="ffff"), mock.Mock(hex="aaaa")]):
             _, first = settings.apply({sleep.SCREEN: 600}, self.path)
             _, second = settings.apply({sleep.SCREEN: 900}, self.path)
         self.assertNotEqual(first, second)
@@ -212,6 +214,31 @@ class SleepTest(unittest.TestCase):
             self.assertEqual(invoke(["settings", "restore"])[0], 0)
         self.assertEqual(settings.get(settings.read(), sleep.SCREEN), 600)
         self.assertEqual(settings.pending(), [first])
+
+    def test_legacy_cli_cannot_join_active_or_pending_sleep_lease(self):
+        def legacy_owner():
+            return json.loads(lock.lease_file().read_text(encoding="utf-8"))["owner"]
+
+        with lock.steamvr("sleep run"):
+            self.assertNotEqual(legacy_owner(), lock.owner())
+            _, saved = settings.apply({sleep.PAUSE: False}, self.path, label="sleep")
+            lock.hold("sleep", saved)
+        self.assertNotEqual(legacy_owner(), lock.owner())
+        self.assertEqual(lock.read()["owner"], lock.owner())
+        self.assertEqual(invoke(["settings", "restore", "--restart"])[0], 0)
+        with lock.steamvr("settings set"):
+            self.assertEqual(legacy_owner(), lock.owner())
+
+    def test_runtime_dies_during_restart_keeps_recovery_pending(self):
+        with mock.patch.object(steamvr, "missing_processes", side_effect=[[], ["vrserver.exe"], ["vrcompositor.exe"]]):
+            code, rows, err = invoke(RUN)
+            self.assertEqual(code, 4)
+            self.assertFalse(rows[-1]["restored"])
+            self.assertIn("vrserver.exe", err)
+            saved, = settings.pending()
+            self.assertEqual(invoke(["settings", "restore", "--restart"])[0], 4)
+            self.assertEqual(settings.pending(), [saved])
+        self.assertEqual(invoke(["settings", "restore", "--restart"])[0], 0)
 
     def test_readback_mismatch_keeps_snapshot(self):
         def rewrite():

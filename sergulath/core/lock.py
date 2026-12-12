@@ -100,7 +100,12 @@ def alive(pid: int) -> bool:
 
 def read() -> dict | None:
     try:
-        return json.loads(lease_file().read_text(encoding="utf-8"))
+        lease = json.loads(lease_file().read_text(encoding="utf-8"))
+        if not isinstance(lease, dict):
+            return None
+        if isinstance(lease.get("owner"), dict) and "sleep_owner" in lease["owner"]:
+            lease["owner"] = lease["owner"]["sleep_owner"]
+        return lease
     except (OSError, ValueError):
         return None
 
@@ -122,6 +127,10 @@ def _write(lease: dict | None) -> None:
         path.unlink(missing_ok=True)
         return
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Older clients share leases whenever the on-disk owner equals their string
+    # owner. A tagged owner keeps those clients out until verified recovery.
+    if sleep_snapshot(lease) or (lease.get("pids") and lease.get("command") in ("sleep run", "sleep restore")):
+        lease = {**lease, "owner": {"sleep_owner": lease["owner"]}}
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(lease, indent=2, ensure_ascii=False), encoding="utf-8")
     temporary.replace(path)

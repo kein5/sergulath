@@ -117,7 +117,12 @@ def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: st
     # Sort by creation time and isolate both staged and published files across processes.
     stamp = time.time_ns()
     prefix = time.strftime("%Y%m%dT%H%M%S", time.localtime(stamp // 10**9))
-    name = f"{prefix}_{stamp % 10**9:09d}_{uuid.uuid4().hex}"
+    tick = f"{prefix}_{stamp % 10**9:09d}_"
+    # Even separate CLI processes can see the same clock tick. Keep the UUID for
+    # independent staging, but order successive changes before comparing UUIDs.
+    prior = (p.name[len(tick):].partition("_")[0] for p in snapshot_dir.glob(f"{tick}*"))
+    sequence = 1 + max((int(n) for n in prior if len(n) == 10 and n.isascii() and n.isdigit()), default=0)
+    name = f"{tick}{sequence:010d}_{uuid.uuid4().hex}"
     snapshot = snapshot_dir / (name + (f"-{label}" if label else "") + ".json")
     record = {"file": str(path), "taken": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "changes": [c.to_dict() for c in done]}
     suspect = virtual_before(record)

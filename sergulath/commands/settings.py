@@ -60,6 +60,9 @@ def _start(timeout):
 
 def restart_and_verify(path, changes, *, timeout=None):
     _start(timeout)
+    missing = steamvr.missing_processes()
+    if missing:
+        raise RuntimeError("SteamVR exited during startup, missing " + ", ".join(missing))
     if not path.is_file():
         raise RuntimeError(f"settings file missing after restart: {path}")
     data = settings.read(path)

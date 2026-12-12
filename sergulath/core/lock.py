@@ -208,6 +208,8 @@ def live(lease: dict | None) -> dict | None:
     lease = {**lease, "pids": pids, "holds": holds, "unverified_pids": uncertain,
             "tokens": {str(pid): tokens[str(pid)] for pid in pids if str(pid) in tokens},
             "starts": {str(pid): starts[str(pid)] for pid in pids if str(pid) in starts}}
+    if lease.get("registration_pid") not in pids:
+        lease.pop("registration_pid", None)
     if lease.get("input_pid") not in pids:
         lease.pop("input_pid", None)
     if not set(pids).difference(lease.get("suite_parents", [])):
@@ -314,6 +316,11 @@ def acquire(command: str, token: str | None = None) -> dict:
                 raise Busy(lease)
             lease["suite_parents"] = lease["pids"].copy()
             lease["suite_id"] = uuid.uuid4().hex
+        # Same-folder lease sharing must not race a registration check or cleanup.
+        if command in ("driver register", "driver unregister", "driver run", "hmd on", "hmd off", "hmd run"):
+            if lease.get("registration_pid") is not None:
+                raise Busy(lease)
+            lease["registration_pid"] = os.getpid()
         # Holding the same lease does not make it safe to interleave a down
         # with another click's state check and finally-up.
         if command.startswith("controller ") or command == "overlay press":

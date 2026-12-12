@@ -32,7 +32,7 @@ These commands can start SteamVR through Steam:
 Only with --restart:
   {", ".join(STEAMVR_RESTARTS)}
 Suite steps and child commands can invoke these commands too.
-driver run and hmd run pass through the child command's exit code."""
+driver run and hmd run pass through the child's exit code unless --strict-restore reports recovery failure (4)."""
 
 
 def build_parser() -> argparse.ArgumentParser:

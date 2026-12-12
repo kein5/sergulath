@@ -101,14 +101,17 @@ class ExitCodesTest(unittest.TestCase):
         ja = [f"`{code}` {japanese}" for code, _, japanese in EXIT_CODES]
         children = [f"`{name}`" for name in CHILD_CODES]
         english = ("Exit codes are " + ", ".join(en[:-1]) + " and " + en[-1] + ". "
-                   + " and ".join(children) + " pass through the child command’s exit code.")
+                   + " and ".join(children) + " pass through the child command’s exit code by default.")
         japanese = ("終了コードは " + "、".join(ja) + "です。"
-                    + " と ".join(children) + " は子コマンドの終了コードを返します。")
+                    + " と ".join(children) + " は既定で子コマンドの終了コードを返します。")
         for readme, suffix, expected in zip(READMES, ("", ".ja"), (english, japanese)):
             for path in (readme, ROOT / f"docs/troubleshooting{suffix}.md"):
                 with self.subTest(path=path):
                     paragraphs = path.read_text(encoding="utf-8").split("\n\n")
-                    self.assertTrue(any(expected in " ".join(p.split()) for p in paragraphs), expected)
+                    paragraph = next((" ".join(p.split()) for p in paragraphs if expected in " ".join(p.split())), "")
+                    self.assertIn(expected, paragraph)
+                    self.assertIn("`--strict-restore`", paragraph)
+                    self.assertIn("`child_exit`", paragraph)
 
     def test_public_codes(self):
         self.assertEqual(_run(["profiles"])[0], 0)
@@ -130,6 +133,7 @@ class SteamVRLaunchTest(unittest.TestCase):
         self.enterContext(mock.patch.object(cli.lock, "read", return_value=None))
         self.enterContext(mock.patch.object(cli.lock, "unhold"))
         self.snapshot = mock.Mock()
+        self.snapshot.name = "test-hmd.json"
         self.enterContext(mock.patch.object(settings, "settings_file"))
         self.enterContext(mock.patch.object(settings, "apply", return_value=([], self.snapshot)))
         self.enterContext(mock.patch.object(settings, "restore", return_value=[]))
@@ -180,6 +184,11 @@ class SteamVRLaunchTest(unittest.TestCase):
                 continue  # covered with the stopped read-only commands above
             with self.subTest(command=command):
                 self.latest.return_value = self.snapshot if command == "view close" else None
+                if command == "hmd run":
+                    self.latest.side_effect = [None, None, self.snapshot]
+                    self.enterContext(mock.patch.object(settings, "check_restorable"))
+                else:
+                    self.latest.side_effect = None
                 self.start.reset_mock()
                 argv = command.split() + (["--", "child"] if command == "hmd run" else [])
                 code, _, err = _run(argv)
@@ -191,6 +200,7 @@ class SteamVRLaunchTest(unittest.TestCase):
             "settings set", "settings restore", "driver register", "driver unregister", "driver run", "sleep run",
         ])
         self.enterContext(mock.patch.object(driver, "register"))
+        self.enterContext(mock.patch.object(driver, "is_registered", side_effect=[False, True] * 2))
         self.enterContext(mock.patch.object(driver, "unregister"))
         self.enterContext(mock.patch.object(driver_command, "_status_record", return_value={}))
         self.enterContext(mock.patch.object(driver_command, "_status_text", return_value=""))

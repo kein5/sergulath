@@ -357,9 +357,11 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
     def execute(step):
         nonlocal hmd_snapshot, uses_hmd, restored_hmd, registered_here
         if active and restored_hmd and invokes(step.run, "driver", "register") and not driver.is_registered():
+            step.expected_hmd = restored_hmd.name
             try:
                 return run_step(step, log)
             finally:
+                step.expected_hmd = ""
                 # Registration may have succeeded even if a requested restart failed.
                 registered_here = driver.is_registered()
         if active and invokes(step.run, "hmd", "on"):

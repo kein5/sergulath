@@ -9,25 +9,25 @@
       tracking universe and has none for the null headset's, so it would open Room Setup at
       every start: `hmd on` also adds a 2 x 2 m standing play area for that universe to
       chaperone_info.vrchap (after a snapshot), and `hmd off` takes it out again.
-  hmd off       Restore the snapshots, remove the virtual controllers, restart SteamVR.
+  hmd off       Restore the snapshots, remove our own registration, restart SteamVR.
   hmd status    Which headset SteamVR uses, and whether a virtual-headset snapshot is pending.
   hmd run [--with-driver] -- CMD ...
-      hmd on, run CMD, hmd off, also when CMD fails or is interrupted (exit code: CMD's).
+      hmd on, run CMD, hmd off, also when CMD fails. Interrupted runs leave registration for manual review.
 
 While the virtual headset is on, the real headset is not SteamVR's headset: a Steam Frame shows
-nothing from the PC. `hmd off` (or `settings restore --restart`) brings it back.
+nothing from the PC. `hmd off` brings it back.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
-import subprocess
-import sys
 import uuid
+from pathlib import Path
 
 from .. import output
-from ..core import chaperone, driver, lock, settings, steamvr
+from ..core import chaperone, driver, lock, registration, settings, steamvr
+from ._run import with_recovery
 
 NAME = "hmd"
 HELP = "a virtual headset (the null driver) for unattended checks, with a snapshot and restore"
@@ -42,6 +42,7 @@ def add_arguments(parser) -> None:
         p.add_argument("--window", nargs=4, type=int, default=[0, 0, 480, 270], metavar=("X", "Y", "W", "H"),
                        help="the null driver's desktop window (default 0 0 480 270)")
         if name == "run":
+            p.add_argument("--strict-restore", action="store_true", help="return 4 if recovery fails")
             p.add_argument("command", nargs="+", help="the command to run, after --")
         else:
             p.add_argument("--suite-hmd-v1", action="store_true", help=argparse.SUPPRESS)
@@ -60,7 +61,7 @@ def changes(window: list[int]) -> dict:
             "driver_null.windowWidth": w, "driver_null.windowHeight": h}
 
 
-def switch_on(window: list[int], with_driver: bool) -> None:
+def switch_on(window: list[int], with_driver: bool, *, deferred: bool = True) -> Path:
     if with_driver:  # before anything changes
         driver.require_supported()
     if settings.latest_snapshot(label=LABEL):
@@ -75,6 +76,7 @@ def switch_on(window: list[int], with_driver: bool) -> None:
             "pending here: another checkout's `hmd on`, or one that did not finish. Nothing was changed. "
             "Run `sergulath hmd off` where it was turned on"
             + (f", or `sergulath settings restore --snapshot {clean}`" if clean else "") + ", then try again")
+    registration.require_absent()
     token = os.environ.pop("SERGULATH_HMD_TOKEN", "")
     if token:
         token = uuid.UUID(hex=token).hex
@@ -86,7 +88,7 @@ def switch_on(window: list[int], with_driver: bool) -> None:
         marker.touch(exist_ok=False)
     try:
         driver.quit_steamvr()
-        settings.apply(changes(window), settings.settings_file(), label=label, reserve=True)
+        _, snapshot = settings.apply(changes(window), settings.settings_file(), label=label, reserve=True)
     except (Exception, KeyboardInterrupt):
         # No snapshot means the suite cannot safely call hmd off. Undo only our stop.
         if was_running and not settings.latest_snapshot(label=LABEL):
@@ -99,34 +101,59 @@ def switch_on(window: list[int], with_driver: bool) -> None:
         raise
     # A play area for the null headset's universe, so SteamVR does not open Room Setup.
     chaperone.ensure_universe(chaperone.NULL_UNIVERSE, label=LABEL)
-    if with_driver:
-        driver.register()
-    driver.start_steamvr()
-    if with_driver:
-        driver.wait_loaded()
+    added = registration.add(str(snapshot.resolve())) if with_driver else None
+    try:
+        driver.start_steamvr()
+        if with_driver:
+            driver.wait_loaded()
+    except Exception:
+        # A failed start still leaves an explicit on/off session to recover.
+        if deferred and added:
+            registration.hand_over(added)
+        raise
+    if deferred and added:
+        registration.hand_over(added)
+    return snapshot
 
 
-def switch_off() -> tuple[list, list[dict]]:
+def switch_off(*, expected: str = "", deferred: bool = True, remove_driver: bool = True) -> tuple[list, list[dict]]:
     """Restore the real headset; return the settings and the chaperone universes put back."""
     snapshot = settings.latest_snapshot(label=LABEL)
-    expected = os.environ.pop("SERGULATH_EXPECTED_HMD", "")
+    expected = expected or os.environ.pop("SERGULATH_EXPECTED_HMD", "")
     if expected:
         # Recheck inside the child and use this exact path for restore. A prior
         # settings-only restore can leave the play area and registration pending.
         if snapshot is not None and snapshot.name != expected:
-            raise RuntimeError("HMD snapshot changed since suite setup; refusing to restore another session")
+            raise RuntimeError("HMD snapshot changed since setup; refusing to restore another session")
         if snapshot is None and not (settings.SNAPSHOTS / expected).with_suffix(".restored.json").is_file():
-            raise RuntimeError("suite HMD snapshot is missing; refusing to change SteamVR")
+            raise RuntimeError("HMD snapshot is missing; refusing to change SteamVR")
     if snapshot:
         settings.check_restorable(snapshot)  # before SteamVR stops: a suspect snapshot changes nothing
+    target = snapshot or (settings.SNAPSHOTS / expected if expected else None)
+    if not target:
+        restored = settings.clean_restored(LABEL)
+        if restored:
+            target = restored.with_name(restored.name.removesuffix(".restored.json") + ".json")
+    owned = False
+    error = None
+    if target and remove_driver:
+        try:
+            owned = registration.claim(str(target.resolve()), deferred=deferred, optional=deferred)
+        except (OSError, RuntimeError) as exc:
+            # A missing or uncertain receipt must not block settings recovery.
+            error = exc
     driver.quit_steamvr()
     undone = []
     if snapshot:
         undone = settings.restore(snapshot)
     universes = [chaperone.restore_universe(p) for p in reversed(chaperone.universe_pending(label=LABEL))]
-    if driver.is_registered():
-        driver.unregister()
-    driver.start_steamvr()
+    try:
+        if owned and driver.is_registered():
+            driver.unregister()
+    finally:
+        driver.start_steamvr()
+    if error:
+        raise error
     lock.unhold(LABEL)
     return undone, universes
 
@@ -178,21 +205,20 @@ def run(args) -> int:
                     f"universe(s); headset: {record['headset'] or 'none'}", args.format)
         return output.OK
     # run
-    command = args.command
-    if command and command[0] == "sergulath":
-        command = [sys.executable, "-m", "sergulath", *command[1:]]
     if settings.latest_snapshot(label=LABEL):
         output.note("a virtual-headset snapshot is still pending; run `sergulath hmd off` first")
         return output.FAILED
-    switched = False
-    try:
-        switch_on(args.window, args.with_driver)
-        switched = True
-        return subprocess.run(command).returncode
-    finally:
-        try:
-            # switch_on handles recovery itself before a snapshot exists.
-            if switched or settings.latest_snapshot(label=LABEL):
-                switch_off()
-        except Exception as e:  # noqa: BLE001 - say so loudly: the real headset must come back
-            output.note(f"could not restore the real headset ({e}); run `sergulath hmd off`")
+    switched = None
+
+    def setup():
+        nonlocal switched
+        switched = switch_on(args.window, args.with_driver, deferred=False)
+
+    def recover(interrupted):
+        if switched or settings.latest_snapshot(label=LABEL):
+            switch_off(expected=switched.name if switched else "", deferred=False,
+                       remove_driver=args.with_driver and not interrupted)
+            if interrupted and args.with_driver:
+                raise RuntimeError("interrupted, leaving any registration in place")
+
+    return with_recovery(args, setup, recover, "Check `sergulath driver status` and run `sergulath hmd off`.")

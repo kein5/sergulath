@@ -56,6 +56,32 @@ class AppIsolation(unittest.TestCase):
             self.assertNotIn(secret, out.getvalue() + err.getvalue())
         return code, out.getvalue()
 
+    def test_verify_requires_new_shell_and_core_evidence(self):
+        self.profile.write_text(APP + DECLARATION)
+        stale = self.folder / "logs"
+        stale.mkdir(parents=True)
+        (stale / "startup.log").write_text("ASTAROT startup began")
+        (stale / "process.log").write_text("old")
+        for shell, core in ((False, False), (True, False), (False, True), (True, True)):
+            def spawn(*args, env, **kwargs):
+                settings = Path(env["ASTAROT_CONFIG_DIR"])
+                self.assertEqual(settings.parent, self.folder)
+                self.assertTrue((settings / "config.json").exists())
+                logs = settings / "logs"
+                logs.mkdir()
+                if shell:
+                    (logs / "startup.log").write_text("[123] ASTAROT startup began")
+                if core:
+                    (logs / "process.log").write_text("private contents")
+                return self.spawn.return_value
+
+            self.spawn.side_effect = spawn
+            code, out = self.start(*self.directory, "--fresh", "--require-isolation",
+                                   "--verify-isolation", "--format", "json")
+            self.assertEqual(code, 0 if shell and core else 4)
+            self.assertEqual(json.loads(out)["isolation"]["verified"], shell and core)
+            self.assertNotIn("private contents", out)
+
     def test_profile_and_legacy_seed_the_same_config_and_child_environment(self):
         expected = {
             "ASTAROT_CONFIG_DIR": self.folder, "VRCT_CONFIG_DIR": self.folder,

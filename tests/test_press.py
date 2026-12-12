@@ -51,6 +51,36 @@ class WristTest(unittest.TestCase):
             code = cli.main(step.run[1:])
         return code == 0 and suite.json_matches(stdout.getvalue(), step.json)
 
+    def test_held_button_is_not_released_by_unrelated_click(self):
+        driver.state.return_value["right"]["buttons"]["trigger"] = True
+        with contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["controller", "button", "--hand", "right", "--button", "trigger"])
+        self.assertNotEqual(code, 0)
+        self.send.assert_not_called()
+
+    def test_installed_hmd_launcher_must_accept_suite_protocol(self):
+        step = suite.Step(run=[str(Path.cwd() / "sergulath.exe"), "hmd", "on"])
+        step.hmd_token = "a" * 32
+        with patch("subprocess.run", return_value=SimpleNamespace(returncode=2, stdout="", stderr="old")) as child:
+            self.assertFalse(suite.run_step(step).ok)
+        self.assertIn("--suite-hmd-v1", child.call_args.args[0])
+        self.assertEqual(child.call_args.kwargs["env"]["SERGULATH_HMD_TOKEN"], step.hmd_token)
+        for action in ("on", "off"):
+            cli.build_parser().parse_args(["hmd", action, "--suite-hmd-v1"])
+
+    def test_unverified_app_aborts_before_input(self):
+        commands = []
+
+        def run(step, log):
+            commands.append(step.run)
+            failed = "--verify-isolation" in step.run
+            return suite.StepResult(step.run, 4 if failed else 0, not failed, "unverified")
+
+        with patch.object(suite, "run_step", run):
+            results, _ = suite.run_suite(self.plan, only=["E16"])
+        self.assertEqual(results[0].status, suite.ERROR)
+        self.assertFalse(any(cmd[1] in ("hmd", "controller", "overlay") for cmd in commands))
+
     def test_both_transitions(self):
         def toggle(line, **kwargs):
             if line == "button right trigger 1":

@@ -227,7 +227,11 @@ def run_step(step: Step, log=None) -> StepResult:
         env = {**os.environ, "SERGULATH_HMD_TOKEN": step.hmd_token} if step.hmd_token else None
         if step.expected_hmd:
             env = {**os.environ, "SERGULATH_EXPECTED_HMD": step.expected_hmd}
-        done = subprocess.run(command(step.run), env=env, capture_output=True, text=True, encoding="utf-8",
+        argv = command(step.run)
+        if step.hmd_token or step.expected_hmd:
+            # Older launchers must fail argument parsing before touching SteamVR.
+            argv.append("--suite-hmd-v1")
+        done = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=step.timeout)
     except subprocess.TimeoutExpired:
         return StepResult(step.run, None, False, f"timed out after {step.timeout:.0f} s", time.monotonic() - started)

@@ -114,7 +114,14 @@ sergulath suite plan --cases suites/astarot-e2e.toml --only E16
 sergulath suite run --cases suites/astarot-e2e.toml --only E16 --strict-cleanup --record records/suite/E16
 ```
 
-The run restarts the app with isolated settings and switches SteamVR to the virtual headset.
+The virtual phase uses `app start --require-isolation --verify-isolation --fresh`.
+It creates a new `run-*` directory under `records/suite/app-vr` and requires a live launch PID,
+the ASTAROT startup entry in its private `logs/startup.log` and a nonempty core `logs/process.log`.
+These are evidence that the shell and core use the new settings folder. They cannot verify
+every individual setting. Missing evidence stops setup before HMD switching or controller input.
+The launch record reports `isolation.verified` in JSON and omits log contents. The run directory
+is retained for inspection. Use matching CLI versions for HMD setup and teardown. Older
+launchers reject the suite's HMD protocol flag before switching SteamVR.
 After tracking and dashboard checks it shows the launcher, allows six seconds for the intro,
 then checks the measured ray after 0.4 s and again after 1.5 s of hover. Each 0.3 s press
 requires an opposite starting state and an OpenVR visibility change within three seconds of

@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import tempfile
 import time
 from pathlib import Path
 
@@ -55,6 +56,8 @@ def add_arguments(parser) -> None:
     output.add_format(status)
     start = sub.add_parser("start", help="start the app")
     start.add_argument("--profile", default=argparse.SUPPRESS, metavar="FILE", help="bundled profile name or TOML path")
+    start.add_argument("--verify-isolation", action="store_true",
+                       help="start ASTAROT in a new subfolder of DIR and require fresh shell and core logs")
     start.add_argument("--require-isolation", action="store_true",
                        help="require --settings-dir and an explicit [app.isolation] declaration")
     start.add_argument("--exe", metavar="FILE", help="executable to start instead of the profile's (or SERGULATH_APP_EXE)")
@@ -197,6 +200,21 @@ def _settings_folder(directory: str) -> Path:
     return folder
 
 
+def _isolation_evidence(folder: Path) -> bool:
+    # Both shells write startup.log in the settings folder. The core writes
+    # process.log alongside the config it loaded. Never emit either log.
+    startup = folder / "logs" / "startup.log"
+    process = startup.with_name("process.log")
+    try:
+        for path in (startup, process):
+            if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
+                return False
+        with startup.open("rb") as stream:
+            return b"ASTAROT startup began" in stream.read(65536) and process.stat().st_size > 0
+    except OSError:
+        return False
+
+
 def _start(args) -> int:
     try:
         profile = profiles.load(args.profile)
@@ -210,6 +228,8 @@ def _start(args) -> int:
         return output.USAGE
     try:
         mapping, config_format = app_core.isolation_settings(info)
+        if args.verify_isolation and not (args.require_isolation and args.fresh):
+            raise ValueError("--verify-isolation requires --require-isolation and --fresh")
         if not args.settings_dir and (args.require_isolation or args.fresh or args.set):
             raise ValueError("--require-isolation, --fresh and --set need --settings-dir: the user's own settings are never written")
         if args.settings_dir == "" or args.exe == "" or not math.isfinite(args.wait) or args.wait < 0:
@@ -238,6 +258,9 @@ def _start(args) -> int:
     if args.settings_dir:
         try:
             folder = _settings_folder(args.settings_dir)
+            if args.verify_isolation:
+                folder.mkdir(parents=True, exist_ok=True)
+                folder = Path(tempfile.mkdtemp(prefix="run-", dir=folder))
         except ValueError as exc:
             output.note(str(exc))
             return output.USAGE
@@ -265,8 +288,17 @@ def _start(args) -> int:
     while time.monotonic() < deadline and started.pid not in pids(target_process):
         time.sleep(0.3)
     running = started.pid in pids(target_process)
+    if args.verify_isolation:
+        while running and not _isolation_evidence(folder) and time.monotonic() < deadline:
+            time.sleep(0.2)
+            running = started.pid in pids(target_process)
+        isolation["verified"] = running and _isolation_evidence(folder)
+        if not isolation["verified"]:
+            output.note("could not confirm ASTAROT settings use from fresh startup and process logs")
     description = " ".join([isolation["method"], *isolation["variables"]])
+    if args.verify_isolation:
+        description += f" verified={isolation['verified']}"
     output.emit({"started": running, "pid": started.pid, "process": target_process, "isolation": isolation},
                 f"{'started' if running else 'did not start'} {target_process} ({started.pid})"
                 + f" isolation: {description}", args.format)
-    return output.OK if running else output.FAILED
+    return output.OK if running and isolation.get("verified", True) else output.FAILED

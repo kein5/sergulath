@@ -51,7 +51,7 @@ teardown = [
 [phase.virtual]
 setup = [
     ["sergulath", "app", "stop"],
-    ["sergulath", "app", "start", "--settings-dir", "records/suite/app-vr", "--fresh", "--set", "OVERLAY_VR_PANEL=true"],
+    ["sergulath", "app", "start", "--settings-dir", "records/suite/app-vr", "--require-isolation", "--verify-isolation", "--fresh", "--set", "OVERLAY_VR_PANEL=true"],
     ["sergulath", "hmd", "on", "--with-driver", "--window", "0", "0", "1920", "1080"],
     ["sergulath", "steamvr", "wait", "--until", "tracking", "--timeout", "90"],
     ["sergulath", "controller", "connect", "--hand", "left"],

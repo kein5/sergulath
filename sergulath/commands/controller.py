@@ -88,6 +88,12 @@ def _holding_to_show(openvr, key: str, distance: float, below: float):
     return aim.holder_for(placement.to_rows(relative), aim.facing(spot, eye))
 
 
+def _click(hand, button, hold):
+    if driver.state()[hand]["buttons"][button]:
+        raise driver.DriverError(f"{hand} {button} is already held")
+    driver.click(hand, button, hold)
+
+
 def dashboard_open(openvr) -> bool:
     return bool(openvr.IVROverlay().isDashboardVisible())
 
@@ -99,7 +105,7 @@ def _dashboard(args) -> int:
         if args.dashboard_action == "close" and before:
             # SteamVR keeps the system button for itself: a click toggles the dashboard.
             driver.send(f"connect {args.hand}")
-            driver.click(args.hand, "system", 0.2)
+            _click(args.hand, "system", 0.2)
             deadline = time.monotonic() + 3
             while time.monotonic() < deadline and (after := dashboard_open(openvr)):
                 time.sleep(0.2)
@@ -129,7 +135,7 @@ def run(args) -> int:
         return output.OK
     if args.action == "button":
         if args.state == "click":
-            driver.click(args.hand, args.button, args.hold)
+            _click(args.hand, args.button, args.hold)
         else:
             driver.send(f"button {args.hand} {args.button} {1 if args.state == 'down' else 0}")
         output.emit({"hand": args.hand, "button": args.button, "state": args.state},

@@ -20,6 +20,7 @@ nothing from the PC. `hmd off` (or `settings restore --restart`) brings it back.
 
 from __future__ import annotations
 
+import argparse
 import os
 import subprocess
 import sys
@@ -43,8 +44,10 @@ def add_arguments(parser) -> None:
         if name == "run":
             p.add_argument("command", nargs="+", help="the command to run, after --")
         else:
+            p.add_argument("--suite-hmd-v1", action="store_true", help=argparse.SUPPRESS)
             output.add_format(p)
     off = sub.add_parser("off", help="restore the real headset")
+    off.add_argument("--suite-hmd-v1", action="store_true", help=argparse.SUPPRESS)
     output.add_format(off)
     status = sub.add_parser("status", help="which headset SteamVR uses")
     output.add_format(status)

@@ -327,6 +327,8 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
             on_result(result)
 
     def invokes(argv, tool, action):
+        if argv and Path(argv[0]).name.casefold() in ("sergulath", "sergulath.exe"):
+            return argv[1:3] == [tool, action]
         # Python may be invoked by PATH, a symlink or a platform-specific spelling.
         args = command(argv)[1:]
         while args and args[0].startswith("-") and args[0] not in ("-m", "-c", "--", "-"):
@@ -352,13 +354,15 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                 snapshot = settings.latest_snapshot(label=f"{token}-hmd")
                 if snapshot:
                     hmd_snapshot = snapshot
-                elif marker.exists() and not settings.latest_snapshot(label="hmd"):
-                    # Finish the outstanding shutdown. start alone can mistake a
-                    # server that is still exiting for a healthy running server.
-                    cleanup([["sergulath", "steamvr", "stop"], ["sergulath", "steamvr", "start"]],
-                            "phase_teardown", f"restart after interrupted setup of {active}:", phase=active)
-                if marker.exists():
                     marker.unlink(missing_ok=True)
+                elif marker.exists() and not settings.latest_snapshot(label="hmd"):
+                    # Never mistake a server still shutting down for a successful restart.
+                    for action in ("stop", "start"):
+                        if not cleanup([["sergulath", "steamvr", action]], "phase_teardown",
+                                       f"recovery pending ({marker}) after setup of {active}:", phase=active):
+                            break
+                    else:
+                        marker.unlink(missing_ok=True)
             if outcome.ok and outcome.exit_code == 0 and not snapshot:
                 return StepResult(step.run, 0, False, "hmd on did not leave a restore snapshot")
             return outcome
@@ -378,6 +382,7 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
 
     def cleanup(commands, kind, label, **context):
         interrupted = False
+        ok = True
         for argv in commands:
             try:
                 problem = _run_all([argv], execute)
@@ -387,6 +392,7 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
             except OSError as e:
                 problem = f"{' '.join(argv)}: recording failed: {e}"
             if problem:
+                ok = False
                 problems.append(f"{label} {problem}")
                 if cleanup_errors is not None:
                     cleanup_errors.append({"kind": kind, **context, "problem": problem})
@@ -394,6 +400,7 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                     break
         if interrupted:
             raise KeyboardInterrupt
+        return ok
 
     def teardown_phase(phase):
         commands = suite.phases[phase].teardown

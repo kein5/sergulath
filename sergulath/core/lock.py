@@ -6,6 +6,9 @@ working from different checkouts see each other. It belongs to an *owner*, the w
 folder (or SERGULATH_OWNER): child commands of a suite, or the `hmd off` that follows an `hmd on`
 from the same folder, share it; another folder is refused with exit code 4 and who holds it.
 
+While a suite is running, its child commands inherit its suite ID. Independent commands
+cannot share that lease even in the same folder. The restriction expires with the live pids.
+
 A lease is kept while either
 - a process of the owner is inside a locked command (its pid is alive), or
 - the owner left SteamVR changed on purpose (`hold`): `hmd on`, `view open` and `chaperone
@@ -22,6 +25,7 @@ import json
 import os
 import sys
 import time
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -101,7 +105,10 @@ def live(lease: dict | None) -> dict | None:
     holds = [h for h in lease.get("holds", []) if h.get("snapshot") and Path(h["snapshot"]).is_file()]
     if not pids and not holds:
         return None
-    return {**lease, "pids": pids, "holds": holds}
+    lease = {**lease, "pids": pids, "holds": holds}
+    if not pids:
+        lease.pop("suite_id", None)
+    return lease
 
 
 def _write(lease: dict | None) -> None:
@@ -152,6 +159,16 @@ def acquire(command: str) -> dict:
         if lease is None:
             lease = {"owner": me, "command": command, "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                      "pids": [], "holds": []}
+        # Ordinary same-folder invocations are not part of a running suite.
+        # Claim the entire run under the guard so a concurrent HMD switch
+        # cannot interleave between a snapshot check and restoration.
+        if lease.get("suite_id"):
+            if lease["suite_id"] != os.environ.get("SERGULATH_SUITE_ID"):
+                raise Busy(lease)
+        elif command == "suite run":
+            if lease["pids"]:
+                raise Busy(lease)
+            lease["suite_id"] = uuid.uuid4().hex
         lease["pids"] = [*lease["pids"], os.getpid()]
         lease["command"] = command
         _write(lease)
@@ -171,10 +188,18 @@ def release() -> None:
 @contextmanager
 def steamvr(command: str):
     """Hold the lease while a command changes SteamVR; raises Busy when another owner has it."""
-    acquire(command)
+    lease = acquire(command)
+    previous = os.environ.get("SERGULATH_SUITE_ID")
     try:
+        if command == "suite run":
+            os.environ["SERGULATH_SUITE_ID"] = lease["suite_id"]
         yield
     finally:
+        if command == "suite run":
+            if previous is None:
+                os.environ.pop("SERGULATH_SUITE_ID", None)
+            else:
+                os.environ["SERGULATH_SUITE_ID"] = previous
         release()
 
 

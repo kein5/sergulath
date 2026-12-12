@@ -63,6 +63,22 @@ class LeaseTest(unittest.TestCase):
                 self.assertEqual(len(lock.read()["pids"]), 2)
             self.assertEqual(len(lock.read()["pids"]), 1)
 
+    def test_suite_excludes_independent_same_folder_commands_but_allows_children(self):
+        snapshot = Path(self.dir.name) / "ours-hmd.json"
+        snapshot.touch()
+        with lock.steamvr("suite run"):
+            lock.hold("hmd", snapshot)
+            child = [sys.executable, "-c", "from sergulath.core import lock; lock.acquire('hmd off'); lock.release()"]
+            subprocess.run(child, check=True)
+            with mock.patch.dict(os.environ):
+                del os.environ["SERGULATH_SUITE_ID"]
+                with self.assertRaises(lock.Busy):
+                    lock.acquire("hmd on")
+        # A leftover hold is recoverable by the owner after the suite exits.
+        with lock.steamvr("hmd off"):
+            lock.unhold("hmd")
+        self.assertIsNone(lock.read())
+
     def test_a_dead_holder_without_holds_is_stale(self):
         lock._write({"owner": "B", "command": "steamvr start", "since": "t", "pids": [2 ** 22 + 12345], "holds": []})
         with lock.steamvr("steamvr start"):

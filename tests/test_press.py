@@ -219,6 +219,7 @@ class WristTest(unittest.TestCase):
         case = next(c for c in self.plan.cases if c.id == "E16")
         for steps, snapshots, count in (
             ([off, ["python", "-u", "-m", *on]], [None, Path("first"), None, Path("second"), Path("second")], 2),
+            ([off, [str(Path.cwd() / "sergulath.exe"), *on[1:]]], [None, Path("first"), None, Path("second"), Path("second")], 2),
             ([off, on], [None, Path("first"), None, Path("second"), Path("second")], 2),
             ([["sergulath", "settings", "restore", "--restart"]], [None, Path("first"), None], 1),
             ([off], [None, Path("first")], 1),
@@ -257,6 +258,26 @@ class WristTest(unittest.TestCase):
         with patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt):
             suite.run_suite(self.plan, only=["E16"])
         self.assertFalse(any(cmd in commands for cmd in self.plan.phases["virtual"].teardown))
+
+    def test_recovery_stop_failure_keeps_marker_and_does_not_start(self):
+        commands = []
+
+        def run(step, log):
+            commands.append(step.run)
+            if step.hmd_token:
+                (suite.settings.SNAPSHOTS / f"{step.hmd_token}.stopping").touch()
+                return suite.StepResult(step.run, None, False, "timeout")
+            if step.run[1:] == ["steamvr", "stop"]:
+                return suite.StepResult(step.run, 4, False, "stop failed")
+            return suite.StepResult(step.run, 0, True)
+
+        self.snapshot.side_effect = [None, None, None]
+        errors = []
+        with patch.object(suite, "run_step", run):
+            suite.run_suite(self.plan, only=["E16"], cleanup_errors=errors)
+        self.assertIn("stop failed", errors[0]["problem"])
+        self.assertNotIn(["sergulath", "steamvr", "start"], commands)
+        self.assertEqual(len(list(suite.settings.SNAPSHOTS.glob("*.stopping"))), 1)
 
     def test_timeout_before_snapshot_reports_failed_restart(self):
         commands = []

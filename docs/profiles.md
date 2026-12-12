@@ -104,7 +104,10 @@ On Windows, confirm the left wrist attachment, laser pitch, UV convention and ma
 The baseline uses the 0.6.0-beta.2 ASTAROT3 log spot and a conservative inner rectangle.
 It checks the associated ASTAROT2 panel only. It cannot certify other handlers or identify a new panel.
 Use an exclusive session with no existing driver registration or other controller clients.
-Even `--dry-run` connects and moves the hand.
+During a suite run, independent commands requiring the SteamVR lease are blocked even
+from the same folder. Suite children inherit access. Even `--dry-run` connects and moves the hand.
+If interrupted setup leaves a `.stopping` marker, check the reported cleanup error and
+finish stopping SteamVR before starting it again. The marker records an incomplete recovery.
 
 ```sh
 sergulath suite plan --cases suites/astarot-e2e.toml --only E16

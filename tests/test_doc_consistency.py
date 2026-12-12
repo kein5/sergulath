@@ -70,6 +70,15 @@ class ExamplesTest(unittest.TestCase):
         self.assertTrue(set(READMES) <= sources)
         self.assertTrue(any(path.parent.name == "checks" for path in sources))
 
+    def test_dashboard_close_option_in_both_languages(self):
+        command = "sergulath controller dashboard close --require-input"
+        args = cli.build_parser().parse_args(command.split()[1:])
+        self.assertTrue(args.require_input)
+        for readme, suffix in zip(READMES, ("", ".ja")):
+            for path in (readme, ROOT / f"docs/troubleshooting{suffix}.md"):
+                with self.subTest(path=path):
+                    self.assertIn(command, path.read_text(encoding="utf-8"))
+
     def test_standby_is_internal_udp_only(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
             cli.build_parser().parse_args(["standby", "block"])

@@ -10,6 +10,8 @@
   controller dashboard status|close          SteamVR's dashboard. While it is open (SteamVR opens it
                                             when no game runs) apps get no buttons; close presses the
                                             virtual system button, which toggles it.
+  controller dashboard close --require-input
+                                            Require both a closed dashboard and input for apps.
   controller state                          What the driver holds for both controllers.
 
 Positions are checked by reading the controller back through OpenVR, as an app would.
@@ -58,6 +60,10 @@ def add_arguments(parser) -> None:
     dash = sub.add_parser("dashboard", help="SteamVR's dashboard: while it is open, apps get no buttons")
     dash.add_argument("dashboard_action", choices=("status", "close"), help="status (read-only) or close it")
     dash.add_argument("--hand", choices=("left", "right"), default="right", help="the controller whose system button closes it")
+    dash.add_argument("--require-input", action="store_true",
+                      help="close only: require a closed dashboard and input for apps together within 3 seconds "
+                           "(exit 1 on timeout). By default, closure alone is enough. "
+                           "close 専用。3 秒以内に閉鎖と入力可を同時に確認できなければ終了コード 1。既定は閉鎖のみ。")
     output.add_format(dash)
     state = sub.add_parser("state", help="what the driver holds")
     output.add_format(state)
@@ -98,25 +104,50 @@ def dashboard_open(openvr) -> bool:
     return bool(openvr.IVROverlay().isDashboardVisible())
 
 
+def _wait_for_closed_and_input(openvr) -> tuple[bool, bool, bool]:
+    deadline = time.monotonic() + 3
+    while True:
+        # The dashboard can reopen while apps are waiting for input.
+        opened = dashboard_open(openvr)
+        available = bool(openvr.VRSystem().isInputAvailable())
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return opened, available, False
+        if not opened and available:
+            return opened, available, True
+        time.sleep(min(0.2, remaining))
+        if time.monotonic() >= deadline:
+            return opened, available, False
+
+
 def _dashboard(args) -> int:
+    if args.require_input and args.dashboard_action != "close":
+        output.note("--require-input requires dashboard close")
+        return output.USAGE
     with steamvr.background_client() as openvr:
         before = dashboard_open(openvr)
-        after = before
-        if args.dashboard_action == "close" and before:
+        closing = args.dashboard_action == "close" and before
+        if closing:
             # SteamVR keeps the system button for itself: a click toggles the dashboard.
             driver.send(f"connect {args.hand}")
             _click(args.hand, "system", 0.2)
+        if args.require_input:
+            after, available, met = _wait_for_closed_and_input(openvr)
+        else:
+            after = before
+            if closing:
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline and (after := dashboard_open(openvr)):
+                    time.sleep(0.2)
+            # Apps get buttons again a moment after it closes.
             deadline = time.monotonic() + 3
-            while time.monotonic() < deadline and (after := dashboard_open(openvr)):
+            while not (available := bool(openvr.VRSystem().isInputAvailable())) and time.monotonic() < deadline:
                 time.sleep(0.2)
-        # Apps get buttons again a moment after it closes.
-        deadline = time.monotonic() + 3
-        while not (available := bool(openvr.VRSystem().isInputAvailable())) and time.monotonic() < deadline:
-            time.sleep(0.2)
+            met = not after
     record = {"open_before": before, "open": after, "apps_get_input": available}
     output.emit(record, f"dashboard {'open' if after else 'closed'}" + (" (was open)" if before and not after else "") +
                 f"; apps {'get' if available else 'do not get'} buttons", args.format)
-    return output.OK if not after else output.NOT_MET
+    return output.OK if met else output.NOT_MET
 
 
 def run(args) -> int:

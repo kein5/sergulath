@@ -4,6 +4,16 @@ This guide covers common problems on a first run.
 
 Exit codes are `0` for success, `1` for an unmet check or unavailable feature, `2` for usage errors, `3` when SteamVR is unavailable and `4` for failure. `driver run` and `hmd run` pass through the child command’s exit code.
 
+## The first button press after closing the dashboard is lost
+
+By default, closure alone is enough for success. Before pressing a button, check the exit code of
+
+```sh
+sergulath controller dashboard close --require-input --format json
+```
+
+Continue only on exit 0. SteamVR must report `open: false` and `apps_get_input: true` in the same poll within three seconds. Exit 1 on timeout includes the last poll, so you can see whether the dashboard reopened or input was still unavailable.
+
 ## "SteamVR is not running" (exit 3)
 
 Read-only commands never start SteamVR themselves.

@@ -172,6 +172,8 @@ The virtual controller driver (`driver/`) is a SteamVR driver written in Rust. I
 
 The driver adds a device when it receives a UDP `connect` command. In addition to `controller connect`, both `overlay press` (even with `--dry-run`) and `controller dashboard close` can send this command.
 
+By default, `sergulath controller dashboard close` succeeds once the dashboard closes, even if apps still cannot receive buttons. Before sending a button press, run `sergulath controller dashboard close --require-input` and check for exit 0. It returns 1 if no single poll within three seconds finds the dashboard closed and input available, even if the dashboard was already closed at the start.
+
 ```sh
 sergulath driver build --toolchain 1.100.0-x86_64-pc-windows-gnu   # once; stages build/driver/sergulath
 # (Linux: `sergulath driver build`, which stages bin/linux64/driver_sergulath.so on x86-64 or bin/linuxarm64/driver_sergulath.so on ARM64)

@@ -44,6 +44,56 @@ class ControllerTest(unittest.TestCase):
         self.driver.send.assert_called_once_with("connect left")
         self.driver.click.assert_called_once_with("left", "system", 0.2)
 
+    def test_require_input_already_closed_waits_without_clicking(self):
+        self.vr.IVROverlay.return_value.isDashboardVisible.return_value = False
+        self.vr.VRSystem.return_value.isInputAvailable.side_effect = [False, True]
+        self.clock.monotonic.return_value = 0
+        code, out, _ = _run(["controller", "dashboard", "close", "--require-input", "--format", "json"])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out), {"open_before": False, "open": False, "apps_get_input": True})
+        self.driver.send.assert_not_called()
+        self.driver.click.assert_not_called()
+
+    def test_require_input_waits_for_delayed_close(self):
+        self.vr.IVROverlay.return_value.isDashboardVisible.side_effect = [True, True, False]
+        self.vr.VRSystem.return_value.isInputAvailable.side_effect = [True, True]
+        self.driver.state.return_value = {"right": {"buttons": {"system": False}}}
+        self.clock.monotonic.return_value = 0
+        code, out, _ = _run(["controller", "dashboard", "close", "--require-input", "--format", "json"])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out), {"open_before": True, "open": False, "apps_get_input": True})
+        self.driver.click.assert_called_once_with("right", "system", 0.2)
+
+    def test_require_input_reopened_when_input_returns(self):
+        self.vr.IVROverlay.return_value.isDashboardVisible.side_effect = [True, False, True]
+        self.vr.VRSystem.return_value.isInputAvailable.side_effect = [False, True]
+        self.driver.state.return_value = {"right": {"buttons": {"system": False}}}
+        self.clock.monotonic.side_effect = [0, 0, 0.2, 0.2, 3]
+        code, out, _ = _run(["controller", "dashboard", "close", "--require-input", "--format", "json"])
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out), {"open_before": True, "open": True, "apps_get_input": True})
+        self.driver.click.assert_called_once_with("right", "system", 0.2)
+
+    def test_input_timeout_only_fails_with_require_input(self):
+        self.vr.IVROverlay.return_value.isDashboardVisible.return_value = False
+        self.vr.VRSystem.return_value.isInputAvailable.return_value = False
+        for flags, expected in (([], 0), (["--require-input"], 1)):
+            with self.subTest(flags=flags):
+                self.clock.monotonic.side_effect = [0, 3]
+                code, out, _ = _run(["controller", "dashboard", "close", *flags, "--format", "json"])
+                self.assertEqual(code, expected)
+                self.assertEqual(json.loads(out), {"open_before": False, "open": False, "apps_get_input": False})
+
+    def test_require_input_poll_finishing_after_deadline_fails(self):
+        self.vr.IVROverlay.return_value.isDashboardVisible.return_value = False
+        self.vr.VRSystem.return_value.isInputAvailable.return_value = True
+        self.clock.monotonic.side_effect = [0, 3.1]
+        self.assertEqual(_run(["controller", "dashboard", "close", "--require-input"])[0], 1)
+
+    def test_require_input_rejects_status(self):
+        self.assertEqual(_run(["controller", "dashboard", "status", "--require-input"])[0], 2)
+        steamvr.background_client.assert_not_called()
+
     def test_down_and_up_are_single_transitions(self):
         for state in ("down", "up"):
             code, _, _ = _run(["controller", "button", "--hand", "right", "--button", "menu", "--state", state])

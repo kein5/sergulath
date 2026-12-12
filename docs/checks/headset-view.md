@@ -9,7 +9,7 @@ hand its pixels to another process.
 ```sh
 sergulath hmd on --with-driver --window 0 0 1920 1080
 sergulath controller connect --hand left
-sergulath controller dashboard close
+sergulath controller dashboard close  # add --require-input before sending button presses
 sergulath caption sample start
 sergulath view save --headset --overlay ASTAROT0 --out records/caption.png           # one-line caption, left eye
 sergulath view save --headset --overlay ASTAROT1 --eye right --out records/hand.png  # multi-line, on the hand

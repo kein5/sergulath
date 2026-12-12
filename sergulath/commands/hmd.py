@@ -130,11 +130,7 @@ def switch_off(*, expected: str = "", deferred: bool = True, remove_driver: bool
             raise RuntimeError("HMD snapshot is missing; refusing to change SteamVR")
     if snapshot:
         settings.check_restorable(snapshot)  # before SteamVR stops: a suspect snapshot changes nothing
-    target = snapshot or (settings.SNAPSHOTS / expected if expected else None)
-    if not target:
-        restored = settings.clean_restored(LABEL)
-        if restored:
-            target = restored.with_name(restored.name.removesuffix(".restored.json") + ".json")
+    target = snapshot or (settings.SNAPSHOTS / expected if expected else settings.restored_snapshot_name(LABEL))
     owned = None
     error = None
     if interrupted and remove_driver:
@@ -157,10 +153,11 @@ def switch_off(*, expected: str = "", deferred: bool = True, remove_driver: bool
             raise error
         if owned:
             registration.remove(owned)
-        elif target:
-            registration.check_nested_recovery(target)
+        else:
+            registration.check_restart(target)
     except Exception as exc:
-        raise RuntimeError(f"HMD settings restored. SteamVR remains stopped ({exc}). "
+        restored = "HMD settings restored. " if target else ""
+        raise RuntimeError(f"{restored}SteamVR remains stopped ({exc}). "
                            "Check `sergulath driver status` before restarting") from exc
     driver.start_steamvr()
     lock.unhold(LABEL)

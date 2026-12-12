@@ -66,11 +66,17 @@ def _read() -> dict | None:
     return record if isinstance(record, dict) else None
 
 
-def check_nested_recovery(snapshot: Path) -> None:
+def check_restart(snapshot: Path | None) -> None:
+    """An incomplete temporary registration can block startup even without an HMD session."""
     record = _read()
-    if (record and record.get("parent_hmd") == str(snapshot.resolve())
-            and record.get("removed") is not True and driver.is_registered()):
-        raise RuntimeError("nested driver run left a registration. Verify ownership before manual removal")
+    if not record or record.get("removed") is True:
+        return
+    if record.get("manual") is True and record.get("spent") is not True:
+        return
+    if driver.is_registered():
+        if snapshot and record.get("parent_hmd") == str(snapshot.resolve()):
+            raise RuntimeError("nested driver run left a registration. Verify ownership before manual removal")
+        raise RuntimeError("driver remains registered after incomplete recovery. Verify ownership before manual removal")
 
 
 def manual_change(operation, *, hmd_snapshot: Path | None = None) -> None:

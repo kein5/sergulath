@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -113,7 +114,11 @@ def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: st
     data = read(path)
     done = [Change(key, get(data, key), value) for key, value in changes.items()]
     snapshot_dir.mkdir(parents=True, exist_ok=True)
-    snapshot = snapshot_dir / (time.strftime("%Y%m%dT%H%M%S") + (f"-{label}" if label else "") + ".json")
+    # Sort by creation time and isolate both staged and published files across processes.
+    stamp = time.time_ns()
+    prefix = time.strftime("%Y%m%dT%H%M%S", time.localtime(stamp // 10**9))
+    name = f"{prefix}_{stamp % 10**9:09d}_{uuid.uuid4().hex}"
+    snapshot = snapshot_dir / (name + (f"-{label}" if label else "") + ".json")
     record = {"file": str(path), "taken": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "changes": [c.to_dict() for c in done]}
     suspect = virtual_before(record)
     if suspect:

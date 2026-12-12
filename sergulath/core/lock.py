@@ -165,7 +165,7 @@ def acquire(command: str) -> dict:
             if lease.get("owner") != me:
                 raise Busy(lease)
             if sleep_snapshot(lease):
-                if command not in ("settings restore", "sleep restore") or lease["pids"]:
+                if command != "settings restore" or lease["pids"]:
                     raise Busy(lease)
                 command = "sleep restore"
             exclusive = ("sleep run", "sleep restore")
@@ -200,12 +200,20 @@ def steamvr(command: str):
         release()
 
 
-def hold(label: str, snapshot: Path) -> None:
+def hold(label: str, snapshot: Path, *, recovery: bool = False) -> None:
     """Keep the lease after this command: SteamVR stays changed until `snapshot` is restored."""
     me = owner()
     with _guard():
         lease = read() or {"owner": me, "command": label, "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                            "pids": [], "holds": []}
+        if recovery:
+            # An orphaned sleep snapshot was selected after acquiring a shared lease.
+            # Promote it before stopping SteamVR, while no other command can join.
+            if lease.get("owner") != me or lease["pids"] != [os.getpid()]:
+                raise Busy(lease)
+            if not snapshot.is_file():
+                raise FileNotFoundError(snapshot)
+            lease["command"] = "sleep restore"
         if lease.get("owner") != me:
             return  # acquire() refused another owner already; nothing to add here
         lease["holds"] = [h for h in lease.get("holds", []) if h.get("label") != label] + [

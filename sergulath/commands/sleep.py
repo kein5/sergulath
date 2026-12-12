@@ -16,7 +16,6 @@ import platform
 import signal
 import threading
 import time
-import uuid
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -145,7 +144,7 @@ def _trial(args, values):
         driver.quit_steamvr()
         if settings.virtual_now(settings.read(path)):
             raise RuntimeError("virtual headset settings appeared during shutdown")
-        changes, _ = settings.apply(values, path, label=f"{uuid.uuid4().hex}-sleep", before_publish=remember)
+        changes, _ = settings.apply(values, path, label="sleep", before_publish=remember)
         applied = True
         output.note(f"sleep snapshot: {snapshot}")
         restart_and_verify(path, changes)

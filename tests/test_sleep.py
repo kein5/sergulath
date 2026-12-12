@@ -175,6 +175,44 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(settings.read(), self.original)
         self.assertIsNone(lock.read())
 
+    def test_interrupted_snapshot_cannot_replace_another_staged_record(self):
+        def interrupt(path):
+            raise KeyboardInterrupt
+
+        def overlap(path):
+            with self.assertRaises(KeyboardInterrupt):
+                settings.apply({sleep.PAUSE: False}, self.path, before_publish=interrupt)
+
+        with mock.patch.object(settings.time, "strftime", return_value="20261213T000000"):
+            _, first = settings.apply({sleep.SCREEN: 600}, self.path, before_publish=overlap)
+        self.assertEqual(settings.pending(), [first])
+        settings.restore(first)
+        self.assertEqual(settings.read(), self.original)
+
+    def test_same_second_changes_keep_independent_snapshots(self):
+        with mock.patch.object(settings.time, "strftime", return_value="20261213T000000"):
+            _, first = settings.apply({sleep.SCREEN: 600}, self.path)
+            _, second = settings.apply({sleep.SCREEN: 900}, self.path)
+        self.assertNotEqual(first, second)
+        self.assertEqual(settings.latest_snapshot(), second)
+        settings.restore(second)
+        self.assertEqual(settings.get(settings.read(), sleep.SCREEN), 600)
+        settings.restore(first)
+        self.assertEqual(settings.read(), self.original)
+
+    def test_default_restore_selects_after_acquiring_lease(self):
+        _, first = settings.apply({sleep.SCREEN: 600}, self.path)
+        acquire = lock.acquire
+
+        def intervening_change(command):
+            settings.apply({sleep.SCREEN: 900}, self.path)
+            return acquire(command)
+
+        with mock.patch.object(lock, "acquire", side_effect=intervening_change):
+            self.assertEqual(invoke(["settings", "restore"])[0], 0)
+        self.assertEqual(settings.get(settings.read(), sleep.SCREEN), 600)
+        self.assertEqual(settings.pending(), [first])
+
     def test_readback_mismatch_keeps_snapshot(self):
         def rewrite():
             settings.write({"power": {"turnOffScreensTimeout": 1800}}, self.path)

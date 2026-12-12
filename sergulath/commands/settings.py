@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import math
 from functools import partial
+from pathlib import Path
 
 from .. import output
 from ..core import driver, lock, settings, steamvr
@@ -105,7 +106,7 @@ def run(args) -> int:
         if args.timeout is not None and (not args.restart or not math.isfinite(args.timeout) or args.timeout <= 0):
             output.note("--timeout requires --restart and positive finite seconds")
             return output.USAGE
-        snapshot = args.snapshot
+        snapshot = Path(args.snapshot).resolve() if args.snapshot else settings.latest_snapshot()
         held = lock.sleep_snapshot(lock.live(lock.read()))
         if held and (snapshot is None or snapshot.resolve() != held):
             output.note(f'pending sleep trial: sergulath settings restore --snapshot "{held}" --restart')
@@ -126,7 +127,7 @@ def run(args) -> int:
             output.note(f"restore {snapshot} with --restart to verify the sleep trial's settings")
             return output.USAGE
         if not held:
-            lock.hold("sleep", snapshot)
+            lock.hold("sleep", snapshot, recovery=True)
         try:
             driver.quit_steamvr()
             verify = partial(restart_and_verify, timeout=args.timeout)

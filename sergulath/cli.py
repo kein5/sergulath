@@ -8,11 +8,10 @@ from __future__ import annotations
 
 import argparse
 import sys
-from pathlib import Path
 
 from . import __version__, output
 from .commands import COMMANDS
-from .core import host, lock, settings
+from .core import host, lock
 from .core.steamvr import SteamVRNotRunning
 
 EPILOG = """exit codes: 0 done, 1 ran but found nothing (or not available on this OS),
@@ -52,13 +51,7 @@ LOCKED = {
 
 def _run(args) -> int:
     if getattr(args, "action", None) in LOCKED.get(args.tool, ()):
-        command = f"{args.tool} {args.action}"
-        if command == "settings restore":
-            # Pin the chosen file before taking the lease, including a defaulted --snapshot.
-            args.snapshot = Path(args.snapshot).resolve() if args.snapshot else settings.latest_snapshot()
-            if args.snapshot and args.snapshot.stem.endswith("-sleep"):
-                command = "sleep restore"
-        with lock.steamvr(command):
+        with lock.steamvr(f"{args.tool} {args.action}"):
             return args.run(args)
     return args.run(args)
 

@@ -91,8 +91,7 @@ def run(args) -> int:
             registration.hand_over(registration.add(str((settings.SNAPSHOTS / expected).resolve())))
         else:
             driver.require_supported()
-            registration.receipt().unlink(missing_ok=True)
-            driver.register()
+            registration.manual_change(driver.register)
         if args.restart:
             output.note("restarting SteamVR to load the driver")
             driver.restart_steamvr()
@@ -100,8 +99,7 @@ def run(args) -> int:
         output.emit(record, _status_text(record), args.format)
         return output.OK
     if args.action == "unregister":
-        registration.receipt().unlink(missing_ok=True)
-        driver.unregister()
+        registration.manual_change(driver.unregister)
         if args.restart:
             output.note("restarting SteamVR without the driver")
             driver.restart_steamvr()

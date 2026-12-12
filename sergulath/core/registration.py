@@ -53,13 +53,27 @@ def hand_over(added: dict) -> None:
     _write({**added, "deferred": True})
 
 
-def claim(session: str, *, deferred: bool = False, optional: bool = False) -> dict | None:
-    """Spend the receipt before recovery starts, even if shutdown is interrupted."""
+def _read() -> dict | None:
     try:
         record = json.loads(receipt().read_text(encoding="utf-8"))
     except (FileNotFoundError, ValueError):
-        record = None
-    if not isinstance(record, dict) or any(record.get(k) != v for k, v in _identity(session).items()):
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def manual_change(operation) -> None:
+    """Revoke automatic removal first, retaining evidence until vrpathreg succeeds."""
+    record = _read()
+    if record and record.get("spent") is not True:
+        _write({**record, "spent": True})
+    operation()
+    receipt().unlink(missing_ok=True)
+
+
+def claim(session: str, *, deferred: bool = False, optional: bool = False) -> dict | None:
+    """Spend the receipt before recovery starts, even if shutdown is interrupted."""
+    record = _read()
+    if record is None or any(record.get(k) != v for k, v in _identity(session).items()):
         if optional:
             return None
         raise RuntimeError("driver registration ownership unknown; check `sergulath driver status`")

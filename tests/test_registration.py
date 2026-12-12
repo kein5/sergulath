@@ -200,3 +200,17 @@ class RegistrationTest(unittest.TestCase):
             self.assertEqual(_run(["hmd", "off"])[0], 0)
             self.assertFalse(self.present)
         self.assertEqual(self.remove.call_count, 2)
+
+    def test_failed_manual_change_reports_remaining_driver_without_retry(self):
+        for action in ("unregister", "register"):
+            self.present = False
+            self.assertEqual(_run("hmd on --with-driver".split())[0], 0)
+            with patch.object(driver, action, side_effect=RuntimeError("unknown result")) as change:
+                self.assertEqual(_run(["driver", action])[0], 4)
+                change.assert_called_once()
+            code, _, err = _run(["hmd", "off"])
+            self.assertEqual(code, 4, err)
+            self.assertIn("driver remains registered", err)
+            self.assertFalse(settings.pending())
+            self.assertTrue(self.present)
+            self.remove.assert_not_called()

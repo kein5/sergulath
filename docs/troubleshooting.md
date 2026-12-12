@@ -53,8 +53,10 @@ Commands that start, quit or restart SteamVR, or change its headset, drivers or 
 
 ```sh
 sergulath lock status          # who holds it, and since when
-sergulath lock release --force # only when the holder is really gone (a crashed run)
+sergulath lock release --force --lease-id ID
 ```
+
+Use the lease_id from lock status only after confirming the owner is gone. A different reservation requires a fresh check. Releasing an ordinary hold leaves its settings changed. Restore the snapshot before starting a sleep trial. A sleep reservation stays until verified recovery.
 
 ## `frame overlays` cannot reach the headset
 

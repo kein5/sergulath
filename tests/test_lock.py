@@ -42,6 +42,73 @@ class LeaseTest(unittest.TestCase):
         lock._write(lease)
         return lease
 
+    def test_aged_guard_cannot_be_reclaimed_while_owner_is_inside(self):
+        guard = lock.state_dir() / (lock.LEASE_NAME + ".guard")
+        guard.mkdir()  # abandoned by a new client, whose OS lock has been released
+        os.utime(guard, (1, 1))
+        with lock._guard():
+            with self.assertRaises(OSError):
+                guard.unlink()  # delayed cleanup by an old client
+            os.utime(guard, (1, 1))
+            with mock.patch.object(lock, "GUARD_WAIT_S", 0), self.assertRaises(lock.Busy):
+                with lock._guard():
+                    self.fail("second recovery entered the critical section")
+            self.assertTrue(guard.exists())
+        with lock._guard():
+            self.assertTrue(guard.exists())
+
+    def test_legacy_marker_is_never_removed_by_a_new_client(self):
+        guard = lock.state_dir() / (lock.LEASE_NAME + ".guard")
+        guard.touch()
+        os.utime(guard, (1, 1))
+        with self.assertRaisesRegex(RuntimeError, "legacy"):
+            lock.acquire("sleep run")
+        self.assertTrue(guard.is_file())
+        self.assertIsNone(lock.read())
+
+    def test_delayed_force_release_cannot_displace_sleep_or_recovery(self):
+        snapshot = Path(self.dir.name) / "test-sleep.json"
+        snapshot.touch()
+        with lock.steamvr("sleep run"):
+            self.assertEqual(_run(["lock", "release", "--force"])[0], 4)
+            lock.hold("sleep", snapshot)
+        with lock.steamvr("settings restore"):
+            self.assertEqual(_run(["lock", "release", "--force"])[0], 4)
+            self.assertEqual(lock.read()["command"], "sleep restore")
+            self.assertEqual(lock.sleep_snapshot(lock.read()), snapshot.resolve())
+            snapshot.unlink()
+            self.assertEqual(_run(["lock", "release", "--force"])[0], 4)
+        self.assertIsNone(lock.read())
+
+    def test_unknown_identity_does_not_allow_force_during_recovery(self):
+        snapshot = Path(self.dir.name) / "test-sleep.json"
+        snapshot.touch()
+        lock.hold("sleep", snapshot)
+        with mock.patch.object(lock, "_process", return_value=(True, None)):
+            with lock.steamvr("settings restore"):
+                self.assertEqual(_run(["lock", "release", "--force"])[0], 4)
+                with self.assertRaises(lock.Busy):
+                    lock.acquire("settings restore")
+
+    def test_crashed_command_with_inaccessible_reused_pid_releases_os_lock(self):
+        for command in ("settings set", "sleep run"):
+            with self.subTest(command=command):
+                script = ("from sergulath.core import lock\nimport os\n"
+                          f"with lock.steamvr({command!r}): os._exit(0)")
+                subprocess.run([sys.executable, "-c", script], check=True, timeout=10)
+                with mock.patch.object(lock, "_process", return_value=(True, None)):
+                    self.assertIsNone(lock.live(lock.read()))
+
+    def test_inaccessible_pid_is_reported_as_unverified(self):
+        lock._write({"owner": "B", "command": "settings set", "pids": [123], "starts": {"123": "old"}})
+        with mock.patch.object(lock, "_process", return_value=(True, None)):
+            code, out, _ = _run(["lock", "status", "--format", "json"])
+            self.assertEqual(code, 1)
+            self.assertEqual(json.loads(out)["lease"]["unverified_pids"], [123])
+            self.assertIn("unverified", _run(["lock", "status"])[1])
+            with self.assertRaisesRegex(lock.Busy, "unverified"):
+                lock.acquire("steamvr stop")
+
     def test_free_lease_is_taken_and_given_back(self):
         with lock.steamvr("steamvr stop"):
             lease = lock.read()
@@ -62,6 +129,11 @@ class LeaseTest(unittest.TestCase):
             with lock.steamvr("hmd on"):  # e.g. a suite's child command
                 self.assertEqual(len(lock.read()["pids"]), 2)
             self.assertEqual(len(lock.read()["pids"]), 1)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux process state")
+    def test_zombie_is_not_a_live_lease_holder(self):
+        with mock.patch("sergulath.core.host.linux_process_state", return_value=("Z", "123")):
+            self.assertFalse(lock.live({"pids": [os.getpid()], "holds": []}))
 
     def test_a_dead_holder_without_holds_is_stale(self):
         lock._write({"owner": "B", "command": "steamvr start", "since": "t", "pids": [2 ** 22 + 12345], "holds": []})
@@ -93,6 +165,25 @@ class LeaseTest(unittest.TestCase):
         code, out, _ = _run(["lock", "status", "--format", "json"])
         self.assertEqual(code, output.NOT_MET)
         self.assertEqual(json.loads(out)["lease"]["owner"], "B")
+
+    def test_delayed_release_cannot_clear_a_successor_hold(self):
+        snapshot = Path(self.dir.name) / "settings.json"
+        snapshot.touch()
+        lock.hold("settings", snapshot)
+        old = json.loads(_run(["lock", "status", "--format", "json"])[1])["lease_id"]
+        with lock.steamvr("settings set"):
+            lock.hold("settings", snapshot)
+        release = ["lock", "release", "--force"]
+        self.assertEqual(_run(release)[0], 4)
+        self.assertEqual(_run([*release, "--lease-id", old])[0], 4)
+        with mock.patch.dict(os.environ, SERGULATH_OWNER="C"), self.assertRaises(lock.Busy):
+            lock.acquire("sleep run")
+        current = json.loads(_run(["lock", "status", "--format", "json"])[1])["lease_id"]
+        self.assertNotEqual(current, old)
+        self.assertIn(current, _run(["lock", "status"])[1])
+        self.assertEqual(_run([*release, "--lease-id", current])[0], 0)
+        self.assertIsNone(lock.read())
+        self.assertTrue(snapshot.exists())
 
     def test_release_needs_force(self):
         self._other_live_process()

@@ -143,7 +143,8 @@ class SoakCommandTest(unittest.TestCase):
             self.assertEqual(records[-1]["source"], "summary")
             self.assertTrue(records[-1]["ok"])
             self.assertEqual(records[-1]["samples"], 3)
-            rows = list(csv.reader(csv_path.open(encoding="utf-8")))
+            with csv_path.open(encoding="utf-8", newline="") as stream:
+                rows = list(csv.reader(stream))
             self.assertEqual(rows[0], soak.CSV_FIELDS)
             self.assertEqual(len(rows), 4)
 

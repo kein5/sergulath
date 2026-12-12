@@ -142,3 +142,24 @@ class AppIsolation(unittest.TestCase):
         self.assertEqual(self.start(*self.directory, "--fresh")[0], 2)
         self.spawn.assert_not_called()
         self.assertEqual(original.read_bytes(), b"normal")
+
+    def test_invalid_config_overrides_leave_existing_settings_untouched(self):
+        self.profile.write_text(APP + DECLARATION)
+        self.folder.mkdir()
+        config = self.folder / "config.json"
+        config.write_bytes(b"keep")
+        for flags in [["--set", "x=1"], ["--fresh", "--set", " =1"], ["--fresh", "--set", "x=NaN"]]:
+            with self.subTest(flags=flags):
+                self.assertEqual(self.start(*self.directory, *flags)[0], 2)
+                self.assertEqual(config.read_bytes(), b"keep")
+        self.spawn.assert_not_called()
+
+    def test_file_in_place_of_data_directory_blocks_fresh_config(self):
+        self.profile.write_text(APP + DECLARATION)
+        self.folder.mkdir()
+        data = self.folder / "data"
+        data.write_bytes(b"keep")
+        self.assertEqual(self.start(*self.directory, "--fresh")[0], 2)
+        self.assertEqual(data.read_bytes(), b"keep")
+        self.assertFalse((self.folder / "config.json").exists())
+        self.spawn.assert_not_called()

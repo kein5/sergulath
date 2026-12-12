@@ -19,8 +19,13 @@ cp examples/myapp-profile.toml ./myapp.toml
 sergulath overlay --profile ./myapp.toml            # アプリのオーバーレイ（有無、表示、アルファ）
 sergulath overlay --profile ./myapp.toml --save records/overlays
 sergulath app --profile ./myapp.toml status
-sergulath watch --overlay MYAPP0                    # watch はオーバーレイのキーを直接指定（--profile 不要）
+sergulath watch --profile ./myapp.toml --count 10 --interval 1
+sergulath watch --profile ./myapp.toml --overlay MYAPP0 --count 10 --interval 1
 ```
+
+`watch --profile` は、毎回、現行の `[overlays]` のキーをプロファイルの記載順に読み取ります。`--overlay KEY` を繰り返すと、一致するキーだけに絞れます。キーが多いほど読み取りに時間がかかり、読み取りが終わってから指定した間隔だけ待ちます。プロファイルを省略すると、明示したキーだけを監視します。
+
+対象のキーが 0 件なら観測を始めずに終了コード 1 を返します。対象のオーバーレイが SteamVR で見つからない場合も観測結果に残ります（JSON では `found: false`）。CSV に記録するのはデバイスだけです。`--csv` にはプロファイルと別のファイルを指定してください。同じファイルを指す場合、上書きを防ぐため終了コード 2 を返します。
 
 `--profile` の値が実在するファイルを指していればそのファイルを読み、そうでなければ同梱プロファイルの名前として探します。`sergulath profiles` に出るのは同梱分だけです。一覧どおりの表記（例 `astarot`）を使ってください。`ASTAROT` など大文字・小文字が異なる名前は、同梱先がその表記でもファイルを見つけられる場合にのみ使えます。
 
@@ -86,7 +91,7 @@ MYAPP1 = "secondary overlay"
 
 | 節 | 使うコマンド | 中身 |
 |---|---|---|
-| `[overlays]` | `overlay` | オーバーレイのキー＝説明。アプリの順序で。 |
+| `[overlays]` | `overlay`, `watch --profile` | オーバーレイのキー＝説明。アプリの順序で。 |
 | `[legacy_overlays]` | `overlay --legacy` | 同じく、旧版のキー。 |
 | `[captions]` | `caption check` | `one = "KEY"` と `multi = "KEY"`：1行字幕と複数行字幕がどのオーバーレイか。 |
 | `[ui.<言語>]` | `caption sample`、`app home` | その UI 言語でのボタンのアクセシビリティ名。アプリの表示どおり正確に。`open_settings`、`page`、`details_prefix`（この文字列で始まる名前）、`tab_one`、`tab_multi`、`sample_start`、`sample_stop`、`back`、`close_settings`。コマンドが実際にたどる名前だけでよい。 |

@@ -7,9 +7,11 @@ subtables, so callers read one `profile["app"]["exe"]` on either system.
 
 from __future__ import annotations
 
+import os
 import sys
 import tomllib
 from importlib import resources
+from pathlib import Path
 
 PLATFORMS = ("windows", "linux")
 
@@ -25,9 +27,12 @@ def for_platform(profile: dict, system: str | None = None) -> dict:
     for key, value in profile.items():
         if isinstance(value, dict) and any(name in value for name in PLATFORMS):
             value = dict(value)
-            chosen = value.get(system) if isinstance(value.get(system), dict) else {}
+            chosen = {}
             for name in PLATFORMS:
-                value.pop(name, None)
+                if isinstance(value.get(name), dict):
+                    override = value.pop(name)
+                    if name == system:
+                        chosen = override
             value.update(chosen)
         result[key] = value
     return result
@@ -49,9 +54,13 @@ def load(name: str) -> dict:
     `--profile profiles/myapp.toml`); see docs/profiles.md for the schema. A name that is
     neither a bundled profile nor an existing file raises UnknownProfile.
     """
+    return load_with_source(name)[0]
+
+
+def load_with_source(name: str) -> tuple[dict, tuple[Path, os.stat_result] | None]:
+    """Return the profile and, for files, the path and identity of the file actually read."""
     import errno
     import stat
-    from pathlib import Path
 
     def regular_file(path: Path) -> bool:
         try:
@@ -64,7 +73,7 @@ def load(name: str) -> dict:
 
     candidate = Path(name)
     if regular_file(candidate):
-        text = candidate.read_text(encoding="utf-8")
+        resource = candidate
     else:
         # Only a single resource name may fall back to the package. Direct lookup
         # preserves the store's case rules and requires no directory listing.
@@ -74,8 +83,14 @@ def load(name: str) -> dict:
         found = regular_file(resource) if isinstance(resource, Path) else resource.is_file()
         if not found:
             raise UnknownProfile(name)
+    source = None
+    if isinstance(resource, Path):
+        with resource.open(encoding="utf-8") as stream:
+            source = (resource, os.fstat(stream.fileno()))
+            text = stream.read()
+    else:
         text = resource.read_text(encoding="utf-8")
-    return for_platform(tomllib.loads(text))
+    return for_platform(tomllib.loads(text)), source
 
 
 def overlay_keys(profile: dict, legacy: bool = False) -> list[str]:

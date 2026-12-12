@@ -1,6 +1,6 @@
 # Troubleshooting
 
-The common ways a first run gets stuck, and what each exit code is telling you. Exit codes everywhere: `0` done, `1` ran but found nothing (or not available here), `2` usage error, `3` SteamVR is not running, `4` failed.
+The common ways a first run gets stuck, and what each exit code is telling you. Exit codes everywhere: `0` done, `1` ran but found nothing (or not available here), `2` usage error, `3` SteamVR is unavailable, `4` failed.
 
 ## "SteamVR is not running" (exit 3)
 
@@ -57,6 +57,8 @@ sergulath lock release --force --lease-id ID
 Use the lease_id from lock status only after confirming the owner is gone. A different reservation requires a fresh check. Releasing an ordinary hold leaves its settings changed. Restore the snapshot before starting a sleep trial. A sleep reservation stays until verified recovery.
 
 ## `frame overlays` cannot reach the headset
+
+`frame overlays` returns `1` if none of the requested overlays were found, `3` if OpenVR initialization failed on the headset (`init_error`) and `4` if the overlay interface could not be obtained (`interface_error`).
 
 `sergulath frame` talks to a standalone headset over SSH and needs the setup in [docs/frame-setup.md](frame-setup.md): a dedicated key, the headset's address (`--host`; the default is the original author's Frame), and the key registered on the headset. Nothing is installed or changed on the headset by these commands.
 

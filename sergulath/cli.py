@@ -15,7 +15,8 @@ from .core import host, lock
 from .core.steamvr import SteamVRNotRunning
 
 EPILOG = """exit codes: 0 done, 1 ran but found nothing (or not available on this OS),
-2 usage error, 3 SteamVR is not running, 4 failed
+2 usage error, 3 SteamVR is unavailable, 4 failed
+frame overlays returns 3 for headset OpenVR initialization errors and 4 for interface errors.
 Read-only commands never start SteamVR. Commands such as steamvr start
 and hmd on can start it through Steam.
 driver run and hmd run pass through the child command's exit code."""

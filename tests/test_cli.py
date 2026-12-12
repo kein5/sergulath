@@ -275,6 +275,32 @@ class WatchOverlayTest(unittest.TestCase):
                             self.assertEqual(path.read_bytes(), original)
             client.assert_not_called()
 
+    def test_read_only_profile_conflict_is_rejected_before_writable_open(self):
+        from sergulath.core import watch
+
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "profile.toml"
+            path.write_text('[overlays]\nA = "first"')
+            with mock.patch.object(Path, "open", side_effect=PermissionError("read only")) as opened:
+                with self.assertRaises(watch.InputOverwriteError):
+                    watch.CsvRecord(path, protect=(path, path.stat()))
+                opened.assert_not_called()
+
+    def test_separate_csv_still_works_after_profile_removal(self):
+        from sergulath.core import watch
+
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "profile.toml"
+            path.write_text('[overlays]\nA = "first"')
+            existing = Path(root) / "existing.csv"
+            existing.write_text("old contents")
+            source = (path, path.stat())
+            path.unlink()
+            for csv in (existing, Path(root) / "new.csv"):
+                record = watch.CsvRecord(csv, protect=source)
+                record.close()
+                self.assertEqual(csv.read_text().splitlines(), [",".join(watch.FIELDS)])
+
     def test_csv_protects_both_versions_when_profile_is_replaced_after_read(self):
         from sergulath import profiles
 

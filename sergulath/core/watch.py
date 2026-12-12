@@ -99,20 +99,40 @@ class InputOverwriteError(ValueError):
     """The CSV would overwrite the input file."""
 
 
+def _check_target(target: os.stat_result, protect: tuple[Path, os.stat_result]) -> None:
+    source, original = protect
+    if not os.path.samestat(target, original):
+        try:
+            current = source.stat()
+        except FileNotFoundError:
+            return  # The already loaded profile was moved or removed.
+        if not os.path.samestat(target, current):
+            return
+    raise InputOverwriteError("--csv must not overwrite the selected profile")
+
+
 class CsvRecord:
     """Appends samples to a CSV file, flushing each round so an interrupted watch keeps its rows."""
 
     def __init__(self, path: Path, *, protect: tuple[Path, os.stat_result] | None = None):
         path.parent.mkdir(parents=True, exist_ok=True)
-        # Compare the open output before truncating it, including hard links and symlinks.
-        self._file = path.open("a" if protect is not None else "w", newline="", encoding="utf-8")
+        mode = "w"
+        if protect is not None:
+            try:
+                existing = path.stat()
+            except FileNotFoundError:
+                # Exclusive creation cannot overwrite a file that appears after the check.
+                mode = "x"
+            else:
+                # Report a conflicting read-only profile before attempting a writable open.
+                _check_target(existing, protect)
+                mode = "a"
+        self._file = path.open(mode, newline="", encoding="utf-8")
         try:
-            if protect is not None:
+            if protect is not None and mode == "a":
+                # Recheck the open file in case the destination changed before open.
                 target = os.fstat(self._file.fileno())
-                # A profile update may have replaced the file since it was read. Protect both versions.
-                source, original = protect
-                if os.path.samestat(target, original) or os.path.samestat(target, source.stat()):
-                    raise InputOverwriteError("--csv must not overwrite the selected profile")
+                _check_target(target, protect)
                 if stat.S_ISREG(target.st_mode):
                     self._file.truncate(0)
             self._writer = csv.writer(self._file)

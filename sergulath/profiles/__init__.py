@@ -25,9 +25,12 @@ def for_platform(profile: dict, system: str | None = None) -> dict:
     for key, value in profile.items():
         if isinstance(value, dict) and any(name in value for name in PLATFORMS):
             value = dict(value)
-            chosen = value.get(system) if isinstance(value.get(system), dict) else {}
+            chosen = {}
             for name in PLATFORMS:
-                value.pop(name, None)
+                if isinstance(value.get(name), dict):
+                    override = value.pop(name)
+                    if name == system:
+                        chosen = override
             value.update(chosen)
         result[key] = value
     return result

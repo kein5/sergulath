@@ -135,6 +135,23 @@ class WatchFrameTest(unittest.TestCase):
 
 
 class WatchOverlayTest(unittest.TestCase):
+    def test_platform_names_can_be_overlay_keys_alongside_os_overrides(self):
+        from sergulath.core import overlay, watch
+
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(steamvr, "background_client", _fake_client), \
+                mock.patch.object(watch, "sample_devices", return_value=[]), \
+                mock.patch.object(overlay, "capture", return_value=[]) as capture:
+            path = Path(root) / "myapp.toml"
+            argv = ["watch", "--profile", str(path), "--count", "1"]
+            for key, other in [("windows", "linux"), ("linux", "windows")]:
+                path.write_text(f'[overlays]\n{key} = "panel"\nX = "other"\n[overlays.{other}]\nY = "extra"')
+                with mock.patch("sergulath.profiles.platform", return_value=other):
+                    self.assertEqual(_run(argv)[0], output.OK)
+                    capture.assert_called_with(_FakeOpenVR, [key, "X", "Y"], read_placement=True)
+                with mock.patch("sergulath.profiles.platform", return_value=key):
+                    self.assertEqual(_run([*argv, "--overlay", key])[0], output.OK)
+                    capture.assert_called_with(_FakeOpenVR, [key], read_placement=True)
+
     def test_profile_control_characters_and_separators_are_escaped_only_for_display(self):
         from sergulath.core import overlay, watch
 

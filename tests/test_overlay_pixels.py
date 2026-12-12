@@ -45,6 +45,20 @@ class FakeOverlay:
 
 
 class OverlayPixelsTest(unittest.TestCase):
+    def test_image_path_and_error_are_escaped_only_for_text(self):
+        key = "panel\nsecond"
+        path = Path("records") / f"{key}.png"
+        state = overlay.OverlayState(key, True, width_px=1, height_px=1, image=path)
+        text = overlay.describe(state)
+        self.assertEqual(len(text.splitlines()), 1)
+        self.assertIn(f" -> {str(path)!r}", text)
+        self.assertEqual(state.to_dict()["image"], str(path))
+
+        state.image = None
+        state.error = f"cannot save {path}"
+        self.assertIn(f"({state.error!r})", overlay.describe(state))
+        self.assertEqual(state.to_dict()["error"], state.error)
+
     def test_swap(self):
         self.assertEqual(overlay.bgra_to_rgba(AMBER_BGRA * 2), AMBER_RGBA * 2)
 

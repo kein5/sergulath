@@ -130,6 +130,16 @@ class LeaseTest(unittest.TestCase):
                 self.assertEqual(len(lock.read()["pids"]), 2)
             self.assertEqual(len(lock.read()["pids"]), 1)
 
+    def test_only_inherited_run_wrappers_allow_child_suite(self):
+        child = [sys.executable, "-c", "from sergulath.core import lock\nwith lock.steamvr('suite run'): pass"]
+        for command in ("hmd run", "driver run"):
+            with self.subTest(command=command), lock.steamvr(command):
+                with mock.patch.dict(os.environ, {"SERGULATH_RUN_TOKENS": ""}), self.assertRaises(lock.Busy):
+                    lock.acquire("suite run")
+                subprocess.run(child, check=True, timeout=10)
+                self.assertNotIn("suite_id", lock.read())
+                self.assertEqual(lock.read()["pids"], [os.getpid()])
+
     def test_suite_excludes_independent_same_folder_commands_but_allows_children(self):
         snapshot = Path(self.dir.name) / "ours-hmd.json"
         snapshot.touch()

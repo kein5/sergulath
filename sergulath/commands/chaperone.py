@@ -20,6 +20,8 @@ checked. On the virtual headset (`sergulath hmd on`) only the virtual headset's 
 from __future__ import annotations
 
 import json
+import os
+import re
 
 from .. import output
 from ..core import chaperone, driver, lock, steamvr
@@ -99,6 +101,9 @@ def _restore(args) -> int:
         return output.NOT_MET
     snapshot = pending[-1]
     kept = json.loads(snapshot.read_text(encoding="utf-8"))
+    token = os.environ.pop("SERGULATH_BOUNDARY_TOKEN", "")
+    if re.fullmatch(r"[0-9a-f]{32}", token):
+        (snapshot.parent / f"{token}.restoring").write_bytes(bytes(snapshot.resolve()))
     if "vrserver.exe" in steamvr.running_processes():
         driver.quit_steamvr()
     path = chaperone.write_back(snapshot)

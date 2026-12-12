@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -128,6 +129,20 @@ class ChaperoneTest(unittest.TestCase):
         self.assertEqual(record["pending_snapshot"], "latest.json")
         self.assertIsNone(record["headset"])
         self.headset.assert_not_called()
+
+    def test_restore_identifies_snapshot_before_stopping_steamvr(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        snapshot = root / "boundary.json"
+        snapshot.write_text("{}")
+        self.core.pending.return_value = [snapshot]
+        token = "a" * 32
+        chaperone.driver.quit_steamvr.side_effect = KeyboardInterrupt
+        with mock.patch.dict(os.environ, {"SERGULATH_BOUNDARY_TOKEN": token}):
+            code, _, err = _run(["chaperone", "restore"])
+        self.assertEqual(code, output.FAILED)
+        self.assertIn("interrupted", err)
+        self.assertEqual((root / f"{token}.restoring").read_bytes(), bytes(snapshot.resolve()))
+        self.core.write_back.assert_not_called()
 
     def test_restore_restarts_and_compares_universes_ignoring_timestamps(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

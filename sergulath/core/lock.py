@@ -210,8 +210,9 @@ def live(lease: dict | None) -> dict | None:
             "starts": {str(pid): starts[str(pid)] for pid in pids if str(pid) in starts}}
     if lease.get("input_pid") not in pids:
         lease.pop("input_pid", None)
-    if not pids:
+    if not set(pids).difference(lease.get("suite_parents", [])):
         lease.pop("suite_id", None)
+        lease.pop("suite_parents", None)
     return lease
 
 
@@ -306,8 +307,12 @@ def acquire(command: str, token: str | None = None) -> dict:
             if lease["suite_id"] != os.environ.get("SERGULATH_SUITE_ID"):
                 raise Busy(lease)
         elif command == "suite run":
-            if lease["pids"]:
+            # A synchronous run wrapper waits for its child. Require every
+            # existing process to be an inherited wrapper, never a sibling.
+            parents = os.environ.get("SERGULATH_RUN_TOKENS", "").split()
+            if any(lease.get("tokens", {}).get(str(pid)) not in parents for pid in lease["pids"]):
                 raise Busy(lease)
+            lease["suite_parents"] = lease["pids"].copy()
             lease["suite_id"] = uuid.uuid4().hex
         # Holding the same lease does not make it safe to interleave a down
         # with another click's state check and finally-up.
@@ -354,17 +359,20 @@ def steamvr(command: str):
             if not _try_lock(file):
                 raise RuntimeError("cannot lock command marker")
             lease = acquire(command, token)
-            previous = os.environ.get("SERGULATH_SUITE_ID")
+            key = "SERGULATH_SUITE_ID" if command == "suite run" else "SERGULATH_RUN_TOKENS"
+            previous = os.environ.get(key)
             try:
                 if command == "suite run":
-                    os.environ["SERGULATH_SUITE_ID"] = lease["suite_id"]
+                    os.environ[key] = lease["suite_id"]
+                elif command in ("driver run", "hmd run"):
+                    os.environ[key] = f"{previous or ''} {token}".strip()
                 yield
             finally:
-                if command == "suite run":
+                if command in ("suite run", "driver run", "hmd run"):
                     if previous is None:
-                        os.environ.pop("SERGULATH_SUITE_ID", None)
+                        os.environ.pop(key, None)
                     else:
-                        os.environ["SERGULATH_SUITE_ID"] = previous
+                        os.environ[key] = previous
                 release()
     finally:
         with suppress(OSError):

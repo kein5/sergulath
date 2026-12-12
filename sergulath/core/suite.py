@@ -45,6 +45,7 @@ import sys
 import time
 import tomllib
 import uuid
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -64,6 +65,7 @@ class Step:
     timeout: float = 300.0
     hmd_token: str = field(default="", init=False, repr=False)
     expected_hmd: str = field(default="", init=False, repr=False)
+    boundary_marker: Path | None = field(default=None, init=False, repr=False)
 
 
 @dataclass
@@ -229,6 +231,8 @@ def run_step(step: Step, log=None) -> StepResult:
         env = {**os.environ, "SERGULATH_HMD_TOKEN": step.hmd_token} if step.hmd_token else None
         if step.expected_hmd:
             env = {**os.environ, "SERGULATH_EXPECTED_HMD": step.expected_hmd}
+        if step.boundary_marker:
+            env = {**(env or os.environ), "SERGULATH_BOUNDARY_TOKEN": step.boundary_marker.stem}
         argv = command(step.run)
         if step.hmd_token or step.expected_hmd:
             # Older launchers must fail argument parsing before touching SteamVR.
@@ -392,16 +396,24 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
 
         if not hmd_snapshot or not invokes(step.run, "hmd", "off"):
             return run_step(step, log)
-        step.expected_hmd = hmd_snapshot.name
-        try:
-            outcome = run_step(step, log)
-        finally:
-            step.expected_hmd = ""
-        if outcome.exit_code == 0:
-            # Only a completed off releases the obligation. Restoring settings alone
-            # leaves play-area changes and the driver registration to clean up.
+
+        def completed():
+            nonlocal restored_hmd, hmd_snapshot, registered_here
             restored_hmd, hmd_snapshot = hmd_snapshot, None
             registered_here = False
+
+        def record(argv, done):
+            if done.returncode == 0:
+                completed()  # logging may fail or be interrupted after the child exited
+            log(argv, done)
+
+        step.expected_hmd = hmd_snapshot.name
+        try:
+            outcome = run_step(step, record if log else None)
+        finally:
+            step.expected_hmd = ""
+        if hmd_snapshot and outcome.exit_code == 0:
+            completed()
         return outcome
 
     def pending_boundary():
@@ -422,8 +434,18 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                     boundary = pending_boundary()
                     if protect_boundary and (not boundary or boundary == previous_boundary):
                         continue
+            # A custom launcher can invoke the CLI without exposing its
+            # arguments. Let the child identify the boundary before stopping VR.
+            marker = None
+            if kind == "phase_teardown" and not boundary and argv[0] != "sergulath":
+                marker = (chaperone.SNAPSHOTS / f"{uuid.uuid4().hex}.restoring").resolve()
+
+            def run_cleanup(step):
+                step.boundary_marker = marker
+                return execute(step)
+
             try:
-                problem = _run_all([argv], execute)
+                problem = _run_all([argv], run_cleanup)
             except KeyboardInterrupt:
                 interrupted = True
                 # Retry immediately while this exact snapshot is still pending.
@@ -433,6 +455,11 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                     restore = argv  # the child revalidates the expected name
                 elif boundary and pending_boundary() == boundary:
                     restore = argv
+                elif marker and marker.is_file():
+                    current = pending_boundary()
+                    with suppress(OSError):
+                        if current and bytes(current.resolve()) == marker.read_bytes():
+                            restore = ["sergulath", "chaperone", "restore"]
                 elif view_snapshot:
                     current = settings.latest_snapshot(label="view")
                     if current == view_snapshot:
@@ -447,6 +474,10 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                         problem = f"{problem}, recording failed: {e}"
             except OSError as e:
                 problem = f"{' '.join(argv)}: recording failed: {e}"
+            finally:
+                if marker:
+                    with suppress(OSError):
+                        marker.unlink(missing_ok=True)
             if problem:
                 ok = False
                 problems.append(f"{label} {problem}")
@@ -467,7 +498,8 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
             hmd_snapshot = restored_hmd
         if uses_hmd:
             current = settings.latest_snapshot(label="hmd") if hmd_snapshot else None
-            if not hmd_snapshot or current != hmd_snapshot:
+            receipt = hmd_snapshot and current is None and hmd_snapshot.with_suffix(".restored.json").is_file()
+            if not hmd_snapshot or (current != hmd_snapshot and not receipt):
                 commands = [argv for argv in commands if not invokes(argv, "controller", "disconnect")]
                 if not hmd_snapshot or current is not None:
                     commands = [argv for argv in commands if not invokes(argv, "hmd", "off")]

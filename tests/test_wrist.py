@@ -169,10 +169,22 @@ class WristTest(unittest.TestCase):
         commands = [c.args[0].run for c in run.call_args_list]
         self.assertFalse(any(cmd[1] in ("controller", "hmd") for cmd in commands))
 
-    def test_interrupted_before_module_hmd_on(self):
+    def test_interrupted_module_hmd_on(self):
         setup = self.plan.phases["virtual"].setup
         setup[2] = ["python", "-m", *setup[2]]
-        self.check_interrupted_before_hmd_on()
+        commands = []
+
+        def run(step, log):
+            commands.append(step.run)
+            if step.run == setup[2]:
+                self.assertTrue(step.hmd_token)
+                raise KeyboardInterrupt
+            return suite.StepResult(step.run, 0, True)
+
+        with patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt):
+            suite.run_suite(self.plan, only=["E16"])
+        self.assertIn(setup[2], commands)
+        self.assertEqual(commands[-5:], self.plan.phases["virtual"].teardown + self.plan.teardown)
 
     def test_interrupted_before_acquisition_skips_opaque_cleanup(self):
         self.plan.phases["virtual"].teardown = [["custom-wrapper", "restore"]]
@@ -204,7 +216,7 @@ class WristTest(unittest.TestCase):
                 raise OSError("disk full")
 
         def run(step, log):
-            log(step.run, None)
+            log(step.run, SimpleNamespace(returncode=0))
             return suite.StepResult(step.run, 0, step.run != self.open.run, "lost reply")
 
         errors = []
@@ -212,7 +224,50 @@ class WristTest(unittest.TestCase):
             results, _ = suite.run_suite(self.plan, only=["E16", "E17"], log=record, cleanup_errors=errors)
         self.assertEqual([r.status for r in results], [suite.FAIL, suite.SKIPPED])
         self.assertIn("disk full", errors[0]["problem"])
-        self.assertEqual(commands[-5:], self.plan.phases["virtual"].teardown + self.plan.teardown)
+        self.assertEqual(commands[-5:], [
+            ["sergulath", "controller", "disconnect", "--hand", "right"],
+            ["sergulath", "controller", "disconnect", "--hand", "left"],
+            ["sergulath", "hmd", "off"], *self.plan.teardown])
+
+    def test_successful_off_is_not_repeated_when_recording_is_interrupted(self):
+        off = ["sergulath", "hmd", "off"]
+        commands = []
+
+        def record(argv, done):
+            commands.append(argv)
+            if argv == off:
+                raise KeyboardInterrupt
+
+        def run(step, log):
+            log(step.run, SimpleNamespace(returncode=0))
+            return suite.StepResult(step.run, 0, True)
+
+        with patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt):
+            suite.run_suite(self.plan, only=["E16"], log=record)
+        self.assertEqual(commands.count(off), 1)
+        self.assertEqual(commands[-2:], self.plan.teardown)
+
+    def test_settings_receipt_keeps_disconnects_before_failed_off(self):
+        ours = suite.settings.SNAPSHOTS / "ours-hmd.json"
+        self.snapshot.side_effect = [None, ours, None]
+        commands = []
+        restore = ["sergulath", "settings", "restore"]
+        case = next(c for c in self.plan.cases if c.id == "E16")
+        case.steps = [suite.Step(run=restore)]
+
+        def run(step, log):
+            commands.append(step.run)
+            if step.run == restore:
+                ours.with_suffix(".restored.json").touch()
+            failed = step.run[1:] == ["hmd", "off"]
+            return suite.StepResult(step.run, 4 if failed else 0, not failed, "failed")
+
+        with patch.object(suite, "run_step", run):
+            suite.run_suite(self.plan, only=["E16"])
+        self.assertEqual(commands[-5:-2], [
+            ["sergulath", "controller", "disconnect", "--hand", "right"],
+            ["sergulath", "controller", "disconnect", "--hand", "left"],
+            ["sergulath", "hmd", "off"]])
 
     def test_retry_partial_reset_unless_another_session_has_taken_over(self):
         off = ["sergulath", "hmd", "off"]
@@ -407,10 +462,34 @@ class WristTest(unittest.TestCase):
             self.assertEqual(commands.count(restore), count)
             self.assertEqual(commands[-2:], self.plan.teardown)
 
+    def test_interrupted_wrapper_retries_only_the_identified_boundary(self):
+        wrapper = ["custom-launcher", "undo"]
+        restore = ["sergulath", "chaperone", "restore"]
+        self.plan.phases["vrview"] = suite.Phase([], [wrapper])
+        root = suite.settings.SNAPSHOTS
+        ours = root / "ours.json"
+        for current in (ours, root / "another.json"):
+            commands = []
+
+            def run(step, log):
+                commands.append(step.run)
+                if step.run == wrapper:
+                    step.boundary_marker.write_text(str(ours.resolve()), encoding="utf-8")
+                    raise KeyboardInterrupt
+                return suite.StepResult(step.run, 0, True)
+
+            with (patch.object(suite.chaperone, "SNAPSHOTS", root),
+                  patch.object(suite.chaperone, "pending", return_value=[current]),
+                  patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt)):
+                suite.run_suite(self.plan, only=["E22", "E25"], slow=True)
+            self.assertEqual(commands.count(wrapper), 1)
+            self.assertEqual(commands.count(restore), int(current == ours))
+            self.assertFalse(list(root.glob("*.restoring")))
+
     def test_boundary_recovery_precedes_later_replacement(self):
         restore = ["py", "-3", "-m", "sergulath", "chaperone", "restore"]
         apply = ["sergulath", "chaperone", "apply", "--size", "3", "3"]
-        self.plan.phases["vrview"] = suite.Phase([], [restore, restore, apply])
+        self.plan.phases["vrview"] = suite.Phase([], [restore, apply])
         pending = [Path("first.json")]
         restored = []
 

@@ -44,8 +44,8 @@ def add(session: str) -> dict:
     # Associate a nested driver run with the outer HMD for restart checks
     # only. The child's unique session remains the sole removal authority.
     lease = lock.read() or {}
-    if lease.get("hmd_wrapper_pid"):
-        record["parent_hmd"] = next((h["snapshot"] for h in lease["holds"] if h["label"] == "hmd"), None)
+    if lease.get("hmd_wrapper_snapshot"):
+        record["parent_hmd"] = lease["hmd_wrapper_snapshot"]
     _write(record)
     driver.register()
     added = {**record, "added": True, "deferred": False, "spent": False}

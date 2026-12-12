@@ -210,6 +210,7 @@ def live(lease: dict | None) -> dict | None:
             "starts": {str(pid): starts[str(pid)] for pid in pids if str(pid) in starts}}
     if lease.get("hmd_wrapper_pid") not in pids:
         lease.pop("hmd_wrapper_pid", None)
+        lease.pop("hmd_wrapper_snapshot", None)
     if lease.get("registration_pid") not in pids:
         lease.pop("registration_pid", None)
     if lease.get("input_pid") not in pids:
@@ -423,7 +424,12 @@ def reserving(label: str, snapshot: Path):
         if lease.get("owner") != me:
             raise Busy(lease)
         lease["holds"] = [h for h in lease.get("holds", []) if h.get("label") != label]
-        lease["holds"].append(_hold_record(label, snapshot))
+        hold = _hold_record(label, snapshot)
+        lease["holds"].append(hold)
+        if lease.get("hmd_wrapper_pid") == os.getpid() and (label == "hmd" or label.endswith("-hmd")):
+            # A settings-only restore spends the hold before the wrapper exits.
+            # Keep its identity for nested driver recovery until the PID leaves.
+            lease["hmd_wrapper_snapshot"] = hold["snapshot"]
         _write(lease)
         yield
 

@@ -221,14 +221,21 @@ class RegistrationTest(unittest.TestCase):
 
     def test_nested_driver_failure_blocks_outer_restart_without_retry(self):
         def nested(command):
+            if restore_first:
+                settings.restore(settings.latest_snapshot(label="hmd"))
+                # The next lease writer prunes the renamed snapshot's hold.
+                lock._write(lock.live(lock.read()))
+                self.assertFalse(lock.read()["holds"])
             with patch("subprocess.run") as inner:
                 inner.return_value.returncode = 7
                 result = self.child.return_value
                 result.returncode = driver_command.run(args)
                 return result
 
-        for strict_inner, strict_outer, expected in ((False, False, 7), (True, False, 4), (False, True, 4)):
-            with self.subTest(inner=strict_inner, outer=strict_outer):
+        for strict_inner, strict_outer, restore_first, expected in (
+                (False, False, False, 7), (True, False, False, 4), (False, True, False, 4),
+                (False, True, True, 4)):
+            with self.subTest(inner=strict_inner, outer=strict_outer, restore_first=restore_first):
                 self.present = False
                 self.start.reset_mock()
                 self.remove.reset_mock()

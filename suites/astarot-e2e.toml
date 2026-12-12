@@ -51,14 +51,19 @@ teardown = [
 [phase.virtual]
 setup = [
     ["sergulath", "app", "stop"],
-    ["sergulath", "app", "start", "--settings-dir", "records/suite/app-vr", "--fresh", "--set", "OVERLAY_VR_PANEL=true"],
+    ["sergulath", "app", "start", "--settings-dir", "records/suite/app-vr", "--require-isolation", "--verify-isolation", "--fresh", "--set", "OVERLAY_VR_PANEL=true"],
     ["sergulath", "hmd", "on", "--with-driver", "--window", "0", "0", "1920", "1080"],
     ["sergulath", "steamvr", "wait", "--until", "tracking", "--timeout", "90"],
     ["sergulath", "controller", "connect", "--hand", "left"],
     ["sergulath", "controller", "connect", "--hand", "right"],
     ["sergulath", "controller", "dashboard", "close"],
 ]
-teardown = [["sergulath", "hmd", "off"]]
+# The driver clears all buttons on disconnect.
+teardown = [
+    ["sergulath", "controller", "disconnect", "--hand", "right"],
+    ["sergulath", "controller", "disconnect", "--hand", "left"],
+    ["sergulath", "hmd", "off"],
+]
 
 # The VR View opened unattended (a settings snapshot and a SteamVR restart), closed again after.
 [phase.vrview]
@@ -285,17 +290,19 @@ note = "The list marks this case as needing someone to wear the headset; the vir
 
 [[case]]
 id = "E16"
+stop_on_failure = true  # A lost reply may leave the panel open. Never retry the click.
 group = "vr-ui"
 phase = "virtual"
-title = "The VR panel (ASTAROT2) opens and closes from the launcher's log button"
+title = "Open and close the VR panel from the wrist launcher, checking both visibility transitions"
 steps = [
-    { run = ["sergulath", "overlay", "--key", "ASTAROT2", "--format", "json"], json = { visible = false } },
-    { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "log", "--format", "json"], json = { hit = true } },
-    { run = ["sergulath", "overlay", "--key", "ASTAROT2", "--format", "json"], json = { visible = true }, wait = 2 },
-    { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "log", "--format", "json"], json = { hit = true } },
-    { run = ["sergulath", "overlay", "--key", "ASTAROT2", "--format", "json"], json = { visible = false }, wait = 2 },
+    { run = ["sergulath", "controller", "dashboard", "status", "--format", "json"], json = { open = false, apps_get_input = true } },
+    { run = ["sergulath", "controller", "pose", "--hand", "left", "--show", "ASTAROT3"] },
+    { run = ["sergulath", "overlay", "--key", "ASTAROT3", "--format", "json"], json = { visible = true, alpha = { ge = 0.99 } }, wait = 6 },
+    { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "log", "--hand", "right", "--expect-visible", "ASTAROT2", "--format", "json"], json = { hit = true, pressed = true, before_visible = false, after_visible = true } },
+    { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "log", "--hand", "right", "--expect-hidden", "ASTAROT2", "--format", "json"], json = { hit = true, pressed = true, before_visible = true, after_visible = false } },
+    { run = ["sergulath", "view", "save", "--headset", "--overlay", "ASTAROT3", "--out", "records/suite/E16/launcher.png"] },
 ]
-note = "The list says opening it needs a person; the virtual controllers press the launcher now."
+note = "0.6.0-beta.2 baseline only. Recheck keys, button rectangles and actions on Windows before relying on 0.9.0-beta.1."
 
 [[case]]
 id = "E17"

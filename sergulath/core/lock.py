@@ -6,6 +6,9 @@ working from different checkouts see each other. It belongs to an *owner*, the w
 folder (or SERGULATH_OWNER): child commands of a suite, or the `hmd off` that follows an `hmd on`
 from the same folder, share it; another folder is refused with exit code 4 and who holds it.
 
+While a suite is running, its child commands inherit its suite ID. Independent commands
+cannot share that lease even in the same folder. The restriction expires with the live pids.
+
 A lease is kept while either
 - a process of the owner is inside a locked command (its pid is alive), or
 - the owner left SteamVR changed on purpose (`hold`): `hmd on`, `view open` and `chaperone
@@ -202,9 +205,15 @@ def live(lease: dict | None) -> dict | None:
     holds = [h for h in lease.get("holds", []) if h.get("snapshot") and Path(h["snapshot"]).is_file()]
     if not pids and not holds:
         return None
-    return {**lease, "pids": pids, "holds": holds, "unverified_pids": uncertain,
+    lease = {**lease, "pids": pids, "holds": holds, "unverified_pids": uncertain,
             "tokens": {str(pid): tokens[str(pid)] for pid in pids if str(pid) in tokens},
             "starts": {str(pid): starts[str(pid)] for pid in pids if str(pid) in starts}}
+    if lease.get("input_pid") not in pids:
+        lease.pop("input_pid", None)
+    if not set(pids).difference(lease.get("suite_parents", [])):
+        lease.pop("suite_id", None)
+        lease.pop("suite_parents", None)
+    return lease
 
 
 def _write(lease: dict | None) -> None:
@@ -291,6 +300,26 @@ def acquire(command: str, token: str | None = None) -> dict:
         if lease is None:
             lease = {"owner": me, "command": command, "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                      "pids": [], "holds": []}
+        # Ordinary same-folder invocations are not part of a running suite.
+        # Claim the entire run under the guard so a concurrent HMD switch
+        # cannot interleave between a snapshot check and restoration.
+        if lease.get("suite_id"):
+            if lease["suite_id"] != os.environ.get("SERGULATH_SUITE_ID"):
+                raise Busy(lease)
+        elif command == "suite run":
+            # A synchronous run wrapper waits for its child. Require every
+            # existing process to be an inherited wrapper, never a sibling.
+            parents = os.environ.get("SERGULATH_RUN_TOKENS", "").split()
+            if any(lease.get("tokens", {}).get(str(pid)) not in parents for pid in lease["pids"]):
+                raise Busy(lease)
+            lease["suite_parents"] = lease["pids"].copy()
+            lease["suite_id"] = uuid.uuid4().hex
+        # Holding the same lease does not make it safe to interleave a down
+        # with another click's state check and finally-up.
+        if command.startswith("controller ") or command == "overlay press":
+            if lease.get("input_pid") is not None:
+                raise Busy(lease)
+            lease["input_pid"] = os.getpid()
         pid = os.getpid()
         lease["pids"] = [*lease["pids"], pid]
         lease.setdefault("starts", {})[str(pid)] = _process(pid)[1]
@@ -329,10 +358,21 @@ def steamvr(command: str):
         with file:
             if not _try_lock(file):
                 raise RuntimeError("cannot lock command marker")
-            acquire(command, token)
+            lease = acquire(command, token)
+            key = "SERGULATH_SUITE_ID" if command == "suite run" else "SERGULATH_RUN_TOKENS"
+            previous = os.environ.get(key)
             try:
+                if command == "suite run":
+                    os.environ[key] = lease["suite_id"]
+                elif command in ("driver run", "hmd run"):
+                    os.environ[key] = f"{previous or ''} {token}".strip()
                 yield
             finally:
+                if command in ("suite run", "driver run", "hmd run"):
+                    if previous is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = previous
                 release()
     finally:
         with suppress(OSError):

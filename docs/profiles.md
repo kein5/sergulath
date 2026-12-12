@@ -98,7 +98,45 @@ Optional sections:
 | `[overlay_pixels]` | `overlay --save` | `bgra = ["KEY", ...]`: overlays whose pixels SteamVR hands back as BGRA. Overlays the app sets as raw pixels are RGBA and need no entry. |
 | `[laser]` | `overlay press` | `pitch_up_deg`: how far the app's laser tilts up from the controller's tip, in degrees. |
 | `[buttons.<KEY>]` | `overlay press --button` | Button name = `[u, v]`, the spot on that overlay in 0..1 from the left and the top. |
+| `[button_bounds.<KEY>]` | `overlay press --button` | Optional inner rectangle per button as `[left, top, right, bottom]` in the same UV coordinates. Without one, including `--at`, the tolerance is 0.01 on each axis. |
+| `[holders]` | `overlay press` | Optional overlay key to virtual hand mapping, e.g. `ASTAROT3 = "left"`. |
 | `[upgrade]` | `upgrade` | Update channels and package facts. **ASTAROT only in practice**: the implementation assumes ASTAROT's packaging (see below). |
+
+## Checking the ASTAROT wrist launcher
+
+**The 0.9.0-beta.1 overlay keys, rectangles and button actions have not been remeasured.**
+On Windows, confirm the left wrist attachment, laser pitch, UV convention and mapping before running E16.
+The baseline uses the 0.6.0-beta.2 ASTAROT3 log spot and a conservative inner rectangle.
+It checks the associated ASTAROT2 panel only. It cannot certify other handlers or identify a new panel.
+Use an exclusive session with no existing driver registration or other controller clients.
+During a suite run, independent commands requiring the SteamVR lease are blocked even
+from the same folder. Suite children inherit access. Only one controller mutation or overlay
+press can run at a time, including within one lease. Even `--dry-run` connects and moves the hand.
+Direct UDP senders do not participate in this CLI lock.
+If interrupted setup leaves a `.stopping` marker, check the reported cleanup error and
+finish stopping SteamVR before starting it again. The marker records an incomplete recovery.
+
+```sh
+sergulath suite plan --cases suites/astarot-e2e.toml --only E16
+sergulath suite run --cases suites/astarot-e2e.toml --only E16 --strict-cleanup --record records/suite/E16
+```
+
+The virtual phase uses `app start --require-isolation --verify-isolation --fresh`.
+It creates a new `run-*` directory under `records/suite/app-vr` and requires a live launch PID,
+the ASTAROT startup entry in its private `logs/startup.log` and a nonempty core `logs/process.log`.
+These are evidence that the shell and core use the new settings folder. They cannot verify
+every individual setting. Missing evidence stops setup before HMD switching or controller input.
+The launch record reports `isolation.verified` in JSON and omits log contents. The run directory
+is retained for inspection. Use matching CLI versions for HMD setup and teardown. Older
+launchers reject the suite's HMD protocol flag before switching SteamVR.
+After tracking and dashboard checks it shows the launcher, allows six seconds for the intro,
+then checks the measured ray after 0.4 s and again after 1.5 s of hover. Each 0.3 s press
+requires an opposite starting state and an OpenVR visibility change within three seconds of
+release (`--expect-visible KEY`, then `--expect-hidden KEY`). The panel must start and end hidden.
+The deadline starts with the first trigger release attempt, including reply delays.
+E16 sets `stop_on_failure = true` to skip later runnable cases if the panel state is uncertain.
+The final headset image supplements the state checks. Phase teardown disconnects both hands
+(clearing buttons) before restoring the headset. E16 uses no microphone or external messaging.
 
 ## Request a separate settings folder
 

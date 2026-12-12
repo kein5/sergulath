@@ -13,6 +13,9 @@ class PressTest(unittest.TestCase):
         self.enterContext(mock.patch.object(press, "time"))
         self.world = self.enterContext(mock.patch.object(press.placement, "world_matrix", return_value=aim.IDENTITY))
         self.driver.read_pose.return_value = aim.IDENTITY
+        self.driver.state.return_value = {
+            hand: dict(connected=True, object_id=i, buttons={})
+            for i, hand in enumerate(("left", "right"), 1)}
         self.vr = mock.Mock()
         self.vr.error_code.OverlayError = LookupError
         self.vr.VROverlayIntersectionParams_t = SimpleNamespace
@@ -21,17 +24,19 @@ class PressTest(unittest.TestCase):
         self.overlay.getOverlayWidthInMeters.return_value = 2
         self.overlay.getOverlayTextureSize.return_value = (400, 100)
         self.overlay.getOverlayTextureBounds.return_value = SimpleNamespace(uMin=0, uMax=0.5, vMin=1, vMax=0)
+        self.overlay.isOverlayVisible.return_value = True
+        self.overlay.getOverlayAlpha.return_value = 1.0
         self.overlay.isDashboardVisible.return_value = False
-        hit = SimpleNamespace(vUVs=SimpleNamespace(v=[0.123456, 0.75]), fDistance=0.123456)
+        hit = SimpleNamespace(vUVs=SimpleNamespace(v=[0.003456, 0.995]), fDistance=0.123456)
         self.overlay.computeOverlayIntersection.return_value = True, hit
 
     def test_cropped_inverted_bounds_and_left_hand_click(self):
         result = press.press(self.vr, "key", 0, 1, hand="left")
         self.assertEqual(result.target_m, [-1, -0.5, 0])
-        self.assertEqual((result.hit_uv, result.hit_distance_m), ([0.1235, 0.75], 0.1235))
+        self.assertEqual((result.hit_uv, result.hit_distance_m), ([0.0035, 0.995], 0.1235))
         self.assertTrue(result.pressed)
-        self.assertEqual(self.driver.send.call_args_list, [
-            mock.call("connect left"), mock.call("button left trigger 1"), mock.call("button left trigger 0")])
+        self.driver.send.assert_called_once_with("connect left")
+        self.driver.click.assert_called_once_with("left", "trigger", 0.3)
 
     def test_dry_run_reports_a_miss_from_the_observed_pose_without_clicking(self):
         self.overlay.computeOverlayIntersection.return_value = False, None
@@ -42,6 +47,7 @@ class PressTest(unittest.TestCase):
         self.assertFalse(result.hit)
         self.assertFalse(result.pressed)
         self.driver.send.assert_called_once_with("connect right")
+        self.driver.click.assert_not_called()
 
     def test_raw_pixels_and_empty_bounds_fall_back_to_square(self):
         self.overlay.getOverlayTextureSize.side_effect = [RuntimeError(), (0, 100)]
@@ -57,13 +63,15 @@ class PressTest(unittest.TestCase):
 
     def test_untracked_controller_does_not_click(self):
         self.driver.read_pose.return_value = None
-        self.assertIn("no pose", press.press(self.vr, "key", 0, 0).error)
+        self.assertIn("no valid pose", press.press(self.vr, "key", 0, 0).error)
         self.overlay.computeOverlayIntersection.assert_not_called()
         self.driver.send.assert_called_once_with("connect right")
+        self.driver.click.assert_not_called()
 
-    def test_dashboard_blocks_even_a_confirmed_hit(self):
+    def test_dashboard_blocks_before_intersection(self):
         self.overlay.isDashboardVisible.return_value = True
         result = press.press(self.vr, "key", 0, 0)
-        self.assertTrue(result.hit)
-        self.assertIn("dashboard", result.error)
+        self.overlay.computeOverlayIntersection.assert_not_called()
+        self.assertIn("do not have input", result.error)
         self.driver.send.assert_called_once_with("connect right")
+        self.driver.click.assert_not_called()

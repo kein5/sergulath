@@ -130,6 +130,46 @@ class LeaseTest(unittest.TestCase):
                 self.assertEqual(len(lock.read()["pids"]), 2)
             self.assertEqual(len(lock.read()["pids"]), 1)
 
+    def test_only_inherited_run_wrappers_allow_child_suite(self):
+        child = [sys.executable, "-c", "from sergulath.core import lock\nwith lock.steamvr('suite run'): pass"]
+        for command in ("hmd run", "driver run"):
+            with self.subTest(command=command), lock.steamvr(command):
+                with mock.patch.dict(os.environ, {"SERGULATH_RUN_TOKENS": ""}), self.assertRaises(lock.Busy):
+                    lock.acquire("suite run")
+                subprocess.run(child, check=True, timeout=10)
+                self.assertNotIn("suite_id", lock.read())
+                self.assertEqual(lock.read()["pids"], [os.getpid()])
+
+    def test_suite_excludes_independent_same_folder_commands_but_allows_children(self):
+        snapshot = Path(self.dir.name) / "ours-hmd.json"
+        snapshot.touch()
+        with lock.steamvr("suite run"):
+            lock.hold("hmd", snapshot)
+            child = [sys.executable, "-c", "from sergulath.core import lock; lock.acquire('hmd off'); lock.release()"]
+            subprocess.run(child, check=True)
+            with mock.patch.dict(os.environ):
+                del os.environ["SERGULATH_SUITE_ID"]
+                with self.assertRaises(lock.Busy):
+                    lock.acquire("hmd on")
+        # A leftover hold is recoverable by the owner after the suite exits.
+        with lock.steamvr("hmd off"):
+            lock.unhold("hmd")
+        self.assertIsNone(lock.read())
+
+    def test_input_is_exclusive_until_release_even_for_same_owner(self):
+        with lock.steamvr("overlay press"):
+            with mock.patch.object(driver, "send") as send:
+                code, out, _ = _run(["controller", "button", "--hand", "right", "--button", "trigger",
+                                   "--state", "down", "--format", "json"])
+                send.assert_not_called()
+                self.assertEqual(json.loads(out)["status"], "busy")
+                self.assertEqual(code, output.FAILED)
+            with mock.patch.object(driver, "state", return_value={"left": {}, "right": {}}):
+                self.assertEqual(_run(["controller", "state"])[0], output.OK)
+        with lock.steamvr("controller button"):
+            self.assertEqual(lock.read()["input_pid"], os.getpid())
+        self.assertIsNone(lock.read())
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux process state")
     def test_zombie_is_not_a_live_lease_holder(self):
         with mock.patch("sergulath.core.host.linux_process_state", return_value=("Z", "123")):

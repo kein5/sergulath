@@ -7,6 +7,7 @@ SteamVR's own intersection test confirms the hit, and the trigger is clicked.
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import asdict, dataclass
 
@@ -24,6 +25,8 @@ class PressResult:
     hit_uv: list[float] | None = None
     hit_distance_m: float | None = None
     pressed: bool = False
+    before_visible: bool | None = None
+    after_visible: bool | None = None
     error: str = ""
 
     def to_dict(self) -> dict:
@@ -61,8 +64,24 @@ def intersect(openvr, overlay, handle, ray: placement.Matrix):
 
 def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance_m: float = 0.12,
           pitch_up_deg: float = 0.0, hold_s: float = 0.3, settle_s: float = 0.4, hover_s: float = 1.5,
-          dry_run: bool = False) -> PressResult:
+          dry_run: bool = False, bounds=None, holder: str | None = None,
+          expect_visible: str | None = None, expect_hidden: str | None = None) -> PressResult:
     result = PressResult(key, hand, [u, v])
+    if any(key is not None and not key.strip() for key in (expect_visible, expect_hidden)):
+        result.error = "expected overlay key must not be blank"
+        return result
+    if not all(math.isfinite(t) and t >= 0 for t in (hold_s, settle_s, hover_s)) or not hold_s:
+        result.error = "invalid press duration"
+        return result
+    if holder == hand and not dry_run:
+        result.error = "the pressing hand holds the overlay"
+        return result
+    if bounds is None:
+        bounds = (max(0, u - .01), max(0, v - .01), min(1, u + .01), min(1, v + .01))
+    left, top, right, bottom = bounds
+    if not (0 <= left <= u <= right <= 1 and 0 <= top <= v <= bottom <= 1):
+        result.error = "invalid target or button bounds"
+        return result
     overlay = openvr.IVROverlay()
     try:
         handle = overlay.findOverlay(key)
@@ -81,27 +100,75 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
     driver.send(f"connect {hand}")
     driver.set_pose(openvr, hand, body)
     time.sleep(settle_s)
-    seen = driver.read_pose(openvr, hand)
-    if seen is None:
-        result.error = "the controller has no pose in SteamVR"
-        return result
-    result.controller_m = [round(seen[r][3], 4) for r in range(3)]
-    laser = placement.multiply(seen, aim.laser_tilt(pitch_up_deg))
-    hit = intersect(openvr, overlay, handle, laser)
-    if hit:
-        result.hit = True
-        result.hit_uv = [round(c, 4) for c in hit[0]]
-        result.hit_distance_m = round(hit[1], 4)
-    if dry_run:
-        return result
-    if overlay.isDashboardVisible():
-        result.error = ("SteamVR's dashboard is open, so apps get no buttons: "
-                        "`sergulath controller dashboard close` first")
-        return result
-    # Let the app see the laser on the spot first: it moves its pointer there before a press counts.
-    time.sleep(hover_s)
-    driver.send(f"button {hand} trigger 1")
-    time.sleep(hold_s)
-    driver.send(f"button {hand} trigger 0")
+    effect = expect_visible or expect_hidden
+    panel = overlay.findOverlay(effect) if effect else None
+
+    def panel_visible():
+        visible = bool(overlay.isOverlayVisible(panel))
+        # An invalid handle can also report false. Require the same live overlay.
+        if overlay.findOverlay(effect) != panel:
+            raise RuntimeError(f"{effect} was replaced during the press")
+        return visible
+
+    want = expect_visible is not None
+    index = None
+    for delay in (None, hover_s):
+        if delay is not None:
+            time.sleep(delay)
+            result.hit, result.hit_uv, result.hit_distance_m = False, None, None
+        if not dry_run:
+            state = driver.state()
+            controller = state[hand]
+            if index is None:
+                index = controller["object_id"]
+            if (index is None or index != controller["object_id"] or not controller["connected"]
+                    or any(controller["buttons"].values())):
+                result.error = "virtual controller changed, disconnected or already holding a button"
+                return result
+            if holder:
+                device, _ = overlay.getOverlayTransformTrackedDeviceRelative(handle)
+                expected = state[holder]["object_id"]
+                if (expected is None or expected != getattr(device, "value", device)
+                        or not state[holder]["connected"]
+                        or driver.read_pose(openvr, holder, expected_index=expected) is None):
+                    result.error = f"overlay is not on the virtual {holder} hand"
+                    return result
+            if (overlay.findOverlay(key) != handle or not overlay.isOverlayVisible(handle)
+                    or not .99 <= overlay.getOverlayAlpha(handle) <= 1.0):
+                result.error = "target is not fully visible"
+                return result
+            if overlay.isDashboardVisible() or not openvr.VRSystem().isInputAvailable():
+                result.error = "apps do not have input"
+                return result
+            if effect:
+                result.before_visible = panel_visible()
+                if result.before_visible == want:
+                    result.error = f"{effect} already in expected state before press"
+                    return result
+        seen = driver.read_pose(openvr, hand, expected_index=index)
+        if seen is None:
+            result.error = "no valid pose for the requested controller"
+            return result
+        result.controller_m = [round(seen[r][3], 4) for r in range(3)]
+        laser = placement.multiply(seen, aim.laser_tilt(pitch_up_deg))
+        hit = intersect(openvr, overlay, handle, laser)
+        result.hit = hit is not None
+        result.hit_uv = [round(c, 4) for c in hit[0]] if hit else None
+        result.hit_distance_m = round(hit[1], 4) if hit else None
+        if dry_run:
+            return result
+        if not hit or not (left <= hit[0][0] <= right and top <= hit[0][1] <= bottom):
+            result.error = "laser missed the requested spot"
+            return result
+
+    released = driver.click(hand, "trigger", hold_s)
     result.pressed = True
+    if effect:
+        deadline = released + 3
+        while time.monotonic() < deadline:
+            result.after_visible = panel_visible()
+            if result.after_visible == want and time.monotonic() <= deadline:
+                return result
+            time.sleep(.1)
+        result.error = f"{effect} did not change visibility within 3 seconds"
     return result

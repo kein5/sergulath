@@ -36,13 +36,20 @@ counted apart from failures, with its reason.
 
 from __future__ import annotations
 
+import getopt
 import json
+import os
+import re
 import subprocess
 import sys
 import time
 import tomllib
+import uuid
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+from . import chaperone, driver, settings
 
 PLANNED = "planned"
 PASS, FAIL, UNSUPPORTED, MANUAL, ERROR, SKIPPED = "pass", "fail", "unsupported", "manual", "error", "skipped"
@@ -56,6 +63,9 @@ class Step:
     unsupported_when: dict = field(default_factory=dict)
     wait: float = 0.0
     timeout: float = 300.0
+    hmd_token: str = field(default="", init=False, repr=False)
+    expected_hmd: str = field(default="", init=False, repr=False)
+    boundary_marker: Path | None = field(default=None, init=False, repr=False)
 
 
 @dataclass
@@ -69,6 +79,7 @@ class Case:
     note: str = ""
     phase: str = ""
     slow: bool = False
+    stop_on_failure: bool = False
 
 
 @dataclass
@@ -131,6 +142,7 @@ def load(path: Path) -> Suite:
             raise CaseFileError(f"case {raw['id']} has no steps and is not marked unsupported or manual")
         cases.append(Case(id=raw["id"], title=raw["title"], group=raw.get("group", ""), steps=steps,
                           unsupported=raw.get("unsupported", ""), manual=raw.get("manual", ""),
+                          stop_on_failure=raw.get("stop_on_failure", False),
                           note=raw.get("note", ""), phase=raw.get("phase", ""), slow=bool(raw.get("slow", False))))
     phases = {name: Phase(setup=p.get("setup", []), teardown=p.get("teardown", []))
               for name, p in data.get("phase", {}).items()}
@@ -216,7 +228,16 @@ def run_step(step: Step, log=None) -> StepResult:
         time.sleep(step.wait)
     started = time.monotonic()
     try:
-        done = subprocess.run(command(step.run), capture_output=True, text=True, encoding="utf-8",
+        env = {**os.environ, "SERGULATH_HMD_TOKEN": step.hmd_token} if step.hmd_token else None
+        if step.expected_hmd:
+            env = {**os.environ, "SERGULATH_EXPECTED_HMD": step.expected_hmd}
+        if step.boundary_marker:
+            env = {**(env or os.environ), "SERGULATH_BOUNDARY_TOKEN": step.boundary_marker.stem}
+        argv = command(step.run)
+        if step.hmd_token or step.expected_hmd:
+            # Older launchers must fail argument parsing before touching SteamVR.
+            argv.append("--suite-hmd-v1")
+        done = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=step.timeout)
     except subprocess.TimeoutExpired:
         return StepResult(step.run, None, False, f"timed out after {step.timeout:.0f} s", time.monotonic() - started)
@@ -268,17 +289,17 @@ def select(suite: Suite, only: list[str] | None, slow: bool) -> list[PlannedCase
 
 
 def run_case(case: Case, log=None, slow: bool = False) -> CaseResult:
-    return _run_selected(_classify(case, slow), log)
+    return _run_selected(_classify(case, slow), lambda step: run_step(step, log))
 
 
-def _run_selected(item: PlannedCase, log) -> CaseResult:
+def _run_selected(item: PlannedCase, execute) -> CaseResult:
     case = item.case
     if item.state != PLANNED:
         return CaseResult(case.id, case.title, case.group, item.state, item.reason)
     result = CaseResult(case.id, case.title, case.group, PASS)
     started = time.monotonic()
     for step in case.steps:
-        outcome = run_step(step, log)
+        outcome = execute(step)
         result.steps.append(outcome)
         if outcome.unsupported:
             result.status, result.reason = UNSUPPORTED, outcome.why
@@ -290,10 +311,10 @@ def _run_selected(item: PlannedCase, log) -> CaseResult:
     return result
 
 
-def _run_all(commands: list[list[str]], log) -> str:
+def _run_all(commands: list[list[str]], execute) -> str:
     """Run setup or teardown commands; return the first problem ("" when none)."""
     for argv in commands:
-        outcome = run_step(Step(run=argv), log)
+        outcome = execute(Step(run=argv))
         if not outcome.ok:
             return f"{' '.join(argv)}: {outcome.why}"
     return ""
@@ -315,20 +336,184 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
         if on_result:
             on_result(result)
 
+    def invokes(argv, tool, action):
+        if argv and Path(argv[0]).name.casefold() in ("sergulath", "sergulath.exe"):
+            return argv[1:3] == [tool, action]
+        # CPython accepts clustered short options and attached or separate values
+        # for -W, -X and -m. Stop at the first positional argument (the CLI tool).
+        args = argv[1:]
+        if args and re.fullmatch(r"-(?:[23](?:[.]\d+)?(?:t)?(?:-32|-64)?|V:.+)", args[0]):
+            args = args[1:]  # Windows py launcher version selector
+        try:
+            options, rest = getopt.getopt(args, "bBc:dEhiIJ:m:OPqRsStuvVW:xX:?",
+                                          ["check-hash-based-pycs="])
+        except getopt.GetoptError:
+            return False
+        for flag, value in options:
+            if flag in ("-m", "-c"):
+                return flag == "-m" and value == "sergulath" and rest[:2] == [tool, action]
+        return False
+
+    def execute(step):
+        nonlocal hmd_snapshot, uses_hmd, restored_hmd, registered_here
+        if active and restored_hmd and invokes(step.run, "driver", "register") and not driver.is_registered():
+            try:
+                return run_step(step, log)
+            finally:
+                # Registration may have succeeded even if a requested restart failed.
+                registered_here = driver.is_registered()
+        if active and invokes(step.run, "hmd", "on"):
+            uses_hmd = True
+            if (settings.latest_snapshot(label="hmd") or chaperone.universe_pending(label="hmd")
+                    or driver.is_registered()):
+                return StepResult(step.run, None, False, "virtual headset snapshot or driver registration already present")
+            token = uuid.uuid4().hex
+            marker = settings.SNAPSHOTS / f"{token}.stopping"
+            step.hmd_token = token
+            try:
+                outcome = run_step(step, log)
+            finally:
+                step.hmd_token = ""
+                # Only the child given this token can create this snapshot. A killed
+                # child may have stopped SteamVR before it could write the snapshot.
+                snapshot = settings.latest_snapshot(label=f"{token}-hmd")
+                if snapshot:
+                    hmd_snapshot = snapshot
+                    restored_hmd = None
+                    registered_here = False
+                    marker.unlink(missing_ok=True)
+                elif marker.exists() and not settings.latest_snapshot(label="hmd"):
+                    # Never mistake a server still shutting down for a successful restart.
+                    for action in ("stop", "start"):
+                        if not cleanup([["sergulath", "steamvr", action]], "phase_teardown",
+                                       f"recovery pending ({marker}) after setup of {active}:", phase=active):
+                            break
+                    else:
+                        marker.unlink(missing_ok=True)
+            if outcome.ok and outcome.exit_code == 0 and not snapshot:
+                return StepResult(step.run, 0, False, "hmd on did not leave a restore snapshot")
+            return outcome
+
+        if not hmd_snapshot or not invokes(step.run, "hmd", "off"):
+            return run_step(step, log)
+
+        def completed():
+            nonlocal restored_hmd, hmd_snapshot, registered_here
+            restored_hmd, hmd_snapshot = hmd_snapshot, None
+            registered_here = False
+
+        def record(argv, done):
+            if done.returncode == 0:
+                completed()  # logging may fail or be interrupted after the child exited
+            log(argv, done)
+
+        step.expected_hmd = hmd_snapshot.name
+        try:
+            outcome = run_step(step, record if log else None)
+        finally:
+            step.expected_hmd = ""
+        if hmd_snapshot and outcome.exit_code == 0:
+            completed()
+        return outcome
+
+    def pending_boundary():
+        pending = chaperone.pending()
+        return pending[-1] if pending else None
+
     def cleanup(commands, kind, label, **context):
-        problem = _run_all(commands, log)
-        if problem:
-            problems.append(f"{label} {problem}")
-            if cleanup_errors is not None:
-                cleanup_errors.append({"kind": kind, **context, "problem": problem})
+        interrupted = False
+        ok = True
+        for argv in commands:
+            view_snapshot = boundary = None
+            if kind == "phase_teardown":
+                if invokes(argv, "view", "close"):
+                    view_snapshot = settings.latest_snapshot(label="view")
+                    if protect_view and (not view_snapshot or view_snapshot == previous_view):
+                        continue
+                elif invokes(argv, "chaperone", "restore"):
+                    boundary = pending_boundary()
+                    if protect_boundary and (not boundary or boundary == previous_boundary):
+                        continue
+            # A custom launcher can invoke the CLI without exposing its
+            # arguments. Let the child identify the boundary before stopping VR.
+            marker = None
+            if kind == "phase_teardown" and not boundary and argv[0] != "sergulath":
+                marker = (chaperone.SNAPSHOTS / f"{uuid.uuid4().hex}.restoring").resolve()
+
+            def run_cleanup(step):
+                step.boundary_marker = marker
+                return execute(step)
+
+            try:
+                problem = _run_all([argv], run_cleanup)
+            except KeyboardInterrupt:
+                interrupted = True
+                # Retry immediately while this exact snapshot is still pending.
+                # Later teardown commands may acquire a different one.
+                restore = None
+                if kind == "phase_teardown" and hmd_snapshot and invokes(argv, "hmd", "off"):
+                    restore = argv  # the child revalidates the expected name
+                elif boundary and pending_boundary() == boundary:
+                    restore = argv
+                elif marker and marker.is_file():
+                    current = pending_boundary()
+                    with suppress(OSError):
+                        if current and bytes(current.resolve()) == marker.read_bytes():
+                            restore = ["sergulath", "chaperone", "restore"]
+                elif view_snapshot:
+                    current = settings.latest_snapshot(label="view")
+                    if current == view_snapshot:
+                        restore = argv
+                    elif current is None and view_snapshot.with_suffix(".restored.json").is_file():
+                        restore = ["sergulath", "steamvr", "start"]
+                problem = f"{' '.join(argv)}: interrupted"
+                if restore:
+                    try:
+                        problem = _run_all([restore], execute) or problem
+                    except OSError as e:
+                        problem = f"{problem}, recording failed: {e}"
+            except OSError as e:
+                problem = f"{' '.join(argv)}: recording failed: {e}"
+            finally:
+                if marker:
+                    with suppress(OSError):
+                        marker.unlink(missing_ok=True)
+            if problem:
+                ok = False
+                problems.append(f"{label} {problem}")
+                if cleanup_errors is not None:
+                    cleanup_errors.append({"kind": kind, **context, "problem": problem})
+                if kind == "reset":
+                    break
+        if interrupted:
+            raise KeyboardInterrupt
+        return ok
 
     def teardown_phase(phase):
-        cleanup(suite.phases[phase].teardown, "phase_teardown", f"teardown of {phase}:", phase=phase)
+        nonlocal hmd_snapshot
+        commands = suite.phases[phase].teardown
+        if restored_hmd and registered_here and driver.is_registered():
+            # The earlier off finished, but this phase registered the driver again.
+            # Reuse the restored receipt so a different live HMD cannot be removed.
+            hmd_snapshot = restored_hmd
+        if uses_hmd:
+            current = settings.latest_snapshot(label="hmd") if hmd_snapshot else None
+            receipt = hmd_snapshot and current is None and hmd_snapshot.with_suffix(".restored.json").is_file()
+            if not hmd_snapshot or (current != hmd_snapshot and not receipt):
+                commands = [argv for argv in commands if not invokes(argv, "controller", "disconnect")]
+                if not hmd_snapshot or current is not None:
+                    commands = [argv for argv in commands if not invokes(argv, "hmd", "off")]
+        cleanup(commands, "phase_teardown", f"teardown of {phase}:", phase=phase)
+
+    hmd_snapshot = restored_hmd = None
+    registered_here = False
+    uses_hmd = False
+    stopped_by = ""
 
     active = ""  # the phase whose setup ran and whose teardown is owed
     failed_phase = ""  # a phase whose setup failed
     try:
-        setup_problem = _run_all(suite.setup, log)
+        setup_problem = _run_all(suite.setup, execute)
         if setup_problem:
             problems.append(f"setup {setup_problem}")
         for item in cases:
@@ -336,30 +521,57 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
             if setup_problem:
                 report(CaseResult(case.id, case.title, case.group, ERROR, f"setup {setup_problem}"))
                 continue
+            if stopped_by and item.state == PLANNED:
+                report(CaseResult(case.id, case.title, case.group, SKIPPED, f"stopped after {stopped_by} failed"))
+                continue
             if item.changes_phase(active):
                 if active:
-                    teardown_phase(active)
-                    active = ""
+                    previous, active = active, ""
+                    teardown_phase(previous)
                 failed_phase = ""
                 if case.phase:
-                    problem = _run_all(suite.phases[case.phase].setup, log)
-                    active = case.phase  # its teardown runs even after a failed setup
+                    hmd_snapshot = restored_hmd = None
+                    registered_here = False
+                    setup = suite.phases[case.phase].setup
+                    uses_hmd = any(invokes(argv, "hmd", "on") for argv in setup)
+                    # A no-op or interrupted open must not consume an earlier session's hold.
+                    protect_view = any(invokes(argv, "view", "open") for argv in setup)
+                    protect_boundary = any(invokes(argv, "chaperone", "apply") for argv in setup)
+                    previous_view = settings.latest_snapshot(label="view") if protect_view else None
+                    previous_boundary = pending_boundary() if protect_boundary else None
+                    active = case.phase
+                    try:
+                        problem = _run_all(setup, execute)
+                    except BaseException:
+                        # An opaque wrapper may itself call hmd off. Before acquisition,
+                        # do not run arbitrary teardown from an incomplete setup.
+                        if not hmd_snapshot and not registered_here:
+                            active = ""
+                            owned = [argv for argv in suite.phases[case.phase].teardown
+                                     if (protect_view and invokes(argv, "view", "close"))
+                                     or (protect_boundary and invokes(argv, "chaperone", "restore"))]
+                            cleanup(owned, "phase_teardown", f"teardown of {case.phase}:", phase=case.phase)
+                        raise
                     if problem:
                         failed_phase = case.phase
                         problems.append(f"setup of {case.phase}: {problem}")
             if item.state == PLANNED and case.phase and case.phase == failed_phase:
-                report(CaseResult(case.id, case.title, case.group, ERROR, f"setup of {case.phase} failed"))
-                continue
-            result = _run_selected(item, log)
-            if result.status in (FAIL, ERROR) and suite.reset:
+                result = CaseResult(case.id, case.title, case.group, ERROR, f"setup of {case.phase} failed")
+            else:
+                result = _run_selected(item, execute)
+            if result.status == FAIL and suite.reset:
                 # Put the app back in a known state, so a case that stopped half-way (on a
                 # settings page, say) does not take the next cases down with it.
                 cleanup(suite.reset, "reset", f"reset after {case.id}:", case_id=case.id)
+            if result.status in (FAIL, ERROR) and case.stop_on_failure:
+                stopped_by = case.id
             report(result)
     finally:
-        if active:
-            teardown_phase(active)
-        cleanup(suite.teardown, "suite_teardown", "teardown")
+        try:
+            if active:
+                teardown_phase(active)
+        finally:
+            cleanup(suite.teardown, "suite_teardown", "teardown")
     return results, "; ".join(problems)
 
 def summary(results: list[CaseResult]) -> dict:

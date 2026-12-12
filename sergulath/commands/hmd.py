@@ -20,8 +20,11 @@ nothing from the PC. `hmd off` (or `settings restore --restart`) brings it back.
 
 from __future__ import annotations
 
+import argparse
+import os
 import subprocess
 import sys
+import uuid
 
 from .. import output
 from ..core import chaperone, driver, lock, settings, steamvr
@@ -41,8 +44,10 @@ def add_arguments(parser) -> None:
         if name == "run":
             p.add_argument("command", nargs="+", help="the command to run, after --")
         else:
+            p.add_argument("--suite-hmd-v1", action="store_true", help=argparse.SUPPRESS)
             output.add_format(p)
     off = sub.add_parser("off", help="restore the real headset")
+    off.add_argument("--suite-hmd-v1", action="store_true", help=argparse.SUPPRESS)
     output.add_format(off)
     status = sub.add_parser("status", help="which headset SteamVR uses")
     output.add_format(status)
@@ -70,8 +75,28 @@ def switch_on(window: list[int], with_driver: bool) -> None:
             "pending here: another checkout's `hmd on`, or one that did not finish. Nothing was changed. "
             "Run `sergulath hmd off` where it was turned on"
             + (f", or `sergulath settings restore --snapshot {clean}`" if clean else "") + ", then try again")
-    driver.quit_steamvr()
-    settings.apply(changes(window), settings.settings_file(), label=LABEL, reserve=True)
+    token = os.environ.pop("SERGULATH_HMD_TOKEN", "")
+    if token:
+        token = uuid.UUID(hex=token).hex
+    label = f"{token}-{LABEL}" if token else LABEL
+    was_running = "vrserver.exe" in steamvr.running_processes()
+    marker = settings.SNAPSHOTS / f"{token}.stopping" if token and was_running else None
+    if marker:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch(exist_ok=False)
+    try:
+        driver.quit_steamvr()
+        settings.apply(changes(window), settings.settings_file(), label=label, reserve=True)
+    except (Exception, KeyboardInterrupt):
+        # No snapshot means the suite cannot safely call hmd off. Undo only our stop.
+        if was_running and not settings.latest_snapshot(label=LABEL):
+            # An interruption may arrive while the server is still shutting down.
+            if "vrserver.exe" in steamvr.running_processes():
+                driver.quit_steamvr()
+            driver.start_steamvr()
+            if marker:
+                marker.unlink(missing_ok=True)
+        raise
     # A play area for the null headset's universe, so SteamVR does not open Room Setup.
     chaperone.ensure_universe(chaperone.NULL_UNIVERSE, label=LABEL)
     if with_driver:
@@ -84,6 +109,14 @@ def switch_on(window: list[int], with_driver: bool) -> None:
 def switch_off() -> tuple[list, list[dict]]:
     """Restore the real headset; return the settings and the chaperone universes put back."""
     snapshot = settings.latest_snapshot(label=LABEL)
+    expected = os.environ.pop("SERGULATH_EXPECTED_HMD", "")
+    if expected:
+        # Recheck inside the child and use this exact path for restore. A prior
+        # settings-only restore can leave the play area and registration pending.
+        if snapshot is not None and snapshot.name != expected:
+            raise RuntimeError("HMD snapshot changed since suite setup; refusing to restore another session")
+        if snapshot is None and not (settings.SNAPSHOTS / expected).with_suffix(".restored.json").is_file():
+            raise RuntimeError("suite HMD snapshot is missing; refusing to change SteamVR")
     if snapshot:
         settings.check_restorable(snapshot)  # before SteamVR stops: a suspect snapshot changes nothing
     driver.quit_steamvr()
@@ -151,11 +184,15 @@ def run(args) -> int:
     if settings.latest_snapshot(label=LABEL):
         output.note("a virtual-headset snapshot is still pending; run `sergulath hmd off` first")
         return output.FAILED
+    switched = False
     try:
         switch_on(args.window, args.with_driver)
+        switched = True
         return subprocess.run(command).returncode
     finally:
         try:
-            switch_off()
+            # switch_on handles recovery itself before a snapshot exists.
+            if switched or settings.latest_snapshot(label=LABEL):
+                switch_off()
         except Exception as e:  # noqa: BLE001 - say so loudly: the real headset must come back
             output.note(f"could not restore the real headset ({e}); run `sergulath hmd off`")

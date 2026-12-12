@@ -49,11 +49,20 @@ def add_arguments(parser) -> None:
     p.add_argument("--hover", type=float, default=1.5,
                    help="seconds the laser rests on the spot before the trigger (default 1.5; the app needs to see it first)")
     p.add_argument("--dry-run", action="store_true", help="aim and report the hit, but do not press")
+    effect = p.add_mutually_exclusive_group()
+    effect.add_argument("--expect-visible", metavar="KEY", help="require KEY to transition from hidden to visible")
+    effect.add_argument("--expect-hidden", metavar="KEY", help="require KEY to transition from visible to hidden")
     output.add_format(p)
 
 
 def _press(args) -> int:
     profile = profiles.load(args.profile)
+    if any(key is not None and not key.strip() for key in (args.expect_visible, args.expect_hidden)):
+        output.note("expected overlay key must not be blank")
+        return output.USAGE
+    if args.dry_run and (args.expect_visible or args.expect_hidden):
+        output.note("a dry run cannot verify a visibility change")
+        return output.USAGE
     if args.button:
         spots = profile.get("buttons", {}).get(args.overlay, {})
         if args.button not in spots:
@@ -66,6 +75,9 @@ def _press(args) -> int:
     pitch = float(profile.get("laser", {}).get("pitch_up_deg", 0.0))
     with steamvr.background_client() as openvr:
         result = press.press(openvr, args.overlay, u, v, hand=args.hand, distance_m=args.distance,
+                             bounds=profile.get("button_bounds", {}).get(args.overlay, {}).get(args.button),
+                             holder=profile.get("holders", {}).get(args.overlay),
+                             expect_visible=args.expect_visible, expect_hidden=args.expect_hidden,
                              pitch_up_deg=pitch, hold_s=args.hold, hover_s=args.hover, dry_run=args.dry_run)
     record = {**result.to_dict(), "button": args.button}
     if result.error:

@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,13 +10,15 @@ from unittest import mock
 
 from sergulath import output
 from sergulath.commands import chaperone, controller
-from sergulath.core import steamvr
+from sergulath.core import lock, steamvr
 from sergulath.core.chaperone import State, universes
 from tests.test_cli import _run
 
 
 class ControllerTest(unittest.TestCase):
     def setUp(self):
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(mock.patch.object(lock, "state_dir", return_value=Path(root)))
         self.driver = self.enterContext(mock.patch.object(controller, "driver"))
         self.clock = self.enterContext(mock.patch.object(controller, "time"))
         self.vr = mock.Mock()
@@ -33,12 +36,13 @@ class ControllerTest(unittest.TestCase):
     def test_close_toggles_once_and_waits_for_input(self):
         self.vr.IVROverlay.return_value.isDashboardVisible.side_effect = [True, True, False]
         self.vr.VRSystem.return_value.isInputAvailable.side_effect = [False, True]
+        self.driver.state.return_value = {"left": {"buttons": {"system": False}}}
         self.clock.monotonic.return_value = 1
         code, out, _ = _run(["controller", "dashboard", "close", "--hand", "left", "--format", "json"])
         self.assertEqual(code, output.OK)
         self.assertEqual(json.loads(out), {"open_before": True, "open": False, "apps_get_input": True})
-        self.assertEqual(self.driver.send.call_args_list, [
-            mock.call("connect left"), mock.call("button left system 1"), mock.call("button left system 0")])
+        self.driver.send.assert_called_once_with("connect left")
+        self.driver.click.assert_called_once_with("left", "system", 0.2)
 
     def test_down_and_up_are_single_transitions(self):
         for state in ("down", "up"):
@@ -125,6 +129,20 @@ class ChaperoneTest(unittest.TestCase):
         self.assertEqual(record["pending_snapshot"], "latest.json")
         self.assertIsNone(record["headset"])
         self.headset.assert_not_called()
+
+    def test_restore_identifies_snapshot_before_stopping_steamvr(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        snapshot = root / "boundary.json"
+        snapshot.write_text("{}")
+        self.core.pending.return_value = [snapshot]
+        token = "a" * 32
+        chaperone.driver.quit_steamvr.side_effect = KeyboardInterrupt
+        with mock.patch.dict(os.environ, {"SERGULATH_BOUNDARY_TOKEN": token}):
+            code, _, err = _run(["chaperone", "restore"])
+        self.assertEqual(code, output.FAILED)
+        self.assertIn("interrupted", err)
+        self.assertEqual((root / f"{token}.restoring").read_bytes(), bytes(snapshot.resolve()))
+        self.core.write_back.assert_not_called()
 
     def test_restore_restarts_and_compares_universes_ignoring_timestamps(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

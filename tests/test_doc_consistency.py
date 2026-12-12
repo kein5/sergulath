@@ -127,7 +127,7 @@ class SteamVRLaunchTest(unittest.TestCase):
         self.enterContext(mock.patch.object(driver, "quit_steamvr"))
         self.enterContext(mock.patch.object(steamvr, "running_processes", return_value=set()))
         self.enterContext(mock.patch.object(cli.lock, "steamvr"))
-        self.enterContext(mock.patch.object(cli.lock, "hold"))
+        self.enterContext(mock.patch.object(cli.lock, "read", return_value=None))
         self.enterContext(mock.patch.object(cli.lock, "unhold"))
         self.snapshot = mock.Mock()
         self.enterContext(mock.patch.object(settings, "settings_file"))
@@ -188,16 +188,19 @@ class SteamVRLaunchTest(unittest.TestCase):
 
     def test_restart_flag_and_driver_child_code(self):
         self.assertCountEqual(cli.STEAMVR_RESTARTS, [
-            "settings set", "settings restore", "driver register", "driver unregister", "driver run",
+            "settings set", "settings restore", "driver register", "driver unregister", "driver run", "sleep run",
         ])
         self.enterContext(mock.patch.object(driver, "register"))
         self.enterContext(mock.patch.object(driver, "unregister"))
         self.enterContext(mock.patch.object(driver_command, "_status_record", return_value={}))
         self.enterContext(mock.patch.object(driver_command, "_status_text", return_value=""))
         self.latest.return_value = self.snapshot
+        self.enterContext(mock.patch.object(settings, "is_sleep_trial", return_value=False))
         self.enterContext(mock.patch.object(settings, "check_restorable"))
         self.child.return_value.returncode = CHILD_CODES["driver run"]
         for command in cli.STEAMVR_RESTARTS:
+            if command == "sleep run":
+                continue  # required flag and both verified restarts covered in test_sleep
             for restart in (False, True):
                 with self.subTest(command=command, restart=restart):
                     argv = command.split() + (["--restart"] if restart else [])

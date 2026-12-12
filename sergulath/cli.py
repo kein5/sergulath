@@ -20,7 +20,7 @@ STEAMVR_STARTS = (
     "view open", "view close", "chaperone restore",
 )
 STEAMVR_RESTARTS = (
-    "settings set", "settings restore", "driver register", "driver unregister", "driver run",
+    "settings set", "settings restore", "driver register", "driver unregister", "driver run", "sleep run",
 )
 
 EPILOG = f"""exit codes: 0 done, 1 ran but found nothing (or not available on this OS),

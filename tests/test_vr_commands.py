@@ -1,0 +1,149 @@
+"""Controller and play-area commands without a runtime, driver or SteamVR files."""
+
+import contextlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from sergulath import output
+from sergulath.commands import chaperone, controller
+from sergulath.core import steamvr
+from sergulath.core.chaperone import State, universes
+from tests.test_cli import _run
+
+
+class ControllerTest(unittest.TestCase):
+    def setUp(self):
+        self.driver = self.enterContext(mock.patch.object(controller, "driver"))
+        self.clock = self.enterContext(mock.patch.object(controller, "time"))
+        self.vr = mock.Mock()
+        self.enterContext(mock.patch.object(steamvr, "background_client", return_value=contextlib.nullcontext(self.vr)))
+
+    def test_dashboard_status_does_not_require_a_driver_or_click(self):
+        self.vr.IVROverlay.return_value.isDashboardVisible.return_value = True
+        self.vr.VRSystem.return_value.isInputAvailable.return_value = False
+        self.clock.monotonic.side_effect = [0, 3]
+        code, out, _ = _run(["controller", "dashboard", "status", "--format", "json"])
+        self.assertEqual(code, output.NOT_MET)
+        self.assertEqual(json.loads(out), {"open_before": True, "open": True, "apps_get_input": False})
+        self.assertEqual(self.driver.mock_calls, [])
+
+    def test_close_toggles_once_and_waits_for_input(self):
+        self.vr.IVROverlay.return_value.isDashboardVisible.side_effect = [True, True, False]
+        self.vr.VRSystem.return_value.isInputAvailable.side_effect = [False, True]
+        self.clock.monotonic.return_value = 1
+        code, out, _ = _run(["controller", "dashboard", "close", "--hand", "left", "--format", "json"])
+        self.assertEqual(code, output.OK)
+        self.assertEqual(json.loads(out), {"open_before": True, "open": False, "apps_get_input": True})
+        self.assertEqual(self.driver.send.call_args_list, [
+            mock.call("connect left"), mock.call("button left system 1"), mock.call("button left system 0")])
+
+    def test_down_and_up_are_single_transitions(self):
+        for state in ("down", "up"):
+            code, _, _ = _run(["controller", "button", "--hand", "right", "--button", "menu", "--state", state])
+            self.assertEqual(code, output.OK)
+        self.assertEqual(self.driver.send.call_args_list, [mock.call("button right menu 1"), mock.call("button right menu 0")])
+
+    def test_pose_without_tracking_is_unmet(self):
+        self.driver.read_pose.return_value = None
+        code, out, _ = _run(["controller", "pose", "--hand", "left", "--position", "1", "2", "3", "--format", "json"])
+        self.assertEqual(code, output.NOT_MET)
+        self.assertEqual(json.loads(out), {"hand": "left", "position": [1, 2, 3], "seen": None})
+
+    def test_show_without_a_head_pose_does_not_move_the_hand(self):
+        self.vr.k_unTrackedDeviceIndex_Hmd = 0
+        self.vr.VRSystem.return_value.getDeviceToAbsoluteTrackingPose.return_value = [mock.Mock(bPoseIsValid=False)]
+        code, _, err = _run(["controller", "pose", "--hand", "left", "--show", "key"])
+        self.assertEqual(code, output.FAILED)
+        self.assertIn("no pose", err)
+        self.driver.set_pose.assert_not_called()
+
+
+class ChaperoneTest(unittest.TestCase):
+    apply = ["chaperone", "apply", "--size", "2", "3", "--walls", "--format", "json"]
+
+    def setUp(self):
+        self.core = self.enterContext(mock.patch.object(chaperone, "chaperone"))
+        self.core.pending.return_value = []
+        self.core.snapshot.return_value = Path("before.json")
+        self.enterContext(mock.patch.object(chaperone.lock, "steamvr"))
+        self.hold = self.enterContext(mock.patch.object(chaperone.lock, "hold"))
+        self.unhold = self.enterContext(mock.patch.object(chaperone.lock, "unhold"))
+        self.enterContext(mock.patch.object(steamvr, "running_processes", return_value=["vrserver.exe"]))
+        self.enterContext(mock.patch.object(chaperone, "driver"))
+        self.vr = mock.Mock()
+        self.headset = self.vr.VRSystem.return_value.getStringTrackedDeviceProperty
+        self.headset.return_value = "null"
+        self.client = self.enterContext(mock.patch.object(steamvr, "background_client",
+                                                          return_value=contextlib.nullcontext(self.vr)))
+
+    def test_pending_snapshot_blocks_apply_before_openvr(self):
+        self.core.pending.return_value = [Path("old.json")]
+        self.assertEqual(_run(self.apply)[0], output.FAILED)
+        self.client.assert_not_called()
+        self.core.snapshot.assert_not_called()
+
+    def test_real_headset_requires_opt_in(self):
+        self.headset.return_value = "real"
+        code, _, err = _run(self.apply)
+        self.assertEqual(code, output.FAILED)
+        self.assertIn("--real-headset", err)
+        self.core.snapshot.assert_not_called()
+        self.core.apply.assert_not_called()
+
+    def test_failed_apply_has_already_reserved_the_snapshot(self):
+        self.core.attach_mock(self.hold, "hold")
+        self.core.apply.side_effect = RuntimeError("commit failed")
+        code, _, err = _run(self.apply)
+        self.assertEqual(code, output.FAILED)
+        self.assertIn("chaperone restore", err)
+        self.core.assert_has_calls([mock.call.snapshot(self.vr), mock.call.hold("chaperone", Path("before.json")),
+                                    mock.call.apply(self.vr, 2, 3, True)])
+
+    def test_apply_compares_the_readback_to_the_request(self):
+        for area, expected in [((2, 3), output.OK), ((2, 2), output.NOT_MET)]:
+            with self.subTest(area=area):
+                self.core.read.return_value = State("OK", area)
+                code, out, _ = _run(self.apply)
+                self.assertEqual(code, expected)
+                self.assertEqual(json.loads(out)["applied"], area == (2, 3))
+
+    def test_no_snapshot_means_no_restart(self):
+        self.assertEqual(_run(["chaperone", "restore"])[0], output.NOT_MET)
+        self.core.write_back.assert_not_called()
+        chaperone.driver.start_steamvr.assert_not_called()
+
+    def test_show_without_play_area_reports_latest_pending_snapshot(self):
+        self.core.pending.return_value = [Path("old.json"), Path("latest.json")]
+        self.core.read.return_value = State("unknown", None)
+        self.vr.VRSystem.return_value.isTrackedDeviceConnected.return_value = False
+        code, out, _ = _run(["chaperone", "show", "--format", "json"])
+        self.assertEqual(code, output.NOT_MET)
+        record = json.loads(out)
+        self.assertEqual(record["pending_snapshot"], "latest.json")
+        self.assertIsNone(record["headset"])
+        self.headset.assert_not_called()
+
+    def test_restore_restarts_and_compares_universes_ignoring_timestamps(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        snapshot, live = root / "snapshot.json", root / "live.json"
+        original = {"universeID": "1", "play_area": [2, 2], "time": 1}
+        snapshot.write_text(json.dumps({"content": json.dumps({"universes": [original]})}))
+        self.core.pending.return_value = [snapshot]
+        self.core.write_back.return_value = live
+        self.core.mark_restored.return_value = root / "done.json"
+        self.core.universes.side_effect = universes
+        self.core.attach_mock(chaperone.driver, "driver")
+        self.core.attach_mock(self.unhold, "unhold")
+        for area, expected in [([2, 2], output.OK), ([2, 3], output.NOT_MET)]:
+            with self.subTest(area=area):
+                self.core.reset_mock()
+                live.write_text(json.dumps({"universes": [{**original, "play_area": area, "time": 2}]}))
+                code, out, _ = _run(["chaperone", "restore", "--format", "json"])
+                self.assertEqual(code, expected)
+                self.assertEqual(json.loads(out)["matches_snapshot"], expected == output.OK)
+                self.core.assert_has_calls([mock.call.driver.quit_steamvr(), mock.call.write_back(snapshot),
+                                            mock.call.driver.start_steamvr()])
+                self.unhold.assert_called_once_with("chaperone")

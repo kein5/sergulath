@@ -9,6 +9,7 @@ from unittest import mock
 
 from sergulath.commands import logs
 from sergulath.core import settings
+from tests.test_cli import _run
 
 
 class SettingsTest(unittest.TestCase):
@@ -94,6 +95,35 @@ class LogsTest(unittest.TestCase):
         self.assertEqual(len(parsed), 2)
         self.assertEqual((parsed[0].when.month, parsed[0].when.day, parsed[0].when.microsecond), (11, 26, 844112))
         self.assertEqual((parsed[1].when.month, parsed[1].when.day, parsed[1].when.microsecond), (12, 6, 0))
+
+
+class LogCommandTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.object(logs.steamvr_status, "steam_logs_folder", return_value=self.root))
+        self.profile = self.enterContext(mock.patch.object(logs.profiles, "load", return_value={}))
+
+    def test_grep_filters_merged_records_without_case_sensitivity(self):
+        (self.root / "vrserver.txt").write_bytes(b"Mon Nov 23 2026 08:05:08 [Info] - Ready\xff\n")
+        (self.root / "vrcompositor.txt").write_bytes(b"Mon Nov 23 2026 08:05:09 [Info] - ignored\n")
+        code, out, _ = _run(["logs", "--minutes", "0", "--grep", "READY", "--format", "json"])
+        self.assertEqual(code, 0)
+        record = json.loads(out)
+        self.assertEqual(record["source"], "vrserver")
+        self.assertIn("Ready\ufffd", record["text"])
+
+    def test_missing_primary_app_log_uses_legacy_path(self):
+        self.profile.return_value = {"app": {"log": "new", "legacy_log": ["older", "legacy"]}}
+        (self.root / "legacy").write_bytes(b"2026-11-22 23:05:09,000 UTC - process - INFO - started\n")
+        with mock.patch.object(logs.host, "expand_path", side_effect=lambda name: self.root / name):
+            code, out, _ = _run(["logs", "--source", "app", "--minutes", "0"])
+        self.assertEqual(code, 0)
+        self.assertIn("started", out)
+
+    def test_missing_source_has_no_output_and_reports_unmet(self):
+        code, out, err = _run(["logs", "--source", "vrserver"])
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("no vrserver log", err)
 
 
 if __name__ == "__main__":

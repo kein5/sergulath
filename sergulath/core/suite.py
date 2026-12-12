@@ -39,6 +39,7 @@ from __future__ import annotations
 import getopt
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -336,8 +337,11 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
             return argv[1:3] == [tool, action]
         # CPython accepts clustered short options and attached or separate values
         # for -W, -X and -m. Stop at the first positional argument (the CLI tool).
+        args = argv[1:]
+        if args and re.fullmatch(r"-(?:[23](?:[.]\d+)?(?:t)?(?:-32|-64)?|V:.+)", args[0]):
+            args = args[1:]  # Windows py launcher version selector
         try:
-            options, rest = getopt.getopt(argv[1:], "bBc:dEhiIJ:m:OPqRsStuvVW:xX:?",
+            options, rest = getopt.getopt(args, "bBc:dEhiIJ:m:OPqRsStuvVW:xX:?",
                                           ["check-hash-based-pycs="])
         except getopt.GetoptError:
             return False
@@ -406,7 +410,6 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
 
     def cleanup(commands, kind, label, **context):
         interrupted = False
-        pending_restore = []
         ok = True
         for argv in commands:
             view_snapshot = boundary = None
@@ -423,19 +426,25 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                 problem = _run_all([argv], execute)
             except KeyboardInterrupt:
                 interrupted = True
+                # Retry immediately while this exact snapshot is still pending.
+                # Later teardown commands may acquire a different one.
+                restore = None
                 if kind == "phase_teardown" and hmd_snapshot and invokes(argv, "hmd", "off"):
-                    pending_restore.append(argv)
+                    restore = argv  # the child revalidates the expected name
                 elif boundary and pending_boundary() == boundary:
-                    # chaperone marks its snapshot restored only after restarting.
-                    pending_restore.append(argv)
+                    restore = argv
                 elif view_snapshot:
                     current = settings.latest_snapshot(label="view")
                     if current == view_snapshot:
-                        pending_restore.append(argv)
+                        restore = argv
                     elif current is None and view_snapshot.with_suffix(".restored.json").is_file():
-                        # close restored the setting, but may not have restarted SteamVR.
-                        pending_restore.append(["sergulath", "steamvr", "start"])
+                        restore = ["sergulath", "steamvr", "start"]
                 problem = f"{' '.join(argv)}: interrupted"
+                if restore:
+                    try:
+                        problem = _run_all([restore], execute) or problem
+                    except OSError as e:
+                        problem = f"{problem}, recording failed: {e}"
             except OSError as e:
                 problem = f"{' '.join(argv)}: recording failed: {e}"
             if problem:
@@ -446,17 +455,6 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                 if kind == "reset":
                     break
         if interrupted:
-            # Finish only the pending restoration. Never replay unrelated phase
-            # commands or clicks. The child revalidates the same snapshot name.
-            for restore in pending_restore:
-                if invokes(restore, "hmd", "off") and not hmd_snapshot:
-                    continue
-                try:
-                    problem = _run_all([restore], execute)
-                except OSError as e:
-                    problem = str(e)
-                if problem:
-                    raise KeyboardInterrupt(f"restoration failed: {problem}")
             raise KeyboardInterrupt
         return ok
 
@@ -509,8 +507,19 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                     protect_boundary = any(invokes(argv, "chaperone", "apply") for argv in setup)
                     previous_view = settings.latest_snapshot(label="view") if protect_view else None
                     previous_boundary = pending_boundary() if protect_boundary else None
-                    active = case.phase  # teardown is owed even if setup is interrupted
-                    problem = _run_all(setup, execute)
+                    active = case.phase
+                    try:
+                        problem = _run_all(setup, execute)
+                    except BaseException:
+                        # An opaque wrapper may itself call hmd off. Before acquisition,
+                        # do not run arbitrary teardown from an incomplete setup.
+                        if not hmd_snapshot and not registered_here:
+                            active = ""
+                            owned = [argv for argv in suite.phases[case.phase].teardown
+                                     if (protect_view and invokes(argv, "view", "close"))
+                                     or (protect_boundary and invokes(argv, "chaperone", "restore"))]
+                            cleanup(owned, "phase_teardown", f"teardown of {case.phase}:", phase=case.phase)
+                        raise
                     if problem:
                         failed_phase = case.phase
                         problems.append(f"setup of {case.phase}: {problem}")

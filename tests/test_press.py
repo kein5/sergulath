@@ -174,6 +174,10 @@ class WristTest(unittest.TestCase):
         setup[2] = ["python", "-m", *setup[2]]
         self.check_interrupted_before_hmd_on()
 
+    def test_interrupted_before_acquisition_skips_opaque_cleanup(self):
+        self.plan.phases["virtual"].teardown = [["custom-wrapper", "restore"]]
+        self.check_interrupted_before_hmd_on()
+
     def test_interrupted_before_hmd_on(self):
         self.check_interrupted_before_hmd_on()
 
@@ -358,6 +362,9 @@ class WristTest(unittest.TestCase):
     def test_interrupted_phase_transition_retries_only_hmd_restore(self):
         self.check_interrupted_off(["sergulath", "hmd", "off"])
 
+    def test_windows_py_launcher_off_is_retried(self):
+        self.check_interrupted_off(["py", "-3", "-m", "sergulath", "hmd", "off"])
+
     def test_interrupted_joined_module_off_is_retried(self):
         self.check_interrupted_off(["python", "-msergulath", "hmd", "off"])
 
@@ -399,6 +406,29 @@ class WristTest(unittest.TestCase):
                 suite.run_suite(self.plan, only=["E22", "E25"], slow=True)
             self.assertEqual(commands.count(restore), count)
             self.assertEqual(commands[-2:], self.plan.teardown)
+
+    def test_boundary_recovery_precedes_later_replacement(self):
+        restore = ["py", "-3", "-m", "sergulath", "chaperone", "restore"]
+        apply = ["sergulath", "chaperone", "apply", "--size", "3", "3"]
+        self.plan.phases["vrview"] = suite.Phase([], [restore, restore, apply])
+        pending = [Path("first.json")]
+        restored = []
+
+        def run(step, log):
+            if step.run == restore and pending:
+                restored.append(pending[-1])
+                if len(restored) == 1:
+                    raise KeyboardInterrupt
+                pending.pop()
+            if step.run == apply:
+                pending.append(Path("second.json"))
+            return suite.StepResult(step.run, 0, True)
+
+        with (patch.object(suite.chaperone, "pending", return_value=pending),
+              patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt)):
+            suite.run_suite(self.plan, only=["E22", "E25"], slow=True)
+        self.assertEqual(pending, [Path("second.json")])
+        self.assertEqual(restored, [Path("first.json")] * 2)
 
     def test_interrupted_view_close_during_phase_transition(self):
         close = ["sergulath", "view", "close"]

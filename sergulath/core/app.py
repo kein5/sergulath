@@ -14,20 +14,38 @@ from pathlib import Path
 from . import host, window_capture
 
 
-def isolated_env(folder: Path) -> dict[str, str]:
-    """Environment variables that give the app a settings folder of its own (ground rule 4).
+# Approved variable/destination pairs. Never take arbitrary paths or environment
+# names from a profile. Keep older releases and both platforms covered together.
+ASTAROT_DIRS = {
+    "ASTAROT_CONFIG_DIR": "settings",
+    "VRCT_CONFIG_DIR": "settings",
+    "ASTAROT_DATA_DIR": "data",
+    "VRCT_DATA_DIR": "data",
+    "WEBVIEW2_USER_DATA_FOLDER": "webview",
+}
 
-    ASTAROT_CONFIG_DIR holds config.json, logs and models (VRCT_CONFIG_DIR up to 0.6.x). On Linux
-    the release builds keep other data in a data folder of their own (ASTAROT_DATA_DIR, by default
-    ~/.local/share/astarot), so that goes inside the folder too; WebView2 (Windows) likewise."""
+
+def isolation_settings(info: dict) -> tuple[dict[str, str], str]:
+    """Return the validated environment mapping and config format, including legacy defaults."""
+    if "isolation" not in info:
+        return ASTAROT_DIRS, "astarot-json"
+    spec = info["isolation"]
+    if not isinstance(spec, dict) or spec.keys() - {"env", "format"}:
+        raise ValueError("expected [app.isolation] with env and optional format")
+    config_format = spec.get("format", "env-only")
+    if config_format not in ("env-only", "astarot-json"):
+        raise ValueError("unsupported app.isolation.format")
+    mapping = spec.get("env")
+    if mapping != ASTAROT_DIRS:
+        raise ValueError("app.isolation.env must match the complete approved ASTAROT mapping")
+    return mapping, config_format
+
+
+def isolated_env(folder: Path, mapping: dict[str, str] = ASTAROT_DIRS) -> dict[str, str]:
+    """Build child environment overrides for a validated mapping (upgrade uses ASTAROT)."""
     folder = Path(folder).resolve()
-    return {
-        "ASTAROT_CONFIG_DIR": str(folder),
-        "VRCT_CONFIG_DIR": str(folder),
-        "ASTAROT_DATA_DIR": str(folder / "data"),
-        "VRCT_DATA_DIR": str(folder / "data"),
-        "WEBVIEW2_USER_DATA_FOLDER": str(folder / "webview"),
-    }
+    paths = {"settings": folder, "data": folder / "data", "webview": folder / "webview"}
+    return {name: str(paths[target]) for name, target in mapping.items()}
 
 
 def launch_env(env: dict | None = None) -> dict[str, str]:

@@ -102,6 +102,17 @@ def _linux_name(proc: Path) -> str | None:
         return None
 
 
+def linux_process_state(proc: Path) -> tuple[str | None, str | None]:
+    """State and start ticks from /proc/PID/stat (fields 3 and 22)."""
+    try:
+        fields = (proc / "stat").read_bytes().rpartition(b")")[2].split()
+    except OSError:
+        return None, None
+    state = fields[0].decode("ascii", "replace") if fields else None
+    ticks = fields[19].decode("ascii") if len(fields) > 19 and fields[19].isdigit() else None
+    return state, ticks
+
+
 def _proc_table(root: Path = Path("/proc")) -> list[tuple[str, int]]:
     found = []
     try:
@@ -111,8 +122,9 @@ def _proc_table(root: Path = Path("/proc")) -> list[tuple[str, int]]:
     for entry in entries:
         if not entry.name.isdigit():
             continue
-        name = _linux_name(Path(entry.path))
-        if name:
+        proc = Path(entry.path)
+        name = _linux_name(proc)
+        if name and linux_process_state(proc)[0] not in ("Z", "X", "x"):
             found.append((normalize(name), int(entry.name)))
     return found
 

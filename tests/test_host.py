@@ -48,6 +48,15 @@ class ProcessTableTest(unittest.TestCase):
             table = sorted(host._proc_table(root))
         self.assertEqual(table, [("vrcompositor.exe", 101), ("vrserver.exe", 100)])
 
+    def test_zombie_compositor_does_not_complete_startup(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            _fake_proc(root, 100, "vrserver")
+            _fake_proc(root, 101, "vrcompositor")
+            (root / "101" / "stat").write_text("101 (vrcompositor) Z 1 101 101")
+            running = {name for name, _ in host._proc_table(root)}
+            self.assertEqual(steamvr.missing_processes(running), ["vrcompositor.exe"])
+
     def test_tree_follows_parents_even_with_spaces_in_names(self):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)

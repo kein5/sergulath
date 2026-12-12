@@ -86,7 +86,7 @@ def switch_on(window: list[int], with_driver: bool) -> None:
         marker.touch(exist_ok=False)
     try:
         driver.quit_steamvr()
-        _, snapshot = settings.apply(changes(window), settings.settings_file(), label=label)
+        settings.apply(changes(window), settings.settings_file(), label=label, reserve=True)
     except (Exception, KeyboardInterrupt):
         # No snapshot means the suite cannot safely call hmd off. Undo only our stop.
         if was_running and not settings.latest_snapshot(label=LABEL):
@@ -97,7 +97,6 @@ def switch_on(window: list[int], with_driver: bool) -> None:
             if marker:
                 marker.unlink(missing_ok=True)
         raise
-    lock.hold(LABEL, snapshot)  # other sessions keep off SteamVR until `hmd off` restores this
     # A play area for the null headset's universe, so SteamVR does not open Room Setup.
     chaperone.ensure_universe(chaperone.NULL_UNIVERSE, label=LABEL)
     if with_driver:

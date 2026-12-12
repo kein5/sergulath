@@ -51,8 +51,10 @@ SteamVR を起動・終了・再起動するコマンドと、そのヘッドセ
 
 ```sh
 sergulath lock status          # 誰が、いつから持っているか
-sergulath lock release --force # 持ち主が本当にいないときだけ（落ちた実行の後など）
+sergulath lock release --force --lease-id ID
 ```
+
+所有者が終了したことを確認し、ID には lock status で確認した lease_id を指定します。予約が変わった場合は再確認してください。通常の予約を解除しても設定は戻りません。sleep 試験の前に写しを復元してください。sleep の予約は復旧の確認が済むまで残ります。
 
 ## `frame overlays` がヘッドセットに届かない
 

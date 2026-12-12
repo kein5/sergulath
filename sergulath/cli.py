@@ -42,6 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
 # take the SteamVR lease (`core.lock`), so two sessions on one PC cannot run them over each other.
 LOCKED = {
     "steamvr": {"start", "stop"},
+    "sleep": {"run"},
     "settings": {"set", "restore"},
     "hmd": {"on", "off", "run"},
     "driver": {"register", "unregister", "run"},

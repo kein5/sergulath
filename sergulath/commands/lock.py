@@ -5,6 +5,9 @@
                          `settings set` not undone yet). Exit 0 when free, 1 when held.
   lock release --force   Drop the lease. Only after checking the session that holds it is gone:
                          its change (the virtual headset, say) stays, and must be undone by hand.
+                         For pending changes, pass --lease-id ID from lock status.
+                         A verified running command cannot be released.
+                         A pending sleep snapshot stays reserved even after clearing stale PIDs.
 
 Commands that start, quit or restart SteamVR or change its headset, drivers or settings take the
 lease and are refused (exit 4) while another working folder holds it. Child commands of a suite,
@@ -26,6 +29,7 @@ def add_arguments(parser) -> None:
     output.add_format(status)
     release = sub.add_parser("release", help="drop the lease (needs --force)")
     release.add_argument("--force", action="store_true", help="yes, the session that holds it is gone")
+    release.add_argument("--lease-id", help="only release the lease seen in lock status (required to drop holds)")
     output.add_format(release)
 
 
@@ -34,20 +38,29 @@ def _text(lease: dict | None) -> str:
         return "free"
     holds = ", ".join(f"{h['label']} ({h['snapshot']})" for h in lease.get("holds", [])) or "none"
     return (f"held by {lease['owner']}: {lease.get('command')!r} since {lease.get('since')}; "
-            f"running pids {lease.get('pids') or 'none'}; holds {holds}")
+            f"{lock.describe_pids(lease)}; holds {holds}")
 
 
 def run(args) -> int:
     if args.action == "status":
         lease = lock.live(lock.read())
         mine = bool(lease) and lease.get("owner") == lock.owner()
-        output.emit({"held": bool(lease), "mine": mine, "lease": lease, "file": str(lock.lease_file())},
-                    _text(lease) + (" (this folder)" if mine else ""), args.format)
+        observed = lock.lease_id(lease)
+        text = _text(lease) + (" (this folder)" if mine else "")
+        if observed:
+            text += f" lease_id={observed}"
+        output.emit({"held": bool(lease), "mine": mine, "lease": lease, "file": str(lock.lease_file()),
+                     "lease_id": observed}, text, args.format)
         return output.NOT_MET if lease else output.OK
     if not args.force:
         output.note("`lock release` drops another session's lease: check it is gone, then pass --force")
         return output.USAGE
-    dropped = lock.force_release()
+    dropped, retained = lock.force_release(args.lease_id)
+    if retained:
+        output.emit({"released": dropped, "retained_snapshot": str(retained)},
+                    f"cleared unverified pids {dropped['pids']}, still reserved for recovery: {retained}",
+                    args.format)
+        return output.OK
     output.emit({"released": dropped}, "released " + _text(lock.live(dropped)) if dropped else "nothing to release",
                 args.format)
     return output.OK

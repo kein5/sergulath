@@ -94,5 +94,19 @@ class WatchSummaryTest(unittest.TestCase):
             self.path.write_bytes(json.dumps(_hmd(0)).encode() + b"\n" + tail)
             self.assertEqual(_run(self.args)[:2], (output.USAGE, ""))
 
+    def test_powershell_utf16_record(self):
+        self.path.write_bytes(b"\xff\xfe" + json.dumps(_hmd(0)).encode("utf-16-le"))
+        code, out, _ = _run(self.args)
+        self.assertEqual(code, output.OK)
+        self.assertIn("HMD samples=1", out)
+
+    def test_unsafe_filename_in_diagnostic(self):
+        with mock.patch("sergulath.core.watch_summary.summarize", side_effect=ValueError("bad record")):
+            code, out, err = _run(["watch", "summary", "--input", "watch\n\x1b[2J.jsonl"])
+        self.assertEqual((code, out), (output.USAGE, ""))
+        self.assertEqual(len(err.splitlines()), 1)
+        self.assertNotIn("\x1b", err)
+        self.assertIn("bad record", err)
+
     def test_missing_file(self):
         self.assertEqual(_run(self.args)[0], output.FAILED)

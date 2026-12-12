@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import codecs
+import io
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -60,7 +62,10 @@ def summarize(path: Path) -> Summary:
     hmd: dict[int, tuple[str, bool, str]] = {}
     errors: set[int] = set()
     last = -1
-    with path.open(encoding="utf-8-sig") as stream:
+    with path.open("rb") as raw:
+        # Windows PowerShell 5.1 redirects native output to UTF-16 with a BOM.
+        utf16 = raw.peek(2).startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+        stream = io.TextIOWrapper(raw, encoding="utf-16" if utf16 else "utf-8-sig")
         for line_number, line in enumerate(stream, 1):
             try:
                 row = _row(line)

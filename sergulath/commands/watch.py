@@ -84,7 +84,7 @@ def _summary(args) -> int:
     try:
         result = watch_summary.summarize(args.input)
     except ValueError as e:
-        output.note(f"{args.input}: {e}")
+        output.note(f"{str(args.input)!r}: {e}")
         return output.USAGE
     for run in result.invalid_runs:
         output.emit({"source": "invalid_pose", **asdict(run)},

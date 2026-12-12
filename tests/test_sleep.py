@@ -270,6 +270,38 @@ class SleepTest(unittest.TestCase):
             self.assertEqual(settings.pending(), [saved])
         self.assertEqual(invoke(["settings", "restore", "--restart"])[0], 0)
 
+    def test_renaming_regular_snapshot_cannot_reserve_steamvr(self):
+        _, regular = settings.apply({"power.other": False}, self.path)
+        renamed = regular.rename(regular.with_name("archive-sleep.json"))
+        self.start.side_effect = RuntimeError("failed startup")
+        self.assertEqual(invoke(["settings", "restore", "--snapshot", str(renamed), "--restart"])[0], 4)
+        self.assertIsNone(lock.read())
+        self.assertEqual(settings.read(), self.original)
+
+    def test_unheld_sleep_snapshot_requires_matching_owner_file_and_keys(self):
+        _, saved = settings.apply({sleep.PAUSE: False}, self.path, label="sleep")
+        retry = ["settings", "restore", "--restart"]
+        with mock.patch.dict(os.environ, SERGULATH_OWNER="B"):
+            self.assertEqual(invoke(retry)[0], 4)
+        record = json.loads(saved.read_text())
+        for invalid in (dict(record, file=str(self.path.parent / "other")),
+                        dict(record, changes=[dict(record["changes"][0], key="power.other")])):
+            saved.write_text(json.dumps(invalid))
+            self.assertEqual(invoke(retry)[0], 4)
+        self.stop.assert_not_called()
+        self.assertIsNone(lock.read())
+
+    def test_late_start_during_write_keeps_trial_pending(self):
+        with mock.patch.object(steamvr, "running_processes", side_effect=[set(), {"vrserver.exe"}, {"vrserver.exe"}]):
+            code, rows, _ = invoke(RUN)
+            self.assertEqual(code, 4)
+            self.assertFalse(rows[-1]["restored"])
+            saved, = settings.pending()
+            self.assertEqual(invoke(["settings", "restore", "--restart"])[0], 4)
+            self.assertEqual(settings.pending(), [saved])
+        self.start.assert_called_once()
+        self.assertEqual(invoke(["settings", "restore", "--restart"])[0], 0)
+
     def test_readback_mismatch_keeps_snapshot(self):
         def rewrite():
             settings.write({"power": {"turnOffScreensTimeout": 1800}}, self.path)

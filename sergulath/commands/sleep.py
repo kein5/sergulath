@@ -27,8 +27,8 @@ from .settings import restart_and_verify
 
 NAME = "sleep"
 HELP = "try temporary SteamVR power settings or observe headset tracking"
-SCREEN = "power.turnOffScreensTimeout"
-PAUSE = "power.pauseCompositorOnStandby"
+SCREEN = settings.SCREEN
+PAUSE = settings.PAUSE
 
 
 def _seconds(text):

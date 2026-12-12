@@ -19,10 +19,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import driver
+from . import driver, lock
 
 SNAPSHOTS = Path("records") / "settings"
 MISSING = {"__absent__": True}
+SCREEN = "power.turnOffScreensTimeout"
+PAUSE = "power.pauseCompositorOnStandby"
 
 
 @dataclass
@@ -125,6 +127,8 @@ def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: st
     name = f"{tick}{sequence:010d}_{uuid.uuid4().hex}"
     snapshot = snapshot_dir / (name + (f"-{label}" if label else "") + ".json")
     record = {"file": str(path), "taken": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "changes": [c.to_dict() for c in done]}
+    if label == "sleep":
+        record["sleep_trial"] = {"owner": lock.owner(), "snapshot": str(snapshot.resolve())}
     suspect = virtual_before(record)
     if suspect:
         record["virtual_before"] = suspect
@@ -162,6 +166,20 @@ def clean_restored(label: str, snapshot_dir: Path | None = None) -> Path | None:
     return None
 
 
+def is_sleep_trial(snapshot: Path, record: dict | None = None) -> bool:
+    """Validate a trial against the original owner, location and allowed keys."""
+    if record is None:
+        record = json.loads(snapshot.read_text(encoding="utf-8"))
+    if "sleep_trial" not in record:
+        return False
+    keys = [item["key"] for item in record["changes"]]
+    if (record["sleep_trial"] != {"owner": lock.owner(), "snapshot": str(snapshot.resolve())}
+            or Path(record["file"]).resolve() != settings_file().resolve()
+            or not keys or len(keys) != len(set(keys)) or not set(keys) <= {SCREEN, PAUSE}):
+        raise RuntimeError(f"sleep snapshot does not match owner, path or power keys: {snapshot}")
+    return True
+
+
 def check_restorable(snapshot: Path) -> None:
     """Raise SuspectSnapshot when the snapshot's "before" holds a virtual headset's values."""
     record = json.loads(snapshot.read_text(encoding="utf-8"))
@@ -183,6 +201,8 @@ def restore(snapshot: Path, allow_virtual_before: bool = False, *,
     if not allow_virtual_before:
         check_restorable(snapshot)
     record = json.loads(snapshot.read_text(encoding="utf-8"))
+    if verify and not is_sleep_trial(snapshot, record):
+        raise RuntimeError(f"expected a sleep trial snapshot: {snapshot}")
     path = Path(record["file"])
     data = read(path)
     undone = []

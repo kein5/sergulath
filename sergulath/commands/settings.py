@@ -59,6 +59,10 @@ def _start(timeout):
 
 
 def restart_and_verify(path, changes, *, timeout=None):
+    # Steam may finish an earlier asynchronous launch during the file write.
+    # Only accept a startup observed after the new file was in place.
+    if "vrserver.exe" in steamvr.running_processes():
+        raise RuntimeError("SteamVR already running after settings write; retry restoration")
     _start(timeout)
     missing = steamvr.missing_processes()
     if missing:
@@ -105,6 +109,7 @@ def run(args) -> int:
             output.emit({"snapshot": str(path)}, str(path), args.format)
         return output.OK if found else output.NOT_MET
     snapshot = None
+    trial = False
     if args.action == "restore":  # find and check it before SteamVR is stopped
         if args.timeout is not None and (not args.restart or not math.isfinite(args.timeout) or args.timeout <= 0):
             output.note("--timeout requires --restart and positive finite seconds")
@@ -119,18 +124,21 @@ def run(args) -> int:
         if snapshot is None:
             output.note("no snapshot to restore")
             return output.NOT_MET
-        if snapshot.stem.endswith("-sleep") or not args.allow_virtual_before:
+        trial = settings.is_sleep_trial(snapshot)
+        if held and not trial:
+            raise RuntimeError(f"expected a sleep trial snapshot: {snapshot}")
+        if trial or not args.allow_virtual_before:
             try:
                 settings.check_restorable(snapshot)
             except settings.SuspectSnapshot as e:
                 output.note(str(e))
                 return output.FAILED
-    if snapshot and snapshot.stem.endswith("-sleep"):
+    if trial:
         if not args.restart:
             output.note(f"restore {snapshot} with --restart to verify the sleep trial's settings")
             return output.USAGE
         if not held:
-            lock.hold("sleep", snapshot, recovery=True)
+            lock.reserve_recovery(snapshot)
         try:
             driver.quit_steamvr()
             verify = partial(restart_and_verify, timeout=args.timeout)

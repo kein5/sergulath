@@ -60,6 +60,8 @@ Use the lease_id from lock status only after confirming the owner is gone. A dif
 
 `frame overlays` returns `1` if none of the requested overlays were found, `3` if OpenVR initialization failed on the headset (`init_error`) and `4` if the overlay interface could not be obtained (`interface_error`).
 
+If you use a custom `suite run` case, check any `unsupported_when` rule that matches these diagnostics. The runner evaluates that rule only for exit `1`. With the default allowed codes, exits `3` and `4` fail the case and trigger any configured reset. Adding a code to the step’s `exit` list accepts that code, including other failures with the same code. It does not mark the step as unsupported.
+
 `sergulath frame` talks to a standalone headset over SSH and needs the setup in [docs/frame-setup.md](frame-setup.md): a dedicated key, the headset's address (`--host`; the default is the original author's Frame), and the key registered on the headset. Nothing is installed or changed on the headset by these commands.
 
 ## Still stuck?

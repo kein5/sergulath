@@ -10,6 +10,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- `frame overlays` now exits 3 for headset OpenVR initialization errors and 4 for interface errors. Exit 1 still means no overlay was found. Custom suite steps that matched these errors with `unsupported_when` now fail by default. See [troubleshooting](docs/troubleshooting.md#frame-overlays-cannot-reach-the-headset).
+
 - Dropping a pending non-sleep reservation with `lock release --force` now requires `--lease-id ID` from `lock status`. A running command with a verified identity cannot be released. Sleep reservations remain until recovery succeeds.
 
 ## [0.1.0] - 2026-12-01

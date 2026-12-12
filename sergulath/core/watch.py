@@ -102,14 +102,16 @@ class InputOverwriteError(ValueError):
 class CsvRecord:
     """Appends samples to a CSV file, flushing each round so an interrupted watch keeps its rows."""
 
-    def __init__(self, path: Path, *, protect: Path | None = None):
+    def __init__(self, path: Path, *, protect: tuple[Path, os.stat_result] | None = None):
         path.parent.mkdir(parents=True, exist_ok=True)
         # Compare the open output before truncating it, including hard links and symlinks.
         self._file = path.open("a" if protect is not None else "w", newline="", encoding="utf-8")
         try:
             if protect is not None:
                 target = os.fstat(self._file.fileno())
-                if os.path.samestat(target, protect.stat()):
+                # A profile update may have replaced the file since it was read. Protect both versions.
+                source, original = protect
+                if os.path.samestat(target, original) or os.path.samestat(target, source.stat()):
                     raise InputOverwriteError("--csv must not overwrite the selected profile")
                 if stat.S_ISREG(target.st_mode):
                     self._file.truncate(0)

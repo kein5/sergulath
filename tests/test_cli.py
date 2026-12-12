@@ -275,6 +275,34 @@ class WatchOverlayTest(unittest.TestCase):
                             self.assertEqual(path.read_bytes(), original)
             client.assert_not_called()
 
+    def test_csv_protects_both_versions_when_profile_is_replaced_after_read(self):
+        from sergulath import profiles
+
+        load = profiles.load_with_source
+
+        def load_then_replace(name):
+            result = load(name)
+            replacement.replace(path)
+            return result
+
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(steamvr, "background_client") as client:
+            path = Path(root) / "profile.toml"
+            replacement = Path(root) / "replacement.toml"
+            alias = Path(root) / "old.csv"
+            old = b'[overlays]\nA = "old"'
+            new = b'[overlays]\nB = "new"'
+            for csv in (alias, path):
+                path.write_bytes(old)
+                alias.hardlink_to(path)
+                replacement.write_bytes(new)
+                with mock.patch.object(profiles, "load_with_source", side_effect=load_then_replace):
+                    code, _, err = _run(["watch", "--profile", str(path), "--csv", str(csv)])
+                self.assertEqual(code, output.USAGE, err)
+                self.assertEqual(alias.read_bytes(), old)
+                self.assertEqual(path.read_bytes(), new)
+                alias.unlink()
+            client.assert_not_called()
+
     def test_profile_watch_preserves_runtime_exit_codes(self):
         from sergulath.core import overlay, watch
 
@@ -384,9 +412,9 @@ class ProfilesCommandTest(unittest.TestCase):
             self.assertEqual(_run(argv + [str(path)])[0], output.USAGE)
             path.write_text("[bad", encoding="utf-8")
             self.assertEqual(_run(argv + [str(path)])[0], output.USAGE)
-            with mock.patch.object(Path, "read_text", side_effect=FileNotFoundError("removed after stat")):
+            with mock.patch.object(Path, "open", side_effect=FileNotFoundError("removed after stat")):
                 self.assertEqual(_run(argv + [str(path)])[0], output.FAILED)
-            with mock.patch.object(Path, "read_text", side_effect=PermissionError("denied")):
+            with mock.patch.object(Path, "open", side_effect=PermissionError("denied")):
                 self.assertEqual(_run(argv + [str(path)])[0], output.FAILED)
 
     def test_lists_astarot_without_steamvr(self):

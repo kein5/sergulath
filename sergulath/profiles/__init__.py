@@ -7,6 +7,7 @@ subtables, so callers read one `profile["app"]["exe"]` on either system.
 
 from __future__ import annotations
 
+import os
 import sys
 import tomllib
 from importlib import resources
@@ -56,8 +57,8 @@ def load(name: str) -> dict:
     return load_with_source(name)[0]
 
 
-def load_with_source(name: str) -> tuple[dict, Path | None]:
-    """Also return the selected file so callers can protect it from output writes."""
+def load_with_source(name: str) -> tuple[dict, tuple[Path, os.stat_result] | None]:
+    """Return the profile and, for files, the path and identity of the file actually read."""
     import errno
     import stat
 
@@ -82,8 +83,14 @@ def load_with_source(name: str) -> tuple[dict, Path | None]:
         found = regular_file(resource) if isinstance(resource, Path) else resource.is_file()
         if not found:
             raise UnknownProfile(name)
-    text = resource.read_text(encoding="utf-8")
-    return for_platform(tomllib.loads(text)), resource if isinstance(resource, Path) else None
+    source = None
+    if isinstance(resource, Path):
+        with resource.open(encoding="utf-8") as stream:
+            source = (resource, os.fstat(stream.fileno()))
+            text = stream.read()
+    else:
+        text = resource.read_text(encoding="utf-8")
+    return for_platform(tomllib.loads(text)), source
 
 
 def overlay_keys(profile: dict, legacy: bool = False) -> list[str]:

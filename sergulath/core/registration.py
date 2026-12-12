@@ -41,6 +41,11 @@ def add(session: str) -> dict:
     # Recheck after HMD setup. Never infer success from a later status query.
     require_absent()
     record = {**_identity(session), "present_before": False, "added": None}
+    # Associate a nested driver run with the outer HMD for restart checks
+    # only. The child's unique session remains the sole removal authority.
+    lease = lock.read() or {}
+    if lease.get("hmd_wrapper_pid"):
+        record["parent_hmd"] = next((h["snapshot"] for h in lease["holds"] if h["label"] == "hmd"), None)
     _write(record)
     driver.register()
     added = {**record, "added": True, "deferred": False, "spent": False}
@@ -59,6 +64,13 @@ def _read() -> dict | None:
     except (FileNotFoundError, ValueError):
         return None
     return record if isinstance(record, dict) else None
+
+
+def check_nested_recovery(snapshot: Path) -> None:
+    record = _read()
+    if (record and record.get("parent_hmd") == str(snapshot.resolve())
+            and record.get("removed") is not True and driver.is_registered()):
+        raise RuntimeError("nested driver run left a registration. Verify ownership before manual removal")
 
 
 def manual_change(operation) -> None:

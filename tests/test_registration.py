@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from sergulath.commands import driver as driver_command, hmd
@@ -217,3 +218,29 @@ class RegistrationTest(unittest.TestCase):
             self.assertFalse(settings.pending())
             self.assertTrue(self.present)
             self.remove.assert_not_called()
+
+    def test_nested_driver_failure_blocks_outer_restart_without_retry(self):
+        def nested(command):
+            with patch("subprocess.run") as inner:
+                inner.return_value.returncode = 7
+                result = self.child.return_value
+                result.returncode = driver_command.run(args)
+                return result
+
+        for strict_inner, strict_outer, expected in ((False, False, 7), (True, False, 4), (False, True, 4)):
+            with self.subTest(inner=strict_inner, outer=strict_outer):
+                self.present = False
+                self.start.reset_mock()
+                self.remove.reset_mock()
+                self.remove.side_effect = RuntimeError("remove failed")
+                self.child.side_effect = nested
+                args = SimpleNamespace(action="run", command=["child"], restart=False, strict_restore=strict_inner)
+                flags = ["--strict-restore"] if strict_outer else []
+                code, _, err = _run(["hmd", "run", *flags, "--", "nested"])
+                self.assertEqual(code, expected, err)
+                self.assertIn("SteamVR remains stopped", err)
+                self.assertFalse(settings.pending())
+                self.assertEqual(_run(["hmd", "off"])[0], 4)
+                self.start.assert_called_once()
+                self.remove.assert_called_once()
+                self.assertTrue(self.present)

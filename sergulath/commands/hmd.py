@@ -157,6 +157,8 @@ def switch_off(*, expected: str = "", deferred: bool = True, remove_driver: bool
             raise error
         if owned:
             registration.remove(owned)
+        elif target:
+            registration.check_nested_recovery(target)
     except Exception as exc:
         raise RuntimeError(f"HMD settings restored. SteamVR remains stopped ({exc}). "
                            "Check `sergulath driver status` before restarting") from exc

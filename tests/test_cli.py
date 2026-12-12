@@ -56,6 +56,19 @@ def _run(argv):
 
 
 class OverlayCommandTest(unittest.TestCase):
+    def test_platform_key_label_is_escaped_in_text_and_preserved_in_json(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(steamvr, "background_client", _fake_client), \
+                mock.patch.dict(_FakeOverlay.shown, {"windows": (True, 1.0, 1.0)}):
+            path = Path(root) / "myapp.toml"
+            path.write_text('[overlays]\nwindows = "panel\\n\\u001b[2J"')
+            argv = ["overlay", "--profile", str(path)]
+            code, out, err = _run(argv)
+            self.assertEqual(code, output.OK, err)
+            self.assertEqual(out, r"windows ('panel\n\x1b[2J'): visible=True alpha=1.00 width=1.00 m" + "\n")
+            code, out, err = _run([*argv, "--format", "json"])
+            self.assertEqual(code, output.OK, err)
+            self.assertEqual(json.loads(out)["label"], "panel\n\x1b[2J")
+
     def test_json_lines_one_object_per_overlay(self):
         with mock.patch.object(steamvr, "background_client", _fake_client):
             code, out, _ = _run(["overlay", "--format", "json"])

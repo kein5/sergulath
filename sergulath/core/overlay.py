@@ -191,7 +191,10 @@ def capture(openvr, keys: list[str], out_dir: Path | None = None, retries: int =
 
 
 def describe(state: OverlayState, label: str = "") -> str:
-    name = f"{state.key} ({label})" if label else state.key
+    key = state.key if state.key.isprintable() else repr(state.key)
+    if label and not str(label).isprintable():
+        label = repr(label)
+    name = f"{key} ({label})" if label else key
     if not state.found:
         return f"{name}: not found"
     text = f"{name}: visible={state.visible} alpha={state.alpha:.2f} width={state.width_m:.2f} m"

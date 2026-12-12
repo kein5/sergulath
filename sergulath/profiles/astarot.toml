@@ -34,6 +34,17 @@ legacy_log = ["${XDG_CONFIG_HOME}/vrct-vox/logs/process.log"]
 [app.other_windows]
 settings = ["ASTAROTの設定", "ASTAROT Settings"]
 
+# Child environment for app start --settings-dir. Keep the 0.6.x names too.
+[app.isolation]
+format = "astarot-json"
+
+[app.isolation.env]
+ASTAROT_CONFIG_DIR = "settings"
+VRCT_CONFIG_DIR = "settings"
+ASTAROT_DATA_DIR = "data"
+VRCT_DATA_DIR = "data"
+WEBVIEW2_USER_DATA_FOLDER = "webview"
+
 # Settings for an app the tools start with a settings folder of its own (`sergulath app start
 # --settings-dir DIR --fresh`): no first-run setup, no telemetry question, nothing sent to VRChat
 # (and no firewall question for OSC), Japanese UI (the [ui.ja] names), both caption overlays on.

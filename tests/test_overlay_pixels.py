@@ -45,6 +45,20 @@ class FakeOverlay:
 
 
 class OverlayPixelsTest(unittest.TestCase):
+    def test_image_path_and_error_are_escaped_only_for_text(self):
+        key = "panel\nsecond"
+        path = Path("records") / f"{key}.png"
+        state = overlay.OverlayState(key, True, width_px=1, height_px=1, image=path)
+        text = overlay.describe(state)
+        self.assertEqual(len(text.splitlines()), 1)
+        self.assertIn(f" -> {str(path)!r}", text)
+        self.assertEqual(state.to_dict()["image"], str(path))
+
+        state.image = None
+        state.error = f"cannot save {path}"
+        self.assertIn(f"({state.error!r})", overlay.describe(state))
+        self.assertEqual(state.to_dict()["error"], state.error)
+
     def test_swap(self):
         self.assertEqual(overlay.bgra_to_rgba(AMBER_BGRA * 2), AMBER_RGBA * 2)
 
@@ -118,6 +132,31 @@ class OverlayPixelsTest(unittest.TestCase):
         self.assertEqual(_read_png_pixel(root / "GOOD.png"), AMBER_RGBA)
         self.assertIn("code=24", states[1].error)
         self.assertIn("exceeds limit", states[2].error)
+
+    def test_zero_dimensions_skip_the_second_read(self):
+        fake = FakeOverlay({})
+        fake.function_table = SimpleNamespace(getOverlayImageData=lambda *args: 22)
+        self.assertEqual(overlay._read_image_data(SimpleNamespace(), fake, "empty"), (0, 0, b""))
+
+    def test_transient_read_failure_clears_on_retry_and_counts_partial_alpha(self):
+        fake = FakeOverlay({})
+        fake.function_table = SimpleNamespace(getOverlayImageData=lambda *args: 22)
+        pixels = bytes(4) + bytes([0, 0, 0, 1])
+        with mock.patch.object(overlay, "_read_image_data", side_effect=[RuntimeError("busy"), (2, 1, pixels)]) as read, \
+                mock.patch.object(overlay.time, "sleep"):
+            state, = overlay.capture(SimpleNamespace(IVROverlay=lambda: fake), ["key"], retries=2, read_pixels=True)
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual((state.error, state.drawn_px), ("", 1))
+
+    def test_save_failure_does_not_discard_the_next_overlay(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        fake = FakeOverlay({"a": AMBER_RGBA, "b": AMBER_RGBA})
+        (root / "a.png").mkdir()
+        with mock.patch.object(overlay, "_MAX_BYTES", 4):
+            first, second = overlay.capture(SimpleNamespace(IVROverlay=lambda: fake), ["a", "b"], root)
+        self.assertIn("image:", first.error)
+        self.assertIsNone(first.image)
+        self.assertEqual(_read_png_pixel(second.image), AMBER_RGBA)
 
 
 if __name__ == "__main__":

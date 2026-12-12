@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import csv
+import os
+import stat
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -93,14 +95,52 @@ def sample_series(openvr, count: int, interval_s: float, sleep=time.sleep) -> It
             sleep(interval_s)
 
 
+class InputOverwriteError(ValueError):
+    """The CSV would overwrite the input file."""
+
+
+def _check_target(target: os.stat_result, protect: tuple[Path, os.stat_result]) -> None:
+    source, original = protect
+    if not os.path.samestat(target, original):
+        try:
+            current = source.stat()
+        except FileNotFoundError:
+            return  # The already loaded profile was moved or removed.
+        if not os.path.samestat(target, current):
+            return
+    raise InputOverwriteError("--csv must not overwrite the selected profile")
+
+
 class CsvRecord:
     """Appends samples to a CSV file, flushing each round so an interrupted watch keeps its rows."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, protect: tuple[Path, os.stat_result] | None = None):
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._file = path.open("w", newline="", encoding="utf-8")
-        self._writer = csv.writer(self._file)
-        self._writer.writerow(FIELDS)
+        mode = "w"
+        if protect is not None:
+            try:
+                existing = path.stat()
+            except FileNotFoundError:
+                # Let the OS follow dangling links, preserving directory requirements
+                # such as a trailing slash. Check the opened target before truncation.
+                mode = "a" if path.is_symlink() else "x"
+            else:
+                # Report a conflicting read-only profile before attempting a writable open.
+                _check_target(existing, protect)
+                mode = "a"
+        self._file = path.open(mode, newline="", encoding="utf-8")
+        try:
+            if protect is not None and mode == "a":
+                # Recheck the open file in case the destination changed before open.
+                target = os.fstat(self._file.fileno())
+                _check_target(target, protect)
+                if stat.S_ISREG(target.st_mode):
+                    self._file.truncate(0)
+            self._writer = csv.writer(self._file)
+            self._writer.writerow(FIELDS)
+        except Exception:
+            self._file.close()
+            raise
 
     def add(self, samples: list[DeviceSample]) -> None:
         self._writer.writerows(s.row() for s in samples)

@@ -223,7 +223,9 @@ VR表示にシーンが映るのは、ヘッドセットが位置を出してい
 
 1. 何もしなければ読み取りだけにする。変えるときは、動作を表す語かオプションを明示して指定する。
 2. SteamVR の設定やプレイエリアに新しい値を適用する前に写しを取る。`hmd run` は失敗時も終了時に復元を試みる。手動の変更は対になる操作（`hmd off`、`settings restore`、`view close`、`chaperone restore`）まで残る。
-3. `driver register` の終了後も仮想コントローラーのドライバーは登録されたままになる。`driver register` には `driver unregister`、`hmd on` には `hmd off` を対にして使う。`driver run` は終了時に既存の登録も解除しようとする。`hmd run` の終了処理は `hmd off` と同じで、どちらも `--with-driver` の指定がなくても既存の登録を解除することがある。ただし、設定やプレイエリアの復元など、それより前の処理が失敗すると解除を試みない。登録状態は `sergulath driver status` で確認する。
+3. `driver register` の終了後も仮想コントローラーのドライバーは登録されたままになる。`driver register` には `driver unregister`、`hmd on` には `hmd off` を対にして使う。登録状態は `sergulath driver status` で確認する。
+   - `driver run` は登録処理が成功すると、終了時に登録解除を試みる。もともと登録済みだった場合や、登録後に SteamVR の再起動が失敗した場合も同じ。
+   - `hmd run` の終了処理は `hmd off` と同じで、`--with-driver` の指定がなくても既存の登録を解除することがある。この終了処理では、設定やプレイエリアの復元などが先に失敗すると、登録解除を試みる前に処理が止まる。
 4. 確認前に ASTAROT を停止し、`app start --settings-dir DIR --require-isolation` で起動する。入力を送る前に ASTAROT が `DIR` を使っていることを確認する。検証済みの対象は ASTAROT のみ。通常の起動で `--settings-dir` を省くと、普段の設定が使われることがある。[宣言と制限](profiles.ja.md)を確認する。
 5. モデルの取得とマイクの使用は、アプリ自身の画面で本人の同意を得てから行う。
 6. 記録には使った PC、時刻（UTC との差を含む）、各ソフトの版を書く。ある PC での結果を、一般の保証として扱わない。

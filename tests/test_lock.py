@@ -81,9 +81,11 @@ class LeaseTest(unittest.TestCase):
 
     def test_input_is_exclusive_until_release_even_for_same_owner(self):
         with lock.steamvr("overlay press"):
-            with mock.patch.object(driver, "send", side_effect=AssertionError("must not send")):
-                code, _, _ = _run(["controller", "button", "--hand", "right", "--button", "trigger",
-                                   "--state", "down"])
+            with mock.patch.object(driver, "send") as send:
+                code, out, _ = _run(["controller", "button", "--hand", "right", "--button", "trigger",
+                                   "--state", "down", "--format", "json"])
+                send.assert_not_called()
+                self.assertEqual(json.loads(out)["status"], "busy")
                 self.assertEqual(code, output.FAILED)
             with mock.patch.object(driver, "state", return_value={"left": {}, "right": {}}):
                 self.assertEqual(_run(["controller", "state"])[0], output.OK)

@@ -36,9 +36,9 @@ counted apart from failures, with its reason.
 
 from __future__ import annotations
 
+import getopt
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -334,19 +334,16 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
     def invokes(argv, tool, action):
         if argv and Path(argv[0]).name.casefold() in ("sergulath", "sergulath.exe"):
             return argv[1:3] == [tool, action]
-        # Python may be invoked by PATH, a symlink or a platform-specific spelling.
-        args = command(argv)[1:]
-        while args and args[0].startswith("-"):
-            option = args.pop(0)
-            # CPython accepts -m sergulath, -msergulath and clusters such as -umsergulath.
-            module = re.fullmatch(r"-[bBdEiIOPqRsSuvVx]*m(.*)", option)
-            if module:
-                name = module[1] or (args.pop(0) if args else "")
-                return name == "sergulath" and args[:2] == [tool, action]
-            if option in ("-", "--") or re.match(r"-[bBdEiIOPqRsSuvVx]*c", option):
-                break
-            if option in ("-X", "-W", "--check-hash-based-pycs"):
-                del args[:1]
+        # CPython accepts clustered short options and attached or separate values
+        # for -W, -X and -m. Stop at the first positional argument (the CLI tool).
+        try:
+            options, rest = getopt.getopt(argv[1:], "bBc:dEhiIJ:m:OPqRsStuvVW:xX:?",
+                                          ["check-hash-based-pycs="])
+        except getopt.GetoptError:
+            return False
+        for flag, value in options:
+            if flag in ("-m", "-c"):
+                return flag == "-m" and value == "sergulath" and rest[:2] == [tool, action]
         return False
 
     def execute(step):
@@ -405,15 +402,24 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
 
     def cleanup(commands, kind, label, **context):
         interrupted = False
-        interrupted_off = None
+        pending_restore = []
         ok = True
         for argv in commands:
+            view_close = kind == "phase_teardown" and invokes(argv, "view", "close")
+            view_snapshot = settings.latest_snapshot(label="view") if view_close else None
             try:
                 problem = _run_all([argv], execute)
             except KeyboardInterrupt:
                 interrupted = True
                 if kind == "phase_teardown" and hmd_snapshot and invokes(argv, "hmd", "off"):
-                    interrupted_off = argv
+                    pending_restore.append(argv)
+                elif view_snapshot:
+                    current = settings.latest_snapshot(label="view")
+                    if current == view_snapshot:
+                        pending_restore.append(argv)
+                    elif current is None and view_snapshot.with_suffix(".restored.json").is_file():
+                        # close restored the setting, but may not have restarted SteamVR.
+                        pending_restore.append(["sergulath", "steamvr", "start"])
                 problem = f"{' '.join(argv)}: interrupted"
             except OSError as e:
                 problem = f"{' '.join(argv)}: recording failed: {e}"
@@ -427,13 +433,15 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
         if interrupted:
             # Finish only the pending restoration. Never replay unrelated phase
             # commands or clicks. The child revalidates the same snapshot name.
-            if interrupted_off and hmd_snapshot:
+            for restore in pending_restore:
+                if invokes(restore, "hmd", "off") and not hmd_snapshot:
+                    continue
                 try:
-                    problem = _run_all([interrupted_off], execute)
+                    problem = _run_all([restore], execute)
                 except OSError as e:
                     problem = str(e)
                 if problem:
-                    raise KeyboardInterrupt(f"HMD restoration failed: {problem}")
+                    raise KeyboardInterrupt(f"restoration failed: {problem}")
             raise KeyboardInterrupt
         return ok
 

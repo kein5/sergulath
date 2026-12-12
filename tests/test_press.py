@@ -361,6 +361,29 @@ class WristTest(unittest.TestCase):
     def test_interrupted_joined_module_off_is_retried(self):
         self.check_interrupted_off(["python", "-msergulath", "hmd", "off"])
 
+    def test_interrupted_clustered_python_options(self):
+        self.check_interrupted_off(["python", "-uW", "ignore", "-m", "sergulath", "hmd", "off"])
+
+    def test_interrupted_view_close_during_phase_transition(self):
+        close = ["sergulath", "view", "close"]
+        snapshot = suite.settings.SNAPSHOTS / "test-view.json"
+        for consumed in (False, True):
+            commands = []
+            self.snapshot.side_effect = [snapshot, None if consumed else snapshot]
+            if consumed:
+                snapshot.with_suffix(".restored.json").touch()
+
+            def run(step, log):
+                commands.append(step.run)
+                if step.run == close and commands.count(close) == 1:
+                    raise KeyboardInterrupt
+                return suite.StepResult(step.run, 0, True)
+
+            with patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt):
+                suite.run_suite(self.plan, only=["E22", "E25"], slow=True)
+            recovery = ["sergulath", "steamvr", "start"] if consumed else close
+            self.assertEqual(commands[-4:], [close, recovery] + self.plan.teardown)
+
     def check_interrupted_off(self, off):
         self.plan.phases["virtual"].teardown[-1] = off
         commands = []

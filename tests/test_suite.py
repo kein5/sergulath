@@ -340,6 +340,18 @@ class SuitePlanTest(unittest.TestCase):
         with mock.patch.object(suite, "select", side_effect=RuntimeError("failed")):
             self.assertEqual(_run(self.command)[0], output.FAILED)
 
+    def test_external_operation_uses_host_path_separators(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "paths.toml"
+            path.write_text(r"""[suite]
+setup = [['bin/tools\check', 'private']]
+""", encoding="utf-8")
+            code, out, _ = _run(["suite", "plan", "--cases", str(path), "--format", "json"])
+            self.assertEqual(code, output.OK)
+            expected = "check" if sys.platform == "win32" else r"tools\check"
+            self.assertEqual(json.loads(out.splitlines()[0])["command"], expected)
+            self.assertNotIn("private", out)
+
     def test_text_plan_escapes_control_characters(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "controls.toml"

@@ -75,7 +75,7 @@ def _operation(argv: list[str]) -> tuple[str, str | None]:
 
     # External commands can take arbitrary positional text. Only show the executable name.
     if argv[0] != "sergulath":
-        return re.split(r"[/\\]", argv[0])[-1], None
+        return Path(argv[0]).name, None
     command = next((c for c in COMMANDS if len(argv) > 1 and c.NAME == argv[1]), None)
     if command is None:
         return "sergulath", None

@@ -1,7 +1,10 @@
 """sergulath suite: run end-to-end cases from a case file and sum them up.
 
   suite list --cases FILE            The cases, their groups and whether they can run.
-  suite run --cases FILE [--only ID ...] [--record DIR]
+  suite plan --cases FILE [--only ID ...] [--slow]
+                                     Preview setup, cases and teardown offline. Exit 0 even
+                                     with no planned cases. Reset is conditional on failure.
+  suite run --cases FILE [--only ID ...] [--slow] [--record DIR]
                                      Run setup, the cases in order, then teardown (always, also
                                      after a failure or an interruption). One line per case, then
                                      a summary. With --record, every command's output goes to
@@ -33,13 +36,14 @@ MARK = {core.PASS: "PASS", core.FAIL: "FAIL", core.ERROR: "ERROR", core.UNSUPPOR
 
 def add_arguments(parser) -> None:
     sub = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
-    for name, text in (("list", "list the cases"), ("run", "run the cases")):
+    for name, text in (("list", "list the cases"), ("plan", "preview the run offline"), ("run", "run the cases")):
         p = sub.add_parser(name, help=text)
         p.add_argument("--cases", required=True, metavar="FILE", help="case file (TOML)")
+        if name in ("plan", "run"):
+            p.add_argument("--only", action="append", metavar="ID", help="select only this case (repeatable)")
+            p.add_argument("--slow", action="store_true", help="include the long cases (slow = true)")
         if name == "run":
-            p.add_argument("--only", action="append", metavar="ID", help="run only this case (repeatable)")
             p.add_argument("--record", metavar="DIR", help="write every command's output under DIR")
-            p.add_argument("--slow", action="store_true", help="also run the long cases (slow = true)")
         output.add_format(p)
 
 
@@ -55,10 +59,77 @@ def _recorder(folder: Path):
     return log
 
 
+def _operation(argv: list[str]) -> tuple[str, str | None]:
+    # External commands can take arbitrary positional text. Only show the executable name.
+    if argv[0] != "sergulath" or len(argv) < 2 or argv[1].startswith("-"):
+        return re.split(r"[/\\]", argv[0])[-1], None
+    command = argv[1]
+    if len(argv) < 3 or argv[2].startswith("-") or command in ("logs", "profiles", "soak", "watch"):
+        return command, None
+    action = argv[2]
+    states = {("caption", "sample"): ("start", "stop"), ("controller", "dashboard"): ("status", "close")}
+    if len(argv) > 3 and argv[3] in states.get((command, action), ()):
+        action += " " + argv[3]
+    return command, action
+
+
+def _plan(suite: core.Suite, args) -> int:
+    cases = core.select(suite, args.only, args.slow)
+    counts = dict.fromkeys((core.PLANNED, core.SKIPPED, core.MANUAL, core.UNSUPPORTED), 0)
+
+    def operations(source, commands, phase=""):
+        scope = "phase" if phase else "suite"
+        for argv in commands:
+            command, action = _operation(argv)
+            row = {"source": source, "scope": scope, "phase": phase or None,
+                   "command": command, "action": action}
+            label = source
+            if source == "reset":
+                row["conditional"] = True
+                label = "reset (only after case failure)"
+            name = f"{command} {action}" if action else command
+            output.emit(row, f"{label:<11} {phase or scope:<10} {name}", args.format)
+
+    operations("setup", suite.setup)
+    active = ""
+    for item in cases:
+        case = item.case
+        if item.changes_phase(active):
+            if active:
+                operations("teardown", suite.phases[active].teardown, active)
+            active = case.phase
+            if active:
+                operations("setup", suite.phases[active].setup, active)
+        counts[item.state] += 1
+        text = f"{item.state:<11} {case.phase or '-':<10} {case.id}"
+        if item.reason:
+            text += f" ({item.reason})"
+        output.emit({"source": "case", "id": case.id, "phase": case.phase or None,
+                     "state": item.state, "reason": item.reason}, text, args.format)
+    if active:
+        operations("teardown", suite.phases[active].teardown, active)
+    operations("teardown", suite.teardown)
+    operations("reset", suite.reset)
+    if not counts[core.PLANNED] and (suite.setup or suite.teardown):
+        output.note("no cases planned, but suite run still performs suite setup or teardown")
+    totals = ", ".join(f"{count} {state}" for state, count in counts.items())
+    output.emit({"source": "summary", "selected": len(cases), **counts},
+                f"{totals} (of {len(cases)} selected)", args.format)
+    return output.OK
+
+
 def run(args) -> int:
     try:
         suite = core.load(Path(args.cases))
-    except (OSError, ValueError, TypeError) as e:
+        if args.action == "plan":
+            core.validate_plan(suite)
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        if args.action == "plan":
+            # Loader errors can include a whole TOML table, including private step arguments.
+            output.note("bad case file: check the path, TOML syntax and suite fields")
+            return output.USAGE
+        if isinstance(e, AttributeError):
+            raise
         output.note(f"bad case file: {e}")
         return output.USAGE
     if args.action == "list":
@@ -73,6 +144,9 @@ def run(args) -> int:
     if unknown:
         output.note(f"unknown case ids: {', '.join(unknown)}")
         return output.USAGE
+
+    if args.action == "plan":
+        return _plan(suite, args)
 
     def show(result: core.CaseResult) -> None:
         text = f"{MARK[result.status]:<11} {result.id:<6} {result.title}"

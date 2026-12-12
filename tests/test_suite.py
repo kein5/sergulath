@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from sergulath import cli, output
 from sergulath.core import suite
@@ -274,6 +275,93 @@ class AppStartTest(unittest.TestCase):
             code, _, _ = _run(["app", "stop", "--format", "json"])
             self.assertEqual(code, output.OK)
             self.assertEqual(killed, ["vrct-vox.exe"])
+
+
+class SuitePlanTest(unittest.TestCase):
+    command = ["suite", "plan", "--cases", "suites/astarot-e2e.toml"]
+
+    def plan(self, *options):
+        code, out, err = _run([*self.command, *options, "--format", "json"])
+        self.assertEqual(code, output.OK, err)
+        return [json.loads(line) for line in out.splitlines()], err
+
+    def test_default_plan_is_offline(self):
+        with (mock.patch("subprocess.Popen", side_effect=AssertionError),
+              mock.patch("subprocess.run", side_effect=AssertionError),
+              mock.patch("shutil.which", side_effect=AssertionError),
+              mock.patch.object(cli.lock, "steamvr", side_effect=AssertionError)):
+            rows, err = self.plan()
+        self.assertEqual(err, "")
+        self.assertEqual(rows[-1], {"source": "summary", "selected": 26, "planned": 21,
+                                    "skipped": 3, "manual": 1, "unsupported": 1})
+        states = {r["id"]: r["state"] for r in rows if r["source"] == "case"}
+        self.assertEqual(states["E26"], "planned")
+        self.assertEqual({k for k, v in states.items() if v == "skipped"}, {"E18", "E21", "E25"})
+
+    def test_soak_needs_slow_but_suite_commands_do_not(self):
+        rows, err = self.plan("--only", "E25")
+        self.assertIn("no cases planned", err)
+        self.assertEqual([r["source"] for r in rows],
+                         ["setup", "setup", "case", "teardown", "teardown", "reset", "summary"])
+        self.assertEqual(rows[0], {"source": "setup", "scope": "suite", "phase": None,
+                                   "command": "app", "action": "stop"})
+        self.assertEqual(rows[2]["state"], "skipped")
+        self.assertIn("--slow", rows[2]["reason"])
+        self.assertTrue(rows[-2]["conditional"])
+        self.assertEqual(rows[-1]["planned"], 0)
+        rows, err = self.plan("--only", "E25", "--slow")
+        self.assertEqual(err, "")
+        self.assertEqual([(r["source"], r.get("action")) for r in rows if r.get("phase") == "soak"],
+                         [("setup", "sample start"), ("case", None), ("teardown", "sample stop")])
+        self.assertEqual(rows[-1]["planned"], 1)
+
+    def test_file_order_and_one_virtual_phase(self):
+        rows, _ = self.plan("--only", "E16", "--only", "E08", "--only", "E08")
+        self.assertEqual([r["id"] for r in rows if r["source"] == "case"], ["E08", "E16"])
+        self.assertEqual([(r["source"], r["action"]) for r in rows if r.get("command") == "hmd"],
+                         [("setup", "on"), ("teardown", "off")])
+        self.assertEqual([r["scope"] for r in rows if r["source"] == "teardown"], ["phase", "suite", "suite"])
+
+    def test_rejects_unknown_id_and_record(self):
+        self.assertEqual(_run([*self.command, "--only", "missing"])[0], output.USAGE)
+        with self.assertRaises(SystemExit) as raised:
+            _run([*self.command, "--record", "unused"])
+        self.assertEqual(raised.exception.code, output.USAGE)
+
+    def test_invalid_file_and_internal_failure(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "bad.toml"
+            for data in ("[", "[suite]\nsetup = [[]]", '[[case]]\nsteps = [{run = ["private"]}]'):
+                path.write_text(data, encoding="utf-8")
+                code, out, err = _run(["suite", "plan", "--cases", str(path)])
+                self.assertEqual(code, output.USAGE)
+                self.assertEqual(out, "")
+                self.assertNotIn("private", err)
+        with mock.patch.object(suite, "select", side_effect=RuntimeError("failed")):
+            self.assertEqual(_run(self.command)[0], output.FAILED)
+
+    def test_arguments_are_private_and_slow_takes_precedence(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "demo.toml"
+            path.write_text("""
+[suite]
+setup = [["sergulath", "app", "type", "private"], ["other", "private"]]
+[[case]]
+id = "A"
+title = "example"
+slow = true
+unsupported = "unavailable"
+manual = "needs a person"
+steps = [{run = ["other", "private"]}]
+""", encoding="utf-8")
+            for fmt in ("json", "text"):
+                args = ["suite", "plan", "--cases", str(path), "--format", fmt]
+                code, out, err = _run(args)
+                self.assertEqual(code, output.OK)
+                self.assertNotIn("private", out + err)
+                self.assertIn("skipped", out)
+                self.assertNotIn("unavailable", out)
+                self.assertIn("unavailable", _run([*args, "--slow"])[1])
 
 
 class BundledAstarotSuiteTest(unittest.TestCase):

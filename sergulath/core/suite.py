@@ -44,6 +44,7 @@ import tomllib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+PLANNED = "planned"
 PASS, FAIL, UNSUPPORTED, MANUAL, ERROR, SKIPPED = "pass", "fail", "unsupported", "manual", "error", "skipped"
 
 
@@ -141,6 +142,25 @@ def load(path: Path) -> Suite:
                  reset=head.get("reset", []))
 
 
+def validate_plan(suite: Suite) -> None:
+    """Check the fields needed for a preview before emitting any of it."""
+    def check_commands(commands):
+        if not isinstance(commands, list):
+            raise CaseFileError("expected a list of commands")
+        for argv in commands:
+            if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv) or not argv[0]:
+                raise CaseFileError("expected a command with a nonempty name and string arguments")
+
+    for scope in (suite, *suite.phases.values()):
+        check_commands(scope.setup)
+        check_commands(scope.teardown)
+    check_commands(suite.reset)
+    for case in suite.cases:
+        if not all(isinstance(v, str) for v in (case.id, case.title, case.phase, case.manual, case.unsupported)):
+            raise CaseFileError("expected strings for case id, title, phase and reasons")
+        check_commands([step.run for step in case.steps])
+
+
 def command(argv: list[str]) -> list[str]:
     return [sys.executable, "-m", "sergulath", *argv[1:]] if argv and argv[0] == "sergulath" else list(argv)
 
@@ -223,17 +243,39 @@ def run_step(step: Step, log=None) -> StepResult:
     return StepResult(step.run, done.returncode, True, "", seconds)
 
 
-def run_case(case: Case, log=None, slow: bool = False) -> CaseResult:
-    result = CaseResult(case.id, case.title, case.group, PASS)
+@dataclass
+class PlannedCase:
+    case: Case
+    state: str = PLANNED
+    reason: str = ""
+
+    def changes_phase(self, active: str) -> bool:
+        return self.state == PLANNED and self.case.phase != active
+
+
+def _classify(case: Case, slow: bool) -> PlannedCase:
     if case.slow and not slow:
-        result.status, result.reason = SKIPPED, "a long case; run with --slow"
-        return result
+        return PlannedCase(case, SKIPPED, "a long case; run with --slow")
     if case.unsupported:
-        result.status, result.reason = UNSUPPORTED, case.unsupported
-        return result
+        return PlannedCase(case, UNSUPPORTED, case.unsupported)
     if case.manual:
-        result.status, result.reason = MANUAL, case.manual
-        return result
+        return PlannedCase(case, MANUAL, case.manual)
+    return PlannedCase(case)
+
+
+def select(suite: Suite, only: list[str] | None, slow: bool) -> list[PlannedCase]:
+    return [_classify(c, slow) for c in suite.cases if not only or c.id in only]
+
+
+def run_case(case: Case, log=None, slow: bool = False) -> CaseResult:
+    return _run_selected(_classify(case, slow), log)
+
+
+def _run_selected(item: PlannedCase, log) -> CaseResult:
+    case = item.case
+    if item.state != PLANNED:
+        return CaseResult(case.id, case.title, case.group, item.state, item.reason)
+    result = CaseResult(case.id, case.title, case.group, PASS)
     started = time.monotonic()
     for step in case.steps:
         outcome = run_step(step, log)
@@ -264,7 +306,7 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
     Cases of a phase run inside that phase's setup and teardown; consecutive cases of the same
     phase share one. A failed setup marks its cases as errors and skips them. Returns the results
     and the setup or teardown problems ("" when none)."""
-    cases = [c for c in suite.cases if not only or c.id in only]
+    cases = select(suite, only, slow)
     results: list[CaseResult] = []
     problems: list[str] = []
 
@@ -273,20 +315,19 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
         if on_result:
             on_result(result)
 
-    def runnable(case: Case) -> bool:
-        return not (case.unsupported or case.manual or (case.slow and not slow))
-
     active = ""  # the phase whose setup ran and whose teardown is owed
     failed_phase = ""  # a phase whose setup failed
     try:
         problem = _run_all(suite.setup, log)
         if problem:
             problems.append(f"setup {problem}")
-            for case in cases:
+            for item in cases:
+                case = item.case
                 report(CaseResult(case.id, case.title, case.group, ERROR, problems[-1]))
             return results, "; ".join(problems)
-        for case in cases:
-            if runnable(case) and case.phase != active:
+        for item in cases:
+            case = item.case
+            if item.changes_phase(active):
                 if active:
                     problem = _run_all(suite.phases[active].teardown, log)
                     if problem:
@@ -299,10 +340,10 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                     if problem:
                         failed_phase = case.phase
                         problems.append(f"setup of {case.phase}: {problem}")
-            if runnable(case) and case.phase and case.phase == failed_phase:
+            if item.state == PLANNED and case.phase and case.phase == failed_phase:
                 report(CaseResult(case.id, case.title, case.group, ERROR, f"setup of {case.phase} failed"))
                 continue
-            result = run_case(case, log, slow)
+            result = _run_selected(item, log)
             if result.status in (FAIL, ERROR) and suite.reset:
                 # Put the app back in a known state, so a case that stopped half-way (on a
                 # settings page, say) does not take the next cases down with it.

@@ -4,7 +4,7 @@
   suite plan --cases FILE [--only ID ...] [--slow]
                                      Preview setup, cases and teardown offline. Exit 0 even
                                      with no planned cases. Reset is conditional on failure.
-  suite run --cases FILE [--only ID ...] [--slow] [--record DIR]
+  suite run --cases FILE [--only ID ...] [--slow] [--record DIR] [--strict-cleanup]
                                      Run setup, the cases in order, then teardown (always, also
                                      after a failure or an interruption). One line per case, then
                                      a summary. With --record, every command's output goes to
@@ -15,7 +15,8 @@ case could not run); unsupported (no means yet, with the reason); manual (needs 
 the reason); skipped (a long case, without --slow). Only fail and error count as failures.
 
 Exit codes: 0 no failure and no error; 1 a case failed or errored; 2 a bad case file;
-4 the runner itself failed. The file format is in sergulath/core/suite.py and the bundled
+4 the runner itself failed or --strict-cleanup detected a failed reset or teardown (overrides 1).
+The file format is in sergulath/core/suite.py and the bundled
 suites are in suites/.
 """
 
@@ -45,6 +46,8 @@ def add_arguments(parser) -> None:
             p.add_argument("--slow", action="store_true", help="include the long cases (slow = true)")
         if name == "run":
             p.add_argument("--record", metavar="DIR", help="write every command's output under DIR")
+            p.add_argument("--strict-cleanup", action="store_true",
+                           help="exit 4 if reset or teardown fails, even if a case also failed")
         output.add_format(p)
 
 
@@ -183,13 +186,18 @@ def run(args) -> int:
             text += f" ({result.reason})"
         output.emit({"source": "case", **result.to_dict()}, text, args.format)
 
+    cleanup_errors = []
     results, problem = core.run_suite(suite, args.only, show, _recorder(Path(args.record)) if args.record else None,
-                                      slow=args.slow)
+                                      slow=args.slow, cleanup_errors=cleanup_errors)
     totals = core.summary(results)
     if problem:
         output.note(problem)
-    output.emit({"source": "summary", "suite": suite.name, **totals, "problem": problem or None},
+    cleanup_text = f", cleanup errors: {len(cleanup_errors)}" if cleanup_errors else ""
+    output.emit({"source": "summary", "suite": suite.name, **totals, "problem": problem or None,
+                 "cleanup_errors": cleanup_errors},
                 f"{suite.name}: {totals['pass']} passed, {totals['fail']} failed, {totals['error']} errors, "
                 f"{totals['unsupported']} unsupported, {totals['manual']} manual, {totals['skipped']} skipped "
-                f"(of {totals['cases']})", args.format)
+                f"(of {totals['cases']}){cleanup_text}", args.format)
+    if args.strict_cleanup and cleanup_errors:
+        return output.FAILED
     return output.NOT_MET if totals["fail"] or totals["error"] else output.OK

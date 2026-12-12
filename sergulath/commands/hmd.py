@@ -71,8 +71,7 @@ def switch_on(window: list[int], with_driver: bool) -> None:
             "Run `sergulath hmd off` where it was turned on"
             + (f", or `sergulath settings restore --snapshot {clean}`" if clean else "") + ", then try again")
     driver.quit_steamvr()
-    _, snapshot = settings.apply(changes(window), settings.settings_file(), label=LABEL)
-    lock.hold(LABEL, snapshot)  # other sessions keep off SteamVR until `hmd off` restores this
+    settings.apply(changes(window), settings.settings_file(), label=LABEL, reserve=True)
     # A play area for the null headset's universe, so SteamVR does not open Room Setup.
     chaperone.ensure_universe(chaperone.NULL_UNIVERSE, label=LABEL)
     if with_driver:

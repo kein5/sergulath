@@ -297,6 +297,25 @@ class SleepTest(unittest.TestCase):
             self.assertEqual(invoke(RUN)[0], 4)
         self.stop.assert_not_called()
 
+    def test_interrupted_settings_set_reserves_snapshot_before_power_write(self):
+        write = settings.write
+
+        def interrupted(data, path):
+            write(data, path)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(settings, "write", side_effect=interrupted):
+            self.assertEqual(invoke(["settings", "set", f"{sleep.SCREEN}=600"])[0], 4)
+        saved, = settings.pending()
+        self.assertEqual(settings.get(settings.read(), sleep.SCREEN), 600)
+        with mock.patch.dict(os.environ, SERGULATH_OWNER="B"), \
+                mock.patch.object(settings, "SNAPSHOTS", self.path.parent / "elsewhere"):
+            self.assertEqual(invoke(RUN)[0], 4)
+        self.stop.assert_not_called()
+        self.assertEqual(invoke(["settings", "restore", "--snapshot", str(saved)])[0], 0)
+        self.assertEqual(settings.read(), self.original)
+        self.assertIsNone(lock.read())
+
     def test_regular_restore_renames_explicit_symlink_only(self):
         _, original = settings.apply({"power.other": False}, self.path)
         link = self.path.parent / "backup.json"

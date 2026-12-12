@@ -356,17 +356,25 @@ def reserve_recovery(snapshot: Path) -> None:
         _write(lease)
 
 
-def hold(label: str, snapshot: Path) -> None:
-    """Keep the lease after this command: SteamVR stays changed until `snapshot` is restored."""
+@contextmanager
+def reserving(label: str, snapshot: Path):
+    """Keep other lease writers from pruning the hold before its snapshot is visible."""
     me = owner()
     with _guard():
         lease = read() or {"owner": me, "command": label, "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                            "pids": [], "holds": []}
         if lease.get("owner") != me:
-            return  # acquire() refused another owner already; nothing to add here
+            raise Busy(lease)
         lease["holds"] = [h for h in lease.get("holds", []) if h.get("label") != label]
         lease["holds"].append(_hold_record(label, snapshot))
         _write(lease)
+        yield
+
+
+def hold(label: str, snapshot: Path) -> None:
+    """Keep the lease after this command until the snapshot is restored."""
+    with reserving(label, snapshot):
+        pass
 
 
 def unhold(label: str) -> None:

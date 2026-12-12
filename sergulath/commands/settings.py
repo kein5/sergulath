@@ -160,8 +160,7 @@ def run(args) -> int:
         except ValueError as e:
             output.note(str(e))
             return output.USAGE
-        done, snapshot = settings.apply(changes, settings.settings_file())
-        lock.hold(f"settings {snapshot.name}", snapshot)  # until `settings restore` puts it back
+        done, snapshot = settings.apply(changes, settings.settings_file(), reserve=True)
         _emit_changes(done, args.format, snapshot)
     else:
         _emit_changes(settings.restore(snapshot, allow_virtual_before=True), args.format, snapshot)

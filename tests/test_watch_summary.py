@@ -80,6 +80,15 @@ class WatchSummaryTest(unittest.TestCase):
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("line 2", err)
 
+    def test_unsafe_times_cannot_change_terminal_output(self):
+        for unsafe in ["t0\nfake result", "t0\r", "\x1b[2J", "t0\u2028fake result", "\u009b2J"]:
+            with self.subTest(time=unsafe):
+                self.record(_hmd(0), dict(_hmd(1), time=unsafe))
+                code, out, err = _run(self.args)
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("line 2", err)
+                self.assertNotIn(unsafe, err)
+
     def test_truncated_json_and_invalid_encoding(self):
         for tail in [b'{"source":', b'\xff']:
             self.path.write_bytes(json.dumps(_hmd(0)).encode() + b"\n" + tail)

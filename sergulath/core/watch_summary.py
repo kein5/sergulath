@@ -38,6 +38,9 @@ def _row(line: str) -> dict:
     # With no devices, watch emits auxiliary rows with sample 0 and an empty time.
     if not isinstance(when, str) or (not when and (number or row["source"] == "steamvr")):
         raise ValueError("expected a sample time")
+    # Run endpoints are printed verbatim on the terminal.
+    if not when.isprintable():
+        raise ValueError("non-printable character in sample time")
     if row["source"] == "steamvr":
         if row.get("device_class") not in ("controller", "hmd"):
             raise ValueError("expected a headset or controller")

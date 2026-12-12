@@ -300,12 +300,12 @@ def _run_all(commands: list[list[str]], log) -> str:
 
 
 def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=None,
-              slow: bool = False) -> tuple[list[CaseResult], str]:
+              slow: bool = False, *, cleanup_errors: list[dict] | None = None) -> tuple[list[CaseResult], str]:
     """Run the suite's setup, the cases in file order, then its teardown (always).
 
     Cases of a phase run inside that phase's setup and teardown; consecutive cases of the same
     phase share one. A failed setup marks its cases as errors and skips them. Returns the results
-    and the setup or teardown problems ("" when none)."""
+    and all problems ("" when none). If supplied, cleanup_errors collects failed resets and teardowns."""
     cases = select(suite, only, slow)
     results: list[CaseResult] = []
     problems: list[str] = []
@@ -315,23 +315,30 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
         if on_result:
             on_result(result)
 
+    def cleanup(commands, kind, label, **context):
+        problem = _run_all(commands, log)
+        if problem:
+            problems.append(f"{label} {problem}")
+            if cleanup_errors is not None:
+                cleanup_errors.append({"kind": kind, **context, "problem": problem})
+
+    def teardown_phase(phase):
+        cleanup(suite.phases[phase].teardown, "phase_teardown", f"teardown of {phase}:", phase=phase)
+
     active = ""  # the phase whose setup ran and whose teardown is owed
     failed_phase = ""  # a phase whose setup failed
     try:
-        problem = _run_all(suite.setup, log)
-        if problem:
-            problems.append(f"setup {problem}")
-            for item in cases:
-                case = item.case
-                report(CaseResult(case.id, case.title, case.group, ERROR, problems[-1]))
-            return results, "; ".join(problems)
+        setup_problem = _run_all(suite.setup, log)
+        if setup_problem:
+            problems.append(f"setup {setup_problem}")
         for item in cases:
             case = item.case
+            if setup_problem:
+                report(CaseResult(case.id, case.title, case.group, ERROR, f"setup {setup_problem}"))
+                continue
             if item.changes_phase(active):
                 if active:
-                    problem = _run_all(suite.phases[active].teardown, log)
-                    if problem:
-                        problems.append(f"teardown of {active}: {problem}")
+                    teardown_phase(active)
                     active = ""
                 failed_phase = ""
                 if case.phase:
@@ -347,18 +354,12 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
             if result.status in (FAIL, ERROR) and suite.reset:
                 # Put the app back in a known state, so a case that stopped half-way (on a
                 # settings page, say) does not take the next cases down with it.
-                problem = _run_all(suite.reset, log)
-                if problem:
-                    problems.append(f"reset after {case.id}: {problem}")
+                cleanup(suite.reset, "reset", f"reset after {case.id}:", case_id=case.id)
             report(result)
     finally:
         if active:
-            problem = _run_all(suite.phases[active].teardown, log)
-            if problem:
-                problems.append(f"teardown of {active}: {problem}")
-        problem = _run_all(suite.teardown, log)
-        if problem:
-            problems.append(f"teardown {problem}")
+            teardown_phase(active)
+        cleanup(suite.teardown, "suite_teardown", "teardown")
     return results, "; ".join(problems)
 
 def summary(results: list[CaseResult]) -> dict:

@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -93,6 +94,85 @@ class SuiteTest(unittest.TestCase):
         self.assertIn("setup", problem)
         self.assertTrue(all(r.status == suite.ERROR for r in results))
         self.assertTrue((self.root / "t.txt").exists())
+
+    def run_cleanup(self, exits, *, strict=True, second_case=False):
+        cases = """
+[suite]
+setup = [["prepare"]]
+reset = [["recover"]]
+teardown = [["restore"]]
+[phase.demo]
+teardown = [["leave"]]
+[[case]]
+id = "A"
+title = "first"
+phase = "demo"
+steps = [{run = ["check"]}]
+"""
+        if second_case:
+            cases += """
+[[case]]
+id = "B"
+title = "second"
+steps = [{run = ["next"]}]
+"""
+        self.file.write_text(cases, encoding="utf-8")
+
+        def child(argv, **kwargs):
+            return subprocess.CompletedProcess(argv, exits.get(argv[0], 0), "", "")
+
+        argv = ["suite", "run", "--cases", str(self.file), "--format", "json"]
+        if strict:
+            argv.append("--strict-cleanup")
+        with mock.patch("subprocess.run", side_effect=child) as run:
+            code, out, _ = _run(argv)
+        records = [json.loads(line) for line in out.splitlines()]
+        return code, records, [call.args[0][0] for call in run.call_args_list]
+
+    def test_strict_cleanup_after_passing_cases(self):
+        for second in (False, True):
+            with self.subTest(second=second):
+                code, rows, calls = self.run_cleanup({"leave": 1, "restore": 3}, second_case=second)
+                self.assertEqual(code, output.FAILED)
+                self.assertEqual(rows[-1]["pass"], 2 if second else 1)
+                errors = rows[-1]["cleanup_errors"]
+                self.assertEqual([e["kind"] for e in errors], ["phase_teardown", "suite_teardown"])
+                self.assertEqual(errors[0]["phase"], "demo")
+                self.assertEqual(calls, ["prepare", "check", "leave"] + (["next"] if second else []) + ["restore"])
+
+    def test_strict_cleanup_keeps_setup_and_teardown_problems(self):
+        code, rows, calls = self.run_cleanup({"prepare": 1, "restore": 1})
+        self.assertEqual(calls, ["prepare", "restore"])
+        self.assertEqual(code, output.FAILED)
+        self.assertEqual(rows[-1]["error"], 1)
+        self.assertIn("setup prepare", rows[-1]["problem"])
+        self.assertIn("teardown restore", rows[-1]["problem"])
+        self.assertEqual([e["kind"] for e in rows[-1]["cleanup_errors"]], ["suite_teardown"])
+
+    def test_strict_cleanup_reset_overrides_case_failure(self):
+        code, rows, calls = self.run_cleanup({"check": 3, "recover": 1})
+        self.assertEqual(calls, ["prepare", "check", "recover", "leave", "restore"])
+        self.assertEqual(code, output.FAILED)
+        self.assertEqual(rows[0]["steps"][0]["exit_code"], 3)
+        error, = rows[-1]["cleanup_errors"]
+        self.assertEqual((error["kind"], error["case_id"]), ("reset", "A"))
+        self.assertIn("recover", error["problem"])
+
+    def test_cleanup_without_strict_keeps_case_exit_code(self):
+        for check, expected in [(0, output.OK), (3, output.NOT_MET)]:
+            with self.subTest(check=check):
+                code, rows, _ = self.run_cleanup({"check": check, "restore": 1}, strict=False)
+                self.assertEqual(code, expected)
+                self.assertEqual(rows[-1]["cleanup_errors"][0]["kind"], "suite_teardown")
+
+    def test_strict_without_cleanup_failure(self):
+        for exits, expected in [({}, output.OK), ({"prepare": 1}, output.NOT_MET), ({"check": 3}, output.NOT_MET)]:
+            with self.subTest(exits=exits):
+                code, rows, _ = self.run_cleanup(exits)
+                self.assertEqual(code, expected)
+                self.assertEqual(rows[-1]["cleanup_errors"], [])
+        code, _, _ = _run(["suite", "run", "--cases", str(self.file), "--strict-cleanup", "--only", "unknown"])
+        self.assertEqual(code, output.USAGE)
 
     def test_bad_files_are_usage_errors(self):
         self.file.write_text('[[case]]\nid = "X"\ntitle = "no steps"\n', encoding="utf-8")

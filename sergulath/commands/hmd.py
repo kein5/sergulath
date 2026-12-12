@@ -76,7 +76,10 @@ def switch_on(window: list[int], with_driver: bool) -> None:
         _, snapshot = settings.apply(changes(window), settings.settings_file(), label=LABEL)
     except (Exception, KeyboardInterrupt):
         # No snapshot means the suite cannot safely call hmd off. Undo only our stop.
-        if was_running and not settings.latest_snapshot(label=LABEL) and "vrserver.exe" not in steamvr.running_processes():
+        if was_running and not settings.latest_snapshot(label=LABEL):
+            # An interruption may arrive while the server is still shutting down.
+            if "vrserver.exe" in steamvr.running_processes():
+                driver.quit_steamvr()
             driver.start_steamvr()
         raise
     lock.hold(LABEL, snapshot)  # other sessions keep off SteamVR until `hmd off` restores this

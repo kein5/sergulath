@@ -320,19 +320,32 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
             on_result(result)
 
     def invokes(argv, tool, action):
-        # Compare the actual invocation for both shorthand and explicit Python -m commands.
-        prefix = command(["sergulath", tool, action])
-        return command(argv)[:len(prefix)] == prefix
+        # Python may be invoked by PATH, a symlink or a platform-specific spelling.
+        return command(argv)[1:5] == ["-m", "sergulath", tool, action]
 
     def execute(step):
-        nonlocal retry_hmd_off
-        if not hmd_snapshot or not invokes(step.run, "hmd", "off"):
-            return run_step(step, log)
-        # Settings may be restored before play-area or driver cleanup fails. Track
-        # the actual exit even for case steps accepting nonzero codes or interrupted runs.
-        retry_hmd_off = True
+        nonlocal hmd_snapshot, uses_hmd
+        if active and invokes(step.run, "hmd", "on"):
+            uses_hmd = True
+            if (settings.latest_snapshot(label="hmd") or chaperone.universe_pending(label="hmd")
+                    or driver.is_registered()):
+                return StepResult(step.run, None, False, "virtual headset snapshot or driver registration already present")
+            try:
+                outcome = run_step(step, log)
+            finally:
+                # Setup, cases and resets can all acquire a fresh snapshot, even on interruption.
+                snapshot = settings.latest_snapshot(label="hmd")
+                if snapshot:
+                    hmd_snapshot = snapshot
+            if outcome.ok and outcome.exit_code == 0 and not snapshot:
+                return StepResult(step.run, 0, False, "hmd on did not leave a restore snapshot")
+            return outcome
+
         outcome = run_step(step, log)
-        retry_hmd_off = outcome.exit_code != 0
+        if hmd_snapshot and invokes(step.run, "hmd", "off") and outcome.exit_code == 0:
+            # Only a completed off releases the obligation. Restoring settings alone
+            # leaves play-area changes and the driver registration to clean up.
+            hmd_snapshot = None
         return outcome
 
     def cleanup(commands, kind, label, **context):
@@ -354,40 +367,18 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
         if interrupted:
             raise KeyboardInterrupt
 
-    def setup_phase(phase):
-        nonlocal hmd_snapshot
-        commands = suite.phases[phase].setup
-        for argv in commands:
-            if invokes(argv, "hmd", "on"):
-                if (settings.latest_snapshot(label="hmd") or chaperone.universe_pending(label="hmd")
-                        or driver.is_registered()):
-                    return "virtual headset snapshot or driver registration already present"
-                try:
-                    problem = _run_all([argv], execute)
-                finally:
-                    # Even interrupted setup may have created a snapshot before failing.
-                    hmd_snapshot = settings.latest_snapshot(label="hmd")
-                if not problem and hmd_snapshot is None:
-                    return "hmd on did not leave a restore snapshot"
-            else:
-                problem = _run_all([argv], execute)
-            if problem:
-                return problem
-        return ""
-
     def teardown_phase(phase):
         commands = suite.phases[phase].teardown
-        uses_hmd = any(invokes(argv, "hmd", "on") for argv in suite.phases[phase].setup)
         if uses_hmd:
             current = settings.latest_snapshot(label="hmd") if hmd_snapshot else None
             if not hmd_snapshot or current != hmd_snapshot:
                 commands = [argv for argv in commands if not invokes(argv, "controller", "disconnect")]
-                if not (hmd_snapshot and current is None and retry_hmd_off):
+                if not hmd_snapshot or current is not None:
                     commands = [argv for argv in commands if not invokes(argv, "hmd", "off")]
         cleanup(commands, "phase_teardown", f"teardown of {phase}:", phase=phase)
 
     hmd_snapshot = None
-    retry_hmd_off = False
+    uses_hmd = False
     stopped_by = ""
 
     active = ""  # the phase whose setup ran and whose teardown is owed
@@ -411,9 +402,9 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                 failed_phase = ""
                 if case.phase:
                     hmd_snapshot = None
-                    retry_hmd_off = False
+                    uses_hmd = any(invokes(argv, "hmd", "on") for argv in suite.phases[case.phase].setup)
                     active = case.phase  # teardown is owed even if setup is interrupted
-                    problem = setup_phase(active)
+                    problem = _run_all(suite.phases[active].setup, execute)
                     if problem:
                         failed_phase = case.phase
                         problems.append(f"setup of {case.phase}: {problem}")

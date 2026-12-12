@@ -133,7 +133,15 @@ class WristTest(unittest.TestCase):
         commands = [c.args[0].run for c in run.call_args_list]
         self.assertFalse(any(cmd[1] in ("controller", "hmd") for cmd in commands))
 
+    def test_interrupted_before_module_hmd_on(self):
+        setup = self.plan.phases["virtual"].setup
+        setup[2] = ["python", "-m", *setup[2]]
+        self.check_interrupted_before_hmd_on()
+
     def test_interrupted_before_hmd_on(self):
+        self.check_interrupted_before_hmd_on()
+
+    def check_interrupted_before_hmd_on(self):
         commands = []
 
         def run(step, log):
@@ -201,6 +209,28 @@ class WristTest(unittest.TestCase):
             results, _ = suite.run_suite(self.plan, only=["E16"])
         self.assertEqual(results[0].status, suite.PASS)
         self.assertEqual(commands.count(off), 2)
+
+    def test_phase_restores_latest_acquisition_or_finishes_settings_only_restore(self):
+        off = ["sergulath", "hmd", "off"]
+        on = ["sergulath", "hmd", "on", "--with-driver"]
+        case = next(c for c in self.plan.cases if c.id == "E16")
+        for steps, snapshots, count in (
+            ([off, on], [None, Path("first"), None, Path("second"), Path("second")], 2),
+            ([["sergulath", "settings", "restore", "--restart"]], [None, Path("first"), None], 1),
+            ([off], [None, Path("first")], 1),
+        ):
+            case.steps = [suite.Step(run=argv) for argv in steps]
+            self.snapshot.side_effect = snapshots
+            commands = []
+
+            def run(step, log):
+                commands.append(step.run)
+                return suite.StepResult(step.run, 0, True)
+
+            with patch.object(suite, "run_step", run):
+                results, _ = suite.run_suite(self.plan, only=["E16"])
+            self.assertEqual(results[0].status, suite.PASS)
+            self.assertEqual(commands.count(off), count)
 
     def test_failed_phase_setup_stops_before_next_phase(self):
         self.snapshot.side_effect = [Path("existing")]

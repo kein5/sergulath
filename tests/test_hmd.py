@@ -53,6 +53,19 @@ class HmdCommandTest(unittest.TestCase):
                 stop.assert_called_once()
                 self.assertEqual(start.call_count, int(bool(running)))
 
+    def test_interrupt_during_shutdown_finishes_stop_before_restarting(self):
+        with (mock.patch.object(settings, "latest_snapshot", return_value=None),
+              mock.patch.object(settings, "read", return_value={}),
+              mock.patch.object(hmd.steamvr, "running_processes", return_value={"vrserver.exe"}),
+              mock.patch.object(driver, "quit_steamvr", side_effect=[KeyboardInterrupt, None]) as stop,
+              mock.patch.object(driver, "start_steamvr") as start,
+              mock.patch.object(hmd, "switch_off") as off):
+            code, _, _ = _run(["hmd", "run", "--", "false"])
+            self.assertEqual(code, output.FAILED)
+            self.assertEqual(stop.call_count, 2)
+            start.assert_called_once()
+            off.assert_not_called()
+
     def test_on_sets_the_null_driver_and_off_restores_exactly(self):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)

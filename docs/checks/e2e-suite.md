@@ -15,6 +15,31 @@ sergulath suite run  --cases suites/astarot-e2e.toml --only E16        # one cas
 
 Run it from the repository's root (the case file's paths are relative to it).
 
+## Preview a run offline
+
+`suite list` shows case attributes. `suite plan` reads only the TOML file and shows what
+`suite run` would do if setup succeeds and the run finishes without interruption.
+Repeat `--only` to select several IDs in file order. Only planned cases switch phases.
+
+```sh
+sergulath suite plan --cases suites/astarot-e2e.toml --only E25 --format json
+sergulath suite plan --cases suites/astarot-e2e.toml --only E25 --slow
+sergulath suite run  --cases suites/astarot-e2e.toml --only E25 --slow
+```
+
+The first plan skips E25 and warns on stderr. **Even with zero planned cases**, a matching
+run would still stop and restart ASTAROT during suite setup and teardown. Adding `--slow`
+includes the `soak` phase. Only the last command actually starts the 30-minute test.
+
+With no filters, 21 of 26 cases are planned, three are skipped as slow, one is manual and
+one is unsupported. E26 is planned because its availability is decided at run time.
+JSON Lines identify each row by `source`. The `setup` and `teardown` rows show suite or phase
+scope and operation names without argument values. Each `case` has an ID, phase, state and
+reason. A separate `reset` row describes recovery after a case fails. The final `summary`
+counts selected, planned, skipped, manual and unsupported cases. A plan exits 0 on success
+(including zero planned), 2 for bad input or unknown IDs and 4 for internal failures.
+Only `run` accepts `--record`.
+
 ## What it needs
 
 - SteamVR with the headset connected. A Steam Frame lying on a desk is fine: the cases that need

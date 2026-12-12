@@ -319,7 +319,10 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
         if on_result:
             on_result(result)
 
-    hmd_off = ["sergulath", "hmd", "off"]
+    def invokes(argv, tool, action):
+        # Compare the actual invocation for both shorthand and explicit Python -m commands.
+        prefix = command(["sergulath", tool, action])
+        return command(argv)[:len(prefix)] == prefix
 
     def cleanup(commands, kind, label, **context):
         nonlocal retry_hmd_off
@@ -332,7 +335,7 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                 problem = f"{' '.join(argv)}: interrupted"
             except OSError as e:
                 problem = f"{' '.join(argv)}: recording failed: {e}"
-            if kind == "reset" and argv[:3] == hmd_off and hmd_snapshot:
+            if kind == "reset" and invokes(argv, "hmd", "off") and hmd_snapshot:
                 # Settings may already be restored while play-area or driver cleanup failed.
                 retry_hmd_off = bool(problem)
             if problem:
@@ -347,9 +350,8 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
     def setup_phase(phase):
         nonlocal hmd_snapshot
         commands = suite.phases[phase].setup
-        on = ["sergulath", "hmd", "on"]
         for argv in commands:
-            if argv[:3] == on:
+            if invokes(argv, "hmd", "on"):
                 if (settings.latest_snapshot(label="hmd") or chaperone.universe_pending(label="hmd")
                         or driver.is_registered()):
                     return "virtual headset snapshot or driver registration already present"
@@ -368,13 +370,13 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
 
     def teardown_phase(phase):
         commands = suite.phases[phase].teardown
-        uses_hmd = any(argv[:3] == ["sergulath", "hmd", "on"] for argv in suite.phases[phase].setup)
+        uses_hmd = any(invokes(argv, "hmd", "on") for argv in suite.phases[phase].setup)
         if uses_hmd:
             current = settings.latest_snapshot(label="hmd") if hmd_snapshot else None
             if not hmd_snapshot or current != hmd_snapshot:
-                commands = [argv for argv in commands if argv[:3] != ["sergulath", "controller", "disconnect"]]
+                commands = [argv for argv in commands if not invokes(argv, "controller", "disconnect")]
                 if not (hmd_snapshot and current is None and retry_hmd_off):
-                    commands = [argv for argv in commands if argv[:3] != hmd_off]
+                    commands = [argv for argv in commands if not invokes(argv, "hmd", "off")]
         cleanup(commands, "phase_teardown", f"teardown of {phase}:", phase=phase)
 
     hmd_snapshot = None

@@ -107,6 +107,14 @@ def switch_on(window: list[int], with_driver: bool) -> None:
 def switch_off() -> tuple[list, list[dict]]:
     """Restore the real headset; return the settings and the chaperone universes put back."""
     snapshot = settings.latest_snapshot(label=LABEL)
+    expected = os.environ.pop("SERGULATH_EXPECTED_HMD", "")
+    if expected:
+        # Recheck inside the child and use this exact path for restore. A prior
+        # settings-only restore can leave the play area and registration pending.
+        if snapshot is not None and snapshot.name != expected:
+            raise RuntimeError("HMD snapshot changed since suite setup; refusing to restore another session")
+        if snapshot is None and not (settings.SNAPSHOTS / expected).with_suffix(".restored.json").is_file():
+            raise RuntimeError("suite HMD snapshot is missing; refusing to change SteamVR")
     if snapshot:
         settings.check_restorable(snapshot)  # before SteamVR stops: a suspect snapshot changes nothing
     driver.quit_steamvr()

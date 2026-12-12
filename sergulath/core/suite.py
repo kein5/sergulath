@@ -61,6 +61,7 @@ class Step:
     wait: float = 0.0
     timeout: float = 300.0
     hmd_token: str = field(default="", init=False, repr=False)
+    expected_hmd: str = field(default="", init=False, repr=False)
 
 
 @dataclass
@@ -224,6 +225,8 @@ def run_step(step: Step, log=None) -> StepResult:
     started = time.monotonic()
     try:
         env = {**os.environ, "SERGULATH_HMD_TOKEN": step.hmd_token} if step.hmd_token else None
+        if step.expected_hmd:
+            env = {**os.environ, "SERGULATH_EXPECTED_HMD": step.expected_hmd}
         done = subprocess.run(command(step.run), env=env, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=step.timeout)
     except subprocess.TimeoutExpired:
@@ -350,16 +353,24 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                 if snapshot:
                     hmd_snapshot = snapshot
                 elif marker.exists() and not settings.latest_snapshot(label="hmd"):
-                    cleanup([["sergulath", "steamvr", "start"]], "phase_teardown",
-                            f"restart after interrupted setup of {active}:", phase=active)
+                    # Finish the outstanding shutdown. start alone can mistake a
+                    # server that is still exiting for a healthy running server.
+                    cleanup([["sergulath", "steamvr", "stop"], ["sergulath", "steamvr", "start"]],
+                            "phase_teardown", f"restart after interrupted setup of {active}:", phase=active)
                 if marker.exists():
                     marker.unlink(missing_ok=True)
             if outcome.ok and outcome.exit_code == 0 and not snapshot:
                 return StepResult(step.run, 0, False, "hmd on did not leave a restore snapshot")
             return outcome
 
-        outcome = run_step(step, log)
-        if hmd_snapshot and invokes(step.run, "hmd", "off") and outcome.exit_code == 0:
+        if not hmd_snapshot or not invokes(step.run, "hmd", "off"):
+            return run_step(step, log)
+        step.expected_hmd = hmd_snapshot.name
+        try:
+            outcome = run_step(step, log)
+        finally:
+            step.expected_hmd = ""
+        if outcome.exit_code == 0:
             # Only a completed off releases the obligation. Restoring settings alone
             # leaves play-area changes and the driver registration to clean up.
             hmd_snapshot = None

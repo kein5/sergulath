@@ -276,6 +276,7 @@ class WristTest(unittest.TestCase):
             results, _ = suite.run_suite(self.plan, only=["E16"], cleanup_errors=errors)
         self.assertEqual(results[0].status, suite.ERROR)
         self.assertIn("restart failed", errors[0]["problem"])
+        self.assertEqual(commands[-4:-2], [["sergulath", "steamvr", "stop"], ["sergulath", "steamvr", "start"]])
         self.assertFalse(any(cmd in commands for cmd in self.plan.phases["virtual"].teardown))
 
     def test_interrupted_disconnect(self):
@@ -285,6 +286,8 @@ class WristTest(unittest.TestCase):
             commands.append(step.run)
             if step.run[2:] == ["disconnect", "--hand", "right"]:
                 raise KeyboardInterrupt
+            if step.run[1:] == ["hmd", "off"]:
+                self.assertEqual(step.expected_hmd, "new")
             return suite.StepResult(step.run, 0, True)
 
         with patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt):

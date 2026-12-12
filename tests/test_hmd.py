@@ -109,6 +109,29 @@ class HmdCommandTest(unittest.TestCase):
                 self.assertEqual(universes, [{"universe": "2", "removed": True, "file_removed": False}])
                 self.assertEqual(calls[-3:], ["quit", "unregister", "start"])
 
+    def test_suite_off_refuses_replacement_before_stopping_steamvr(self):
+        with (mock.patch.dict(hmd.os.environ, SERGULATH_EXPECTED_HMD="ours-hmd.json"),
+              mock.patch.object(settings, "latest_snapshot", return_value=Path("other-hmd.json")),
+              mock.patch.object(driver, "quit_steamvr") as stop):
+            with self.assertRaisesRegex(RuntimeError, "another session"):
+                hmd.switch_off()
+            stop.assert_not_called()
+
+    def test_suite_off_finishes_its_own_settings_only_restore(self):
+        with (tempfile.TemporaryDirectory() as folder,
+              mock.patch.object(settings, "SNAPSHOTS", Path(folder)),
+              mock.patch.dict(hmd.os.environ, SERGULATH_EXPECTED_HMD="ours-hmd.json"),
+              mock.patch.object(chaperone, "universe_pending", return_value=[]),
+              mock.patch.object(driver, "quit_steamvr"),
+              mock.patch.object(driver, "is_registered", return_value=True),
+              mock.patch.object(driver, "unregister") as unregister,
+              mock.patch.object(driver, "start_steamvr") as start,
+              mock.patch.object(hmd.lock, "unhold")):
+            (Path(folder) / "ours-hmd.restored.json").touch()
+            hmd.switch_off()
+            unregister.assert_called_once()
+            start.assert_called_once()
+
     def test_a_universe_that_was_there_is_left_alone(self):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)

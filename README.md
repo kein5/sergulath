@@ -153,7 +153,7 @@ What still needs a person: a worn, tracking headset (captions in the VR View, th
 
 Checking an overlay app in VR needs someone in the headset. A Steam Frame on a desk loses its tracking, goes to standby after a few minutes and takes its controllers with it, and the VR view mirror turns one flat colour (black or grey). SERGULATH gathers the steps that make such checks repeatable and, where possible, unattended, so they do not live as one-off scripts in each app's repository.
 
-The first app it serves is [ASTAROT](https://github.com/kein5/astarot). Anything app-specific (overlay keys, log paths, log lines to look for) lives in a profile, so the tools stay usable for other OpenVR overlay apps: write a profile for your own app with [docs/profiles.md](docs/profiles.md) and the starter template [examples/myapp-profile.toml](examples/myapp-profile.toml), and pass its file path as `--profile`.
+The first app it serves is [ASTAROT](https://github.com/kein5/astarot). App information (overlay keys, log paths, log lines to look for) lives in a profile, with ASTAROT-specific limits on settings isolation and upgrade. Write a profile for your own app with [docs/profiles.md](docs/profiles.md) and the starter template [examples/myapp-profile.toml](examples/myapp-profile.toml), and pass its file path as `--profile`.
 
 ## Plan
 
@@ -216,7 +216,7 @@ The VR View shows the scene only while the headset tracks. When a Frame on a des
 1. Read-only by default. A change needs an explicit action word or flag.
 2. Snapshot before changing any SteamVR setting, play area or registration, and restore on exit, including after a failure.
 3. A virtual driver is registered only for the duration of a check, so the user's normal VR sessions never see it.
-4. Never touch an app's own settings. When the tools start an app, they give it a separate settings folder.
+4. Protect normal settings by using `app start --settings-dir DIR --require-isolation` for checks. The directory is optional and only ASTAROT is tested. See [declarations and limits](docs/profiles.md).
 5. No model downloads and no microphone use without the person's consent in the app's own dialog.
 6. Records state the machine, the time (with the UTC offset) and the versions they were taken with. A result from one PC is not a general guarantee.
 

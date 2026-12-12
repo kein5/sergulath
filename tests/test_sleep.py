@@ -270,6 +270,32 @@ class SleepTest(unittest.TestCase):
             self.assertEqual(settings.pending(), [saved])
         self.assertEqual(invoke(["settings", "restore", "--restart"])[0], 0)
 
+    def test_regular_restore_renames_explicit_symlink_only(self):
+        _, original = settings.apply({"power.other": False}, self.path)
+        link = self.path.parent / "backup.json"
+        try:
+            link.symlink_to(original)
+        except OSError as exc:
+            self.skipTest(f"symlinks unavailable: {exc}")
+        self.assertEqual(invoke(["settings", "restore", "--snapshot", str(link)])[0], 0)
+        self.assertEqual(settings.pending(), [original])
+        self.assertTrue(link.with_name("backup.restored.json").is_symlink())
+        self.assertEqual(settings.read(), self.original)
+
+    def test_verified_orphan_remains_reserved_until_successful_retry(self):
+        _, saved = settings.apply({sleep.PAUSE: False}, self.path, label="sleep")
+        retry = ["settings", "restore", "--snapshot", str(saved), "--restart"]
+        self.start.side_effect = RuntimeError("failed startup")
+        self.assertEqual(invoke(retry)[0], 4)
+        self.assertEqual(lock.sleep_snapshot(lock.live(lock.read())), saved.resolve())
+        for owner in ("A", "B"):
+            with mock.patch.dict(os.environ, SERGULATH_OWNER=owner):
+                self.assertEqual(invoke(["settings", "set", f"{sleep.PAUSE}=true"])[0], 4)
+        self.start.side_effect = None
+        self.assertEqual(invoke(retry)[0], 0)
+        self.assertEqual(settings.pending(), [])
+        self.assertIsNone(lock.read())
+
     def test_renaming_regular_snapshot_cannot_reserve_steamvr(self):
         _, regular = settings.apply({"power.other": False}, self.path)
         renamed = regular.rename(regular.with_name("archive-sleep.json"))

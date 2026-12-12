@@ -289,8 +289,12 @@ def steamvr(command: str):
         release()
 
 
+def _hold_record(label: str, snapshot: Path) -> dict:
+    return {"label": label, "snapshot": str(snapshot.resolve()), "since": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+
+
 def reserve_recovery(snapshot: Path) -> None:
-    """An unheld snapshot can request exclusivity only while this process runs."""
+    """Recreate a verified trial's lost hold before attempting a restart."""
     with _guard():
         lease = live(read())
         if not lease or lease.get("owner") != owner() or lease["pids"] != [os.getpid()] or lease["holds"]:
@@ -298,6 +302,7 @@ def reserve_recovery(snapshot: Path) -> None:
         if not snapshot.is_file():
             raise FileNotFoundError(snapshot)
         lease["command"] = "sleep restore"
+        lease["holds"] = [_hold_record("sleep", snapshot)]
         _write(lease)
 
 
@@ -309,8 +314,8 @@ def hold(label: str, snapshot: Path) -> None:
                            "pids": [], "holds": []}
         if lease.get("owner") != me:
             return  # acquire() refused another owner already; nothing to add here
-        lease["holds"] = [h for h in lease.get("holds", []) if h.get("label") != label] + [
-            {"label": label, "snapshot": str(Path(snapshot).resolve()), "since": time.strftime("%Y-%m-%dT%H:%M:%S%z")}]
+        lease["holds"] = [h for h in lease.get("holds", []) if h.get("label") != label]
+        lease["holds"].append(_hold_record(label, snapshot))
         _write(lease)
 
 

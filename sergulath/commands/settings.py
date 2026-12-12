@@ -114,7 +114,7 @@ def run(args) -> int:
         if args.timeout is not None and (not args.restart or not math.isfinite(args.timeout) or args.timeout <= 0):
             output.note("--timeout requires --restart and positive finite seconds")
             return output.USAGE
-        snapshot = Path(args.snapshot).resolve() if args.snapshot else settings.latest_snapshot()
+        snapshot = Path(args.snapshot) if args.snapshot else settings.latest_snapshot()
         held = lock.sleep_snapshot(lock.live(lock.read()))
         if held and (snapshot is None or snapshot.resolve() != held):
             output.note(f'pending sleep trial: sergulath settings restore --snapshot "{held}" --restart')
@@ -134,6 +134,9 @@ def run(args) -> int:
                 output.note(str(e))
                 return output.FAILED
     if trial:
+        # Only a verified trial consumes the canonical snapshot. Ordinary restores
+        # rename the specified directory entry, including a symbolic link.
+        snapshot = snapshot.resolve()
         if not args.restart:
             output.note(f"restore {snapshot} with --restart to verify the sleep trial's settings")
             return output.USAGE

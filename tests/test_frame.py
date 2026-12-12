@@ -117,6 +117,18 @@ class FrameTransferTest(unittest.TestCase):
         self.assertEqual((code, out), (output.FAILED, ""))
         self.assertIn("offline", err)
 
+    def test_cli_preserves_probe_errors_and_their_exit_codes(self):
+        for status, record in [(3, {"init_error": 101}), (4, {"interface_error": 105})]:
+            for fmt in ("text", "json"):
+                with self.subTest(status=status, fmt=fmt):
+                    self.remote.return_value = subprocess.CompletedProcess(["ssh"], status, json.dumps(record) + "\n", "")
+                    code, out, _ = _run(["frame", "overlays", "--format", fmt])
+                    self.assertEqual(code, status)
+                    if fmt == "json":
+                        self.assertEqual(json.loads(out), record)
+                    else:
+                        self.assertIn(next(iter(record)), out)
+
     def test_found_but_hidden_is_a_successful_query(self):
         self.remote.return_value = _ok()
         code, out, _ = _run(["frame", "overlays", "--format", "json"])

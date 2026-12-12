@@ -142,7 +142,8 @@ All commands follow the same conventions.
 - Commands write data to stdout and messages to stderr.
 - The default, `--format text`, produces human-readable output. Use `--format json` to send JSON Lines to `jq` or other commands. Each record contains one object.
 - No command prompts or waits for input.
-- Exit codes are `0` for success, `1` for an unmet check or unavailable feature, `2` for usage errors, `3` when SteamVR is down and `4` for failure. `driver run` and `hmd run` pass through the child command’s exit code.
+- Exit codes are `0` for success, `1` for an unmet check or unavailable feature, `2` for usage errors, `3` when SteamVR is unavailable and `4` for failure. `driver run` and `hmd run` pass through the child command’s exit code.
+  - `frame overlays` returns `1` if none of the requested overlays were found, `3` if OpenVR initialization failed on the headset (`init_error`) and `4` if the overlay interface could not be obtained (`interface_error`).
   - `suite run` returns `1` if a case fails or encounters an error. With `--strict-cleanup`, a failed reset or teardown takes precedence and returns `4`. Without the flag, the command reports cleanup problems without changing the exit code.
 - Read-only commands never start SteamVR. Operations that can start it through Steam include `steamvr start`, `--restart`, `hmd on/off/run`, `view open/close`, `chaperone restore` and suite steps that call them.
 - Use `--csv` or `--save` to choose where to save results. `settings set`, `hmd on` and `view open` automatically save snapshots under `records/settings/` before applying new settings. `settings restore` marks the snapshot as restored without taking a new one.

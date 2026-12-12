@@ -53,4 +53,9 @@ def run(args) -> int:
             if rec.get("file"):
                 text += f" -> {rec['file']}"
         output.emit(rec, text, args.format)
+    # The probe emits a single error record before it can query any overlays.
+    if any("init_error" in r for r in records):
+        return output.STEAMVR_NOT_RUNNING
+    if any("interface_error" in r for r in records):
+        return output.FAILED
     return output.OK if any(r.get("found") for r in records) else output.NOT_MET

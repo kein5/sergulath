@@ -89,7 +89,7 @@ EXIT_CODES = (
     (0, "for success", "が完了"),
     (1, "for an unmet check or unavailable feature", "が条件未達または機能を利用できない場合"),
     (2, "for usage errors", "が使い方の誤り"),
-    (3, "when SteamVR is down", "が SteamVR 未起動"),
+    (3, "when SteamVR is unavailable", "が SteamVR を利用できない場合"),
     (4, "for failure", "が失敗"),
 )
 CHILD_CODES = {"driver run": 7, "hmd run": 5}

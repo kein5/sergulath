@@ -3,9 +3,11 @@
 import struct
 import unittest
 import zlib
+from unittest import mock
 
 from sergulath import profiles
 from sergulath.core import png, steamvr, watch
+from sergulath.profiles.check import requirements
 
 
 class PngTest(unittest.TestCase):
@@ -76,6 +78,85 @@ class ProfileTest(unittest.TestCase):
             profile = profiles.load(str(path))
         self.assertEqual(profile["name"], "My App")
         self.assertEqual(profiles.overlay_keys(profile), ["MYAPP0"])
+
+    def test_symlink_loop_does_not_hide_a_bundled_profile(self):
+        import errno
+        from pathlib import Path
+
+        original = Path.stat
+
+        def stat(path, *args, **kwargs):
+            if path == Path("astarot"):
+                raise OSError(errno.ELOOP, "symlink loop")
+            return original(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "stat", stat):
+            self.assertIn("ASTAROT0", profiles.load("astarot")["overlays"])
+
+    def test_known_profile_needs_no_directory_listing(self):
+        with mock.patch.object(profiles, "names", side_effect=PermissionError("cannot list")):
+            self.assertIn("ASTAROT0", profiles.load("astarot")["overlays"])
+
+    def test_bundled_names_follow_resource_case_rules(self):
+        with mock.patch.object(profiles.resources, "files") as files:
+            resource = files.return_value.joinpath.return_value
+            resource.is_file.return_value = False
+            with self.assertRaises(profiles.UnknownProfile):
+                profiles.load("ASTAROT")
+            resource.read_text.assert_not_called()
+            resource.is_file.return_value = True
+            resource.read_text.return_value = 'name = "Example"'
+            self.assertEqual(profiles.load("ASTAROT")["name"], "Example")
+            files.return_value.joinpath.assert_called_with("ASTAROT.toml")
+            with self.assertRaises(profiles.UnknownProfile):
+                profiles.load("../ASTAROT")
+
+    def test_only_normal_overlay_keys_are_required(self):
+        items = requirements({"overlays": {"KEY": "main"}, "app": False}, "overlay")
+        self.assertEqual([(i["path"], i["status"]) for i in items], [("overlays.KEY", "ok")])
+        for value, status in (({}, "missing"), ([], "invalid"), ({"KEY": 1}, "invalid")):
+            with self.subTest(value=value):
+                self.assertEqual(requirements({"overlays": value}, "overlay")[0]["status"], status)
+
+    def test_status_needs_an_executable_unless_overridden(self):
+        profile = {"app": {"process": "example.exe"}}
+        with mock.patch.dict("os.environ", SERGULATH_APP_EXE=" "):
+            items = requirements(profile, "app-status")
+            self.assertEqual([i["path"] for i in items if i["status"] == "missing"], ["app.exe"])
+        with mock.patch.dict("os.environ", SERGULATH_APP_EXE="example.exe"):
+            self.assertEqual([i["path"] for i in requirements(profile, "app-status")], ["app.process"])
+
+    def test_caption_needs_only_the_selected_tab_and_both_sample_actions(self):
+        labels = {key: key for key in ("open_settings", "page", "details_prefix", "tab_multi",
+                                       "sample_start", "sample_stop", "back")}
+        profile = {"app": {"process": "test", "main_window_title": "Test"}, "ui": {"en": labels}}
+        items = requirements(profile, "caption-sample", "en", "multi")
+        self.assertTrue(all(i["status"] == "ok" for i in items), items)
+        del labels["back"]
+        labels["sample_stop"] = False
+        items = requirements(profile, "caption-sample", "en", "one")
+        self.assertEqual({i["path"]: i["status"] for i in items if i["status"] != "ok"},
+                         {"ui.en.tab_one": "missing", "ui.en.back": "missing", "ui.en.sample_stop": "invalid"})
+
+    def test_caption_reports_bad_tables_and_optional_fields(self):
+        profile = {"app": {"other_windows": {"settings": [1]}}, "ui": {"en": 1}}
+        items = requirements(profile, "caption-sample", "en")
+        self.assertEqual([i["path"] for i in items if i["status"] == "invalid"],
+                         ["app.other_windows.settings", "ui.en"])
+
+    def test_template_english_example_covers_both_lines(self):
+        import tomllib
+        from pathlib import Path
+
+        template = Path(__file__).resolve().parent.parent / "examples" / "myapp-profile.toml"
+        text = template.read_text(encoding="utf-8")
+        start = text.index("# [ui.en]")
+        end = text.index("\n\n", start)
+        labels = "\n".join(row.removeprefix("# ") for row in text[start:end].splitlines())
+        profile = profiles.for_platform(tomllib.loads(text[:start] + labels))
+        for line in ("one", "multi"):
+            items = requirements(profile, "caption-sample", "en", line)
+            self.assertTrue(all(item["status"] == "ok" for item in items), items)
 
     def test_the_template_profile_loads(self):
         from pathlib import Path

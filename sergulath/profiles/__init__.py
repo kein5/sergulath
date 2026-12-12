@@ -38,20 +38,43 @@ def names() -> list[str]:
     return sorted(p.name[: -len(".toml")] for p in resources.files(__package__).iterdir() if p.name.endswith(".toml"))
 
 
+class UnknownProfile(FileNotFoundError):
+    """The selection matches neither a regular file nor a bundled name."""
+
+
 def load(name: str) -> dict:
     """Load a profile: a bundled profile by name, such as "astarot", or a TOML file by path.
 
     A path is anything that names an existing file (for example `--profile ./myapp.toml` or
     `--profile profiles/myapp.toml`); see docs/profiles.md for the schema. A name that is
-    neither a bundled profile nor an existing file raises FileNotFoundError.
+    neither a bundled profile nor an existing file raises UnknownProfile.
     """
+    import errno
+    import stat
     from pathlib import Path
 
+    def regular_file(path: Path) -> bool:
+        try:
+            return stat.S_ISREG(path.stat().st_mode)
+        except OSError as e:
+            # Missing paths and symlink loops cannot select a file. Keep real I/O errors.
+            if e.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EBADF):
+                return False
+            raise
+
     candidate = Path(name)
-    if candidate.is_file():
+    if regular_file(candidate):
         text = candidate.read_text(encoding="utf-8")
     else:
-        text = resources.files(__package__).joinpath(f"{name}.toml").read_text(encoding="utf-8")
+        # Only a single resource name may fall back to the package. Direct lookup
+        # preserves the store's case rules and requires no directory listing.
+        if name in ("", ".", "..") or any(c in name for c in ("/", "\\", ":")):
+            raise UnknownProfile(name)
+        resource = resources.files(__package__).joinpath(f"{name}.toml")
+        found = regular_file(resource) if isinstance(resource, Path) else resource.is_file()
+        if not found:
+            raise UnknownProfile(name)
+        text = resource.read_text(encoding="utf-8")
     return for_platform(tomllib.loads(text))
 
 

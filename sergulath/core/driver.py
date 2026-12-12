@@ -89,6 +89,15 @@ def send(line: str, timeout: float = 1.0, attempts: int = 3) -> str:
     raise DriverError(reply.removeprefix("error ").strip() or reply)
 
 
+def click(hand: str, button: str, hold: float) -> None:
+    # A lost acknowledgement may mean the down already took effect.
+    try:
+        send(f"button {hand} {button} 1", attempts=1)
+        time.sleep(hold)
+    finally:
+        send(f"button {hand} {button} 0")
+
+
 def state() -> dict:
     return json.loads(send("state"))
 
@@ -109,7 +118,7 @@ def set_pose(openvr, hand: str, standing) -> list[float]:
     return position
 
 
-def read_pose(openvr, hand: str):
+def read_pose(openvr, hand: str, *, expected_index: int | None = None):
     """The controller's pose as apps see it (standing), or None without a valid pose."""
     from .placement import to_rows
 
@@ -118,6 +127,12 @@ def read_pose(openvr, hand: str):
     index = system.getTrackedDeviceIndexForControllerRole(role)
     if index >= openvr.k_unMaxTrackedDeviceCount:
         return None
+    if expected_index is not None:
+        if index != expected_index or not system.isTrackedDeviceConnected(index):
+            return None
+        serial = system.getStringTrackedDeviceProperty(index, openvr.Prop_SerialNumber_String)
+        if serial != f"SERGULATH-{hand.upper()}":
+            return None
     pose = system.getDeviceToAbsoluteTrackingPose(openvr.TrackingUniverseStanding, 0, openvr.k_unMaxTrackedDeviceCount)[index]
     return to_rows(pose.mDeviceToAbsoluteTracking) if pose.bPoseIsValid else None
 

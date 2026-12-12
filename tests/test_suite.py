@@ -400,7 +400,7 @@ class SuitePlanTest(unittest.TestCase):
         self.assertEqual([r["id"] for r in rows if r["source"] == "case"], ["E08", "E16"])
         self.assertEqual([(r["source"], r["action"]) for r in rows if r.get("command") == "hmd"],
                          [("setup", "on"), ("teardown", "off")])
-        self.assertEqual([r["scope"] for r in rows if r["source"] == "teardown"], ["phase", "suite", "suite"])
+        self.assertEqual([r["scope"] for r in rows if r["source"] == "teardown"], ["phase", "phase", "phase", "suite", "suite"])
 
     def test_rejects_unknown_id_and_record(self):
         self.assertEqual(_run([*self.command, "--only", "missing"])[0], output.USAGE)

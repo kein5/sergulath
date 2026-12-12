@@ -110,6 +110,14 @@ language = [0.716, 0.5]
 inputs_outputs = [0.852, 0.5]
 vr_settings = [0.989, 0.5]  # the button runs past the launcher's region on 0.6.0-beta.2
 
+# Conservative inner rectangles around the 0.6.0-beta.2 spots, not remeasured on 0.9.0-beta.1.
+[button_bounds.ASTAROT3]
+log = [0.56, 0.30, 0.60, 0.70]
+language = [0.69, 0.30, 0.74, 0.70]
+
+[holders]
+ASTAROT3 = "left"
+
 # Update channels and Windows install metadata, for `sergulath upgrade`.
 [upgrade]
 base_version = "0.6.0"

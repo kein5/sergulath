@@ -1,0 +1,109 @@
+"""Exercise the bundled wrist presses with a simulated OpenVR runtime."""
+
+import contextlib
+import io
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, call, patch
+
+from sergulath import cli
+from sergulath.core import aim, driver, press, steamvr, suite
+
+
+class WristTest(unittest.TestCase):
+    def setUp(self):
+        self.plan = suite.load(Path("suites/astarot-e2e.toml"))
+        case = next(c for c in self.plan.cases if c.id == "E16")
+        self.open, self.close = [s for s in case.steps if s.run[1:3] == ["overlay", "press"]]
+        vr = MagicMock(k_unMaxTrackedDeviceCount=3, TrackedControllerRole_LeftHand=1,
+                       TrackedControllerRole_RightHand=2)
+        self.system = system = vr.VRSystem()
+        system.getTrackedDeviceIndexForControllerRole.side_effect = lambda role: role
+        system.getStringTrackedDeviceProperty.side_effect = lambda i, prop: ["", "SERGULATH-LEFT", "SERGULATH-RIGHT"][i]
+        pose = SimpleNamespace(bPoseIsValid=True, mDeviceToAbsoluteTracking=aim.IDENTITY)
+        system.getDeviceToAbsoluteTrackingPose.return_value = [pose] * 3
+        system.getRawZeroPoseToStandingAbsoluteTrackingPose.return_value = aim.IDENTITY
+        self.overlay = overlay = vr.IVROverlay()
+        overlay.findOverlay.side_effect = {"ASTAROT3": 3, "ASTAROT2": 2}.__getitem__
+        overlay.getOverlayTransformType.return_value = 1
+        overlay.getOverlayTransformTrackedDeviceRelative.return_value = (1, aim.IDENTITY)
+        overlay.getOverlayAlpha.return_value = 1.0
+        overlay.isDashboardVisible.return_value = False
+        self.visible = False
+        overlay.isOverlayVisible.side_effect = lambda h: h == 3 or self.visible
+        self.enterContext(patch.object(steamvr, "background_client", return_value=contextlib.nullcontext(vr)))
+        self.enterContext(patch.object(driver, "state", return_value={
+            hand: dict(connected=True, object_id=i, buttons={}) for i, hand in enumerate(("left", "right"), 1)}))
+        self.send = self.enterContext(patch.object(driver, "send"))
+        self.hit = ([.58, .5], .12)
+        self.intersect = self.enterContext(patch.object(press, "intersect", return_value=self.hit))
+        self.sleep = self.enterContext(patch("time.sleep"))
+
+    def invoke(self, step):
+        with contextlib.redirect_stdout(io.StringIO()) as stdout, contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(step.run[1:])
+        return code == 0 and suite.json_matches(stdout.getvalue(), step.json)
+
+    def test_both_transitions(self):
+        def toggle(line, **kwargs):
+            if line == "button right trigger 1":
+                self.visible = not self.visible
+        self.send.side_effect = toggle
+        self.assertTrue(self.invoke(self.open))
+        self.assertTrue(self.invoke(self.close))
+        self.assertFalse(self.visible)
+        self.assertEqual(self.sleep.call_args_list, [call(.4), call(1.5), call(.3)] * 2)
+
+    def test_recheck_after_hover(self):
+        for last in (None, ([.601, .5], .12), ([.58, .71], .12)):
+            self.intersect.side_effect = [self.hit, last]
+            self.assertFalse(self.invoke(self.open))
+        self.intersect.side_effect = None
+        self.system.getTrackedDeviceIndexForControllerRole.side_effect = [1, 2, 1, 1]
+        self.assertFalse(self.invoke(self.open))
+        self.system.getTrackedDeviceIndexForControllerRole.side_effect = lambda role: role
+        self.system.isInputAvailable.side_effect = [True, False]
+        self.assertFalse(self.invoke(self.open))
+        self.system.isInputAvailable.side_effect = None
+        self.overlay.getOverlayAlpha.side_effect = [1, .5]
+        self.assertFalse(self.invoke(self.open))
+        self.assertNotIn(call("button right trigger 1", attempts=1), self.send.call_args_list)
+
+    def test_replaced_panel_is_not_a_close(self):
+        self.visible = True
+
+        def destroy(line, **kwargs):
+            if line == "button right trigger 1":
+                self.visible = False
+                self.overlay.findOverlay.side_effect = {"ASTAROT3": 3, "ASTAROT2": 4}.__getitem__
+
+        self.send.side_effect = destroy
+        self.assertFalse(self.invoke(self.close))
+        self.assertFalse(self.visible)
+
+    def test_no_handler_and_wrong_baseline(self):
+        with patch("time.monotonic", side_effect=[0, 0, 3]):
+            self.assertFalse(self.invoke(self.open))
+        self.assertFalse(self.invoke(self.close))
+        self.assertEqual(self.send.call_args_list.count(call("button right trigger 1", attempts=1)), 1)
+
+    def test_interrupted_hold_and_lost_down_reply_release_once(self):
+        for lost in (False, True):
+            self.send.reset_mock()
+            self.send.side_effect = [None, None, TimeoutError() if lost else None, None]
+            self.sleep.side_effect = [None, None, KeyboardInterrupt()]
+            self.assertFalse(self.invoke(self.open))
+            self.assertEqual(self.send.call_args_list[2:], [call("button right trigger 1", attempts=1),
+                                                          call("button right trigger 0")])
+
+    def test_interrupted_setup_still_attempts_every_cleanup(self):
+        commands = []
+        def run(step, log):
+            commands.append(step.run)
+            if step.run[1:3] == ["controller", "dashboard"]:
+                raise KeyboardInterrupt
+            return SimpleNamespace(ok=step.run[-1] != "right" or "disconnect" not in step.run, why="lost")
+        with patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt):
+            suite.run_suite(self.plan, only=["E16"])
+        self.assertEqual(commands[-5:], self.plan.phases["virtual"].teardown + self.plan.teardown)

@@ -323,7 +323,9 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                 cleanup_errors.append({"kind": kind, **context, "problem": problem})
 
     def teardown_phase(phase):
-        cleanup(suite.phases[phase].teardown, "phase_teardown", f"teardown of {phase}:", phase=phase)
+        # A failed disconnect must not skip the other hand or headset restoration.
+        for command in suite.phases[phase].teardown:
+            cleanup([command], "phase_teardown", f"teardown of {phase}:", phase=phase)
 
     active = ""  # the phase whose setup ran and whose teardown is owed
     failed_phase = ""  # a phase whose setup failed
@@ -342,8 +344,8 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                     active = ""
                 failed_phase = ""
                 if case.phase:
-                    problem = _run_all(suite.phases[case.phase].setup, log)
-                    active = case.phase  # its teardown runs even after a failed setup
+                    active = case.phase  # teardown is owed even if setup is interrupted
+                    problem = _run_all(suite.phases[active].setup, log)
                     if problem:
                         failed_phase = case.phase
                         problems.append(f"setup of {case.phase}: {problem}")

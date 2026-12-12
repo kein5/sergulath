@@ -190,18 +190,20 @@ def capture(openvr, keys: list[str], out_dir: Path | None = None, retries: int =
     return states
 
 
+def _display(value: str) -> str:
+    return value if value.isprintable() else repr(value)
+
+
 def describe(state: OverlayState, label: str = "") -> str:
-    key = state.key if state.key.isprintable() else repr(state.key)
-    if label and not str(label).isprintable():
-        label = repr(label)
-    name = f"{key} ({label})" if label else key
+    key = _display(state.key)
+    name = f"{key} ({_display(str(label))})" if label else key
     if not state.found:
         return f"{name}: not found"
     text = f"{name}: visible={state.visible} alpha={state.alpha:.2f} width={state.width_m:.2f} m"
     if state.width_px:
-        text += f" image={state.width_px}x{state.height_px} drawn_px={state.drawn_px} -> {state.image}"
+        text += f" image={state.width_px}x{state.height_px} drawn_px={state.drawn_px} -> {_display(str(state.image))}"
     if state.error:
-        text += f" ({state.error})"
+        text += f" ({_display(state.error)})"
     if state.placement is not None:
         from . import placement
 

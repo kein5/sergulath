@@ -223,7 +223,7 @@ The VR View shows the scene only while the headset tracks. When a Frame on a des
 
 1. Read-only by default. A change needs an explicit action word or flag.
 2. Take snapshots before applying new SteamVR settings or play area changes. `hmd run` attempts restoration on exit, even after failure. Manual changes persist until the matching command (`hmd off`, `settings restore`, `view close` or `chaperone restore`).
-3. `driver run` and `hmd run` attempt cleanup on exit. Manual registrations survive command exit. Pair `driver register` with `driver unregister` and `hmd on` with `hmd off`. Even without `--with-driver`, `hmd off` removes any existing registration of the virtual controller driver.
+3. `driver register` leaves the virtual controller driver registered after it exits. Pair it with `driver unregister`, and pair `hmd on` with `hmd off`. Both `driver run` and `hmd run` attempt to unregister the driver on exit, even if it was already registered. This also applies to `hmd off`. Neither `hmd run` nor `hmd on` needs `--with-driver` for cleanup to remove an existing registration.
 4. Stop ASTAROT before running `app start --settings-dir DIR --require-isolation` for checks. Verify that ASTAROT uses `DIR` before sending input. Only ASTAROT has been tested. Without `--settings-dir`, a normal launch can use the usual settings. See [declarations and limits](docs/profiles.md).
 5. No model downloads and no microphone use without the person's consent in the app's own dialog.
 6. Records state the machine, the time (with the UTC offset) and the versions they were taken with. A result from one PC is not a general guarantee.

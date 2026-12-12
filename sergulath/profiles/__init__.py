@@ -10,6 +10,7 @@ from __future__ import annotations
 import sys
 import tomllib
 from importlib import resources
+from pathlib import Path
 
 PLATFORMS = ("windows", "linux")
 
@@ -52,9 +53,13 @@ def load(name: str) -> dict:
     `--profile profiles/myapp.toml`); see docs/profiles.md for the schema. A name that is
     neither a bundled profile nor an existing file raises UnknownProfile.
     """
+    return load_with_source(name)[0]
+
+
+def load_with_source(name: str) -> tuple[dict, Path | None]:
+    """Also return the selected file so callers can protect it from output writes."""
     import errno
     import stat
-    from pathlib import Path
 
     def regular_file(path: Path) -> bool:
         try:
@@ -67,7 +72,7 @@ def load(name: str) -> dict:
 
     candidate = Path(name)
     if regular_file(candidate):
-        text = candidate.read_text(encoding="utf-8")
+        resource = candidate
     else:
         # Only a single resource name may fall back to the package. Direct lookup
         # preserves the store's case rules and requires no directory listing.
@@ -77,8 +82,8 @@ def load(name: str) -> dict:
         found = regular_file(resource) if isinstance(resource, Path) else resource.is_file()
         if not found:
             raise UnknownProfile(name)
-        text = resource.read_text(encoding="utf-8")
-    return for_platform(tomllib.loads(text))
+    text = resource.read_text(encoding="utf-8")
+    return for_platform(tomllib.loads(text)), resource if isinstance(resource, Path) else None
 
 
 def overlay_keys(profile: dict, legacy: bool = False) -> list[str]:

@@ -110,10 +110,11 @@ def run(args) -> int:
     if args.count < 1:
         output.note("--count must be 1 or more")
         return output.USAGE
+    source = None
     keys = args.overlay
     if args.profile is not None:
         try:
-            profile = profiles.load(args.profile)
+            profile, source = profiles.load_with_source(args.profile)
         except profiles.UnknownProfile:
             output.note(f"unknown profile or file: {args.profile!r}")
             return output.USAGE
@@ -135,7 +136,11 @@ def run(args) -> int:
             output.note(f"no matching overlay keys in profile {args.profile!r}")
             return output.NOT_MET
 
-    record = watch.CsvRecord(Path(args.csv)) if args.csv else None
+    try:
+        record = watch.CsvRecord(Path(args.csv), protect=source) if args.csv else None
+    except watch.InputOverwriteError as e:
+        output.note(str(e))
+        return output.USAGE
     target = frame.Target(host=args.frame_host) if args.frame else None
     try:
         with steamvr.background_client() as openvr:

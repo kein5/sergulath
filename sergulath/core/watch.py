@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import csv
+import os
+import stat
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -93,14 +95,29 @@ def sample_series(openvr, count: int, interval_s: float, sleep=time.sleep) -> It
             sleep(interval_s)
 
 
+class InputOverwriteError(ValueError):
+    """The CSV would overwrite the input file."""
+
+
 class CsvRecord:
     """Appends samples to a CSV file, flushing each round so an interrupted watch keeps its rows."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, protect: Path | None = None):
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._file = path.open("w", newline="", encoding="utf-8")
-        self._writer = csv.writer(self._file)
-        self._writer.writerow(FIELDS)
+        # Compare the open output before truncating it, including hard links and symlinks.
+        self._file = path.open("a" if protect is not None else "w", newline="", encoding="utf-8")
+        try:
+            if protect is not None:
+                target = os.fstat(self._file.fileno())
+                if os.path.samestat(target, protect.stat()):
+                    raise InputOverwriteError("--csv must not overwrite the selected profile")
+                if stat.S_ISREG(target.st_mode):
+                    self._file.truncate(0)
+            self._writer = csv.writer(self._file)
+            self._writer.writerow(FIELDS)
+        except Exception:
+            self._file.close()
+            raise
 
     def add(self, samples: list[DeviceSample]) -> None:
         self._writer.writerows(s.row() for s in samples)

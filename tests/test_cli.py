@@ -202,8 +202,9 @@ class WatchOverlayTest(unittest.TestCase):
             path = Path(root) / "myapp.toml"
             path.write_text('[overlays]\nZ = "first"\nA = "second"\n[legacy_overlays]\nB = "old"\n')
             csv = Path(root) / "devices.csv"
+            csv.write_text("old data" * 100)
             with mock.patch.object(steamvr, "background_client", _fake_client), \
-                    mock.patch.object(profiles, "load", wraps=profiles.load) as load, \
+                    mock.patch.object(profiles, "load_with_source", wraps=profiles.load_with_source) as load, \
                     mock.patch.object(watch, "sample_devices", devices), \
                     mock.patch.object(overlay, "capture", side_effect=missing) as capture:
                 code, out, err = _run(["watch", "--profile", str(path), "--count", "2", "--interval", "0",
@@ -252,10 +253,27 @@ class WatchOverlayTest(unittest.TestCase):
             path.write_text('[overlays]\nA = "first"')
             self.assertEqual(_run([*argv, "--overlay", "B"])[0], output.NOT_MET)
             self.assertEqual(_run([*argv, "--overlay", ""])[0], output.USAGE)
-            with mock.patch("sergulath.profiles.load", side_effect=PermissionError("denied")):
+            with mock.patch("sergulath.profiles.load_with_source", side_effect=PermissionError("denied")):
                 self.assertEqual(_run(argv)[0], output.FAILED)
             client.assert_not_called()
             self.assertFalse(csv.exists())
+
+    def test_csv_cannot_overwrite_explicit_or_bundled_profile_through_an_alias(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(steamvr, "background_client") as client:
+            path = Path(root) / "example.toml"
+            original = b'[overlays]\nA = "first"\n'
+            path.write_bytes(original)
+            alias = Path(root) / "alias.csv"
+            alias.hardlink_to(path)
+            with mock.patch("sergulath.profiles.resources.files", return_value=Path(root)):
+                for name in (str(path), "example"):
+                    for csv in (path, alias):
+                        with self.subTest(name=name, csv=csv):
+                            code, _, err = _run(["watch", "--profile", name, "--csv", str(csv)])
+                            self.assertEqual(code, output.USAGE, err)
+                            self.assertIn("--csv", err)
+                            self.assertEqual(path.read_bytes(), original)
+            client.assert_not_called()
 
     def test_profile_watch_preserves_runtime_exit_codes(self):
         from sergulath.core import overlay, watch

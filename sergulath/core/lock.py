@@ -25,6 +25,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import host
+
 LEASE_NAME = "steamvr-lease.json"
 GUARD_WAIT_S = 5.0
 GUARD_STALE_S = 30.0
@@ -73,9 +75,10 @@ def owner() -> str:
     return os.environ.get("SERGULATH_OWNER") or os.path.normcase(str(Path.cwd().resolve()))
 
 
-def alive(pid: int) -> bool:
+def _process(pid: int) -> tuple[bool, str | None]:
+    """Liveness and creation identity. Unknown identity alone never evicts a holder."""
     if pid <= 0:
-        return False
+        return False, None
     if sys.platform == "win32":
         import ctypes
 
@@ -83,19 +86,41 @@ def alive(pid: int) -> bool:
         kernel32.OpenProcess.restype = ctypes.c_void_p
         handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
         if not handle:
-            return False
+            return ctypes.get_last_error() == 5, None  # access denied
+        handle = ctypes.c_void_p(handle)
         try:
             code = ctypes.c_uint32()
-            return bool(kernel32.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code))) and code.value == 259
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True, None
+            if code.value != 259:
+                return False, None
+            times = [ctypes.c_uint64() for _ in range(4)]
+            if kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+                return True, str(times[0].value)
+            return True, None
         finally:
-            kernel32.CloseHandle(ctypes.c_void_p(handle))
+            kernel32.CloseHandle(handle)
+    if host.LINUX:
+        state, ticks = host.linux_process_state(Path("/proc") / str(pid))
+        if state in ("Z", "X", "x"):
+            return False, None
+        if ticks:
+            try:
+                boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+            except OSError:
+                return True, None
+            return True, f"{boot}:{ticks}"
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
-        return False
+        return False, None
     except PermissionError:
-        return True
-    return True
+        pass
+    return True, None
+
+
+def alive(pid: int) -> bool:
+    return _process(pid)[0]
 
 
 def read() -> dict | None:
@@ -114,11 +139,18 @@ def live(lease: dict | None) -> dict | None:
     """The lease with dead pids and spent holds dropped, or None when nothing is left."""
     if not lease:
         return None
-    pids = [p for p in lease.get("pids", []) if alive(int(p))]
+    pids = []
+    starts = lease.get("starts", {})
+    for pid in lease.get("pids", []):
+        running, start = _process(int(pid))
+        recorded = starts.get(str(pid))
+        if running and (not recorded or not start or recorded == start):
+            pids.append(pid)
     holds = [h for h in lease.get("holds", []) if h.get("snapshot") and Path(h["snapshot"]).is_file()]
     if not pids and not holds:
         return None
-    return {**lease, "pids": pids, "holds": holds}
+    return {**lease, "pids": pids, "holds": holds,
+            "starts": {str(pid): starts[str(pid)] for pid in pids if str(pid) in starts}}
 
 
 def _write(lease: dict | None) -> None:
@@ -183,7 +215,9 @@ def acquire(command: str) -> dict:
         if lease is None:
             lease = {"owner": me, "command": command, "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                      "pids": [], "holds": []}
-        lease["pids"] = [*lease["pids"], os.getpid()]
+        pid = os.getpid()
+        lease["pids"] = [*lease["pids"], pid]
+        lease.setdefault("starts", {})[str(pid)] = _process(pid)[1]
         lease["command"] = command
         _write(lease)
         return lease

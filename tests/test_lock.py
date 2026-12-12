@@ -63,6 +63,11 @@ class LeaseTest(unittest.TestCase):
                 self.assertEqual(len(lock.read()["pids"]), 2)
             self.assertEqual(len(lock.read()["pids"]), 1)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux process state")
+    def test_zombie_is_not_a_live_lease_holder(self):
+        with mock.patch("sergulath.core.host.linux_process_state", return_value=("Z", "123")):
+            self.assertFalse(lock.live({"pids": [os.getpid()], "holds": []}))
+
     def test_a_dead_holder_without_holds_is_stale(self):
         lock._write({"owner": "B", "command": "steamvr start", "since": "t", "pids": [2 ** 22 + 12345], "holds": []})
         with lock.steamvr("steamvr start"):

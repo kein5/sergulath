@@ -215,6 +215,17 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(settings.get(settings.read(), sleep.SCREEN), 600)
         self.assertEqual(settings.pending(), [first])
 
+    def test_reused_trial_pid_cannot_prevent_recovery(self):
+        with mock.patch.object(lock, "_process", return_value=(True, "original")):
+            lock.acquire("sleep run")
+            _, saved = settings.apply({sleep.PAUSE: False}, self.path, label="sleep")
+            lock.hold("sleep", saved)
+            self.assertEqual(invoke(["settings", "restore", "--restart"])[0], 4)
+        with mock.patch.object(lock, "_process", return_value=(True, "replacement")):
+            self.assertEqual(invoke(["settings", "restore", "--restart"])[0], 0)
+        self.assertEqual(settings.read(), self.original)
+        self.assertIsNone(lock.read())
+
     def test_legacy_cli_cannot_join_active_or_pending_sleep_lease(self):
         def legacy_owner():
             return json.loads(lock.lease_file().read_text(encoding="utf-8"))["owner"]

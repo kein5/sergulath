@@ -43,6 +43,8 @@ Only `run` accepts `--record` and `--strict-cleanup`.
 With `--record DIR`, the runner saves the exit code, stdout and stderr of each completed
 command in `DIR/<n>-<command>.log`, including nonzero exits. If a command times out or
 cannot start, the step returns before calling the recorder, so it creates no command log.
+Use a fresh directory for each run, including when repeating the example above. Numbering
+restarts at 001. The runner overwrites matching filenames and leaves other old logs in place.
 
 ## What it needs
 

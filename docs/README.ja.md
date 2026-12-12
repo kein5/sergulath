@@ -29,7 +29,7 @@ SERGULATH はコマンドラインの道具です。できることはすべて 
 - 入力を求めたり、入力を待ったりしない。
 - 終了コード：`0` 完了、`1` 実行したが探したものがなかった、`2` 使い方の誤り、`3` SteamVR が動いていない、`4` 失敗。読み取りだけのコマンドは SteamVR を起動しません。SteamVR を終了して起動し直すのは、そう明示したコマンド（`steamvr start`、`--restart`、`hmd`、`view open`、`chaperone restore`）だけで、起動は必ず Steam から行います。
   - `suite run` はケースの失敗またはエラーで `1` を返します。`--strict-cleanup` を付けると、リセットや終了処理の失敗による `4` がケース失敗の `1` に優先します。指定がなければ、復旧失敗を報告しても終了コードは変わりません。
-- 結果の保存先は `--csv` や `--save` で指定します。SteamVR の設定を変えるコマンドは、設定の写しも `records/settings/` に自動で保存します。
+- 結果の保存先は `--csv` や `--save` で指定します。`settings set`、`hmd on`、`view open` は新しい設定を適用する前に、写しを `records/settings/` に自動で保存します。`settings restore` は新しい写しを取らず、使った写しを復元済みにします。
 
 実行でつまずいたときは [docs/troubleshooting.ja.md](troubleshooting.ja.md) を参照してください。
 
@@ -222,9 +222,9 @@ VR表示にシーンが映るのは、ヘッドセットが位置を出してい
 ## 守ること
 
 1. 何もしなければ読み取りだけにする。変えるときは、動作を表す語かオプションを明示して指定する。
-2. SteamVR の設定やプレイエリアを変える前に写しを取る。`hmd run` は失敗時も終了時に復元を試みる。手動の変更は対になる操作（`hmd off`、`settings restore`、`view close`、`chaperone restore`）まで残る。
-3. `driver run` と `hmd run` は終了時に後始末を試みる。`driver register` の登録は `driver unregister` まで、`hmd on --with-driver` の登録は `hmd off` まで残る。後始末で既存の登録も解除されることがある。
-4. 通常の設定を守るため、確認用の起動には `app start --settings-dir DIR --require-isolation` を使う。保存先の指定は任意で、検証済みの対象は ASTAROT のみ。[宣言と制限](profiles.ja.md)を確認する。
+2. SteamVR の設定やプレイエリアに新しい値を適用する前に写しを取る。`hmd run` は失敗時も終了時に復元を試みる。手動の変更は対になる操作（`hmd off`、`settings restore`、`view close`、`chaperone restore`）まで残る。
+3. `driver run` と `hmd run` は終了時に後始末を試みる。手動の登録はコマンド終了後も残る。`driver register` には `driver unregister`、`hmd on` には `hmd off` を対にして使う。`--with-driver` を付けなかった場合も、`hmd off` は仮想コントローラーのドライバーが登録済みなら解除する。
+4. 確認前に ASTAROT を停止し、`app start --settings-dir DIR --require-isolation` で起動する。入力を送る前に ASTAROT が `DIR` を使っていることを確認する。検証済みの対象は ASTAROT のみ。通常の起動で `--settings-dir` を省くと、普段の設定が使われることがある。[宣言と制限](profiles.ja.md)を確認する。
 5. モデルの取得とマイクの使用は、アプリ自身の画面で本人の同意を得てから行う。
 6. 記録には使った PC、時刻（UTC との差を含む）、各ソフトの版を書く。ある PC での結果を、一般の保証として扱わない。
 

@@ -29,7 +29,7 @@ Every command keeps these conventions:
 - No command prompts or waits for input.
 - Exit codes: `0` done, `1` ran but found nothing, `2` usage error, `3` SteamVR is not running, `4` failed. Read-only commands never start SteamVR; only the ones that say so (`steamvr start`, `--restart`, `hmd`, `view open`, `chaperone restore`) quit and start it, always through Steam.
   - For `suite run`, a failed or errored case gives `1`. With `--strict-cleanup`, a failed reset or teardown gives `4` even if a case also failed. Without the flag, cleanup problems are reported but do not change the exit code.
-- Use `--csv` or `--save` to choose where to save results. Commands that change SteamVR settings also save snapshots automatically under `records/settings/`.
+- Use `--csv` or `--save` to choose where to save results. `settings set`, `hmd on` and `view open` automatically save snapshots under `records/settings/` before applying new settings. `settings restore` marks the snapshot as restored without taking a new one.
 
 When a run gets stuck, see [docs/troubleshooting.md](docs/troubleshooting.md).
 
@@ -222,9 +222,9 @@ The VR View shows the scene only while the headset tracks. When a Frame on a des
 ## Ground rules
 
 1. Read-only by default. A change needs an explicit action word or flag.
-2. Snapshot SteamVR settings and the play area before changing them. `hmd run` attempts restoration on exit, even after failure. Manual changes persist until the matching command (`hmd off`, `settings restore`, `view close` or `chaperone restore`).
-3. `driver run` and `hmd run` attempt cleanup on exit. Manual registrations persist until `driver unregister` or, for `hmd on --with-driver`, `hmd off`. Cleanup can remove a pre-existing registration.
-4. Protect normal settings by using `app start --settings-dir DIR --require-isolation` for checks. The directory is optional and only ASTAROT is tested. See [declarations and limits](docs/profiles.md).
+2. Take snapshots before applying new SteamVR settings or play area changes. `hmd run` attempts restoration on exit, even after failure. Manual changes persist until the matching command (`hmd off`, `settings restore`, `view close` or `chaperone restore`).
+3. `driver run` and `hmd run` attempt cleanup on exit. Manual registrations survive command exit. Pair `driver register` with `driver unregister` and `hmd on` with `hmd off`. Even without `--with-driver`, `hmd off` removes any existing registration of the virtual controller driver.
+4. Stop ASTAROT before running `app start --settings-dir DIR --require-isolation` for checks. Verify that ASTAROT uses `DIR` before sending input. Only ASTAROT has been tested. Without `--settings-dir`, a normal launch can use the usual settings. See [declarations and limits](docs/profiles.md).
 5. No model downloads and no microphone use without the person's consent in the app's own dialog.
 6. Records state the machine, the time (with the UTC offset) and the versions they were taken with. A result from one PC is not a general guarantee.
 

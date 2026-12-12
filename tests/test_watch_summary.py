@@ -1,0 +1,89 @@
+"""Offline watch summaries from synthetic JSON Lines."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from sergulath import output
+from sergulath.core import steamvr
+from tests.test_cli import _run
+
+
+def _row(number, source="steamvr", **fields):
+    return dict(source=source, sample=number, time=f"t{number}", **fields)
+
+
+def _hmd(number, valid=False, activity="idle"):
+    return _row(number, device_class="hmd", pose_valid=valid, activity=activity)
+
+
+class WatchSummaryTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "watch.jsonl"
+        self.args = ["watch", "summary", "--input", str(self.path)]
+
+    def record(self, *rows):
+        self.path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+
+    def test_multiple_sources_duplicates_gaps_and_missing_final_headset(self):
+        self.record(
+            _hmd(0), _row(0, device_class="controller", pose_valid=False),
+            _row(0, "overlay", key="app"), _row(0, "frame", key="screen", error=10),
+            _hmd(1, activity="standby"), _row(1, "frame", error="unreachable"),
+            _row(1, "frame", error="unreachable"), _hmd(1, activity="standby"),
+            _hmd(3), _hmd(4, True, "standby"), _hmd(5),
+            _row(6, device_class="controller"), _hmd(7), _row(8, "frame", key="screen"),
+        )
+        with mock.patch.object(steamvr, "background_client", side_effect=AssertionError):
+            code, out, err = _run(self.args + ["--format", "json"])
+        self.assertEqual((code, err), (output.OK, ""))
+        *runs, totals = map(json.loads, out.splitlines())
+        self.assertEqual(runs, [
+            dict(source="invalid_pose", start_sample=a, end_sample=b, start_time=f"t{a}", end_time=f"t{b}")
+            for a, b in [(0, 1), (3, 3), (5, 5), (7, 7)]
+        ])
+        self.assertEqual(totals, dict(source="summary", hmd_samples=6, missing_hmd=3,
+                                      standby=2, frame_errors=1, invalid_runs=4))
+
+    def test_leading_gap_and_invalid_run_at_eof_without_newline(self):
+        self.record(_hmd(2), _hmd(3))
+        code, out, _ = _run(self.args)
+        self.assertEqual(code, output.OK)
+        self.assertIn("samples 2..3 (t2 .. t3)", out)
+        self.assertIn("missing=2", out)
+
+    def test_empty_device_round_uses_watch_placeholder(self):
+        self.record(dict(source="frame", sample=0, time="", error="unreachable"),
+                    dict(source="overlay", sample=0, time="", key="app"))
+        code, out, _ = _run(["watch", "--format", "json", *self.args[1:]])
+        self.assertEqual(code, output.NOT_MET)
+        self.assertEqual(json.loads(out)["frame_errors"], 1)
+
+    def test_no_headset(self):
+        self.record(_row(0, "frame", init_error=1), _row(1, "frame", interface_error=2))
+        code, out, _ = _run(self.args)
+        self.assertEqual(code, output.NOT_MET)
+        self.assertIn("Frame errors=2", out)
+        self.record()
+        self.assertEqual(_run(self.args)[0], output.NOT_MET)
+
+    def test_bad_rows_give_no_partial_summary(self):
+        for row in [None, {}, _row(1, "other"), _hmd(-1), _hmd(True), _hmd(1, "false"),
+                    _hmd(0, True), _row(1, device_class="hmd"), _row(1, "frame")]:
+            with self.subTest(row=row):
+                self.record(_hmd(0), row)
+                code, out, err = _run(self.args)
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("line 2", err)
+
+    def test_truncated_json_and_invalid_encoding(self):
+        for tail in [b'{"source":', b'\xff']:
+            self.path.write_bytes(json.dumps(_hmd(0)).encode() + b"\n" + tail)
+            self.assertEqual(_run(self.args)[:2], (output.USAGE, ""))
+
+    def test_missing_file(self):
+        self.assertEqual(_run(self.args)[0], output.FAILED)

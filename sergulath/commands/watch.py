@@ -11,11 +11,12 @@ launcher on the wrist ever attaches to the hand and fades in while the headset i
 
 from __future__ import annotations
 
+import argparse
 from dataclasses import asdict
 from pathlib import Path
 
 from .. import output
-from ..core import frame, overlay, steamvr, watch
+from ..core import frame, overlay, steamvr, watch, watch_summary
 
 NAME = "watch"
 HELP = "log headset and controller connection, pose, tracking result and headset activity"
@@ -37,6 +38,10 @@ def add_arguments(parser) -> None:
                         help="also read this overlay in every sample: shown, alpha and where it sits (repeatable), "
                              "e.g. --overlay ASTAROT3 for ASTAROT's launcher")
     output.add_format(parser)
+    sub = parser.add_subparsers(dest="action")
+    summary = sub.add_parser("summary", help="summarize saved watch JSON Lines offline")
+    summary.add_argument("--input", required=True, type=Path, metavar="FILE", help="output of watch --format json")
+    output.add_format(summary, default=argparse.SUPPRESS)
 
 
 def _overlay_part(openvr, keys: list[str], sample: int, when: str, fmt: str) -> str:
@@ -75,7 +80,27 @@ def _frame_part(target: frame.Target, sample: int, when: str, fmt: str) -> str:
     return "frame: " + (", ".join(shown) + " shown" if shown else "no system screen shown")
 
 
+def _summary(args) -> int:
+    try:
+        result = watch_summary.summarize(args.input)
+    except ValueError as e:
+        output.note(f"{args.input}: {e}")
+        return output.USAGE
+    for run in result.invalid_runs:
+        output.emit({"source": "invalid_pose", **asdict(run)},
+                    f"HMD pose_valid=false samples {run.start_sample}..{run.end_sample} "
+                    f"({run.start_time} .. {run.end_time})", args.format)
+    output.emit({"source": "summary", "hmd_samples": result.hmd_samples, "missing_hmd": result.missing_hmd,
+                 "standby": result.standby, "frame_errors": result.frame_errors, "invalid_runs": len(result.invalid_runs)},
+                f"HMD samples={result.hmd_samples} missing={result.missing_hmd} "
+                f"invalid runs={len(result.invalid_runs)} standby={result.standby} Frame errors={result.frame_errors}",
+                args.format)
+    return output.OK if result.hmd_samples else output.NOT_MET
+
+
 def run(args) -> int:
+    if args.action == "summary":
+        return _summary(args)
     if args.count < 1:
         output.note("--count must be 1 or more")
         return output.USAGE

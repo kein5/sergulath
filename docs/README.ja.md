@@ -1,50 +1,74 @@
-# SERGULATH
+<p align="center">
+  <img src="images/sergulath.svg" width="112" alt="">
+</p>
 
-[![Tests](https://github.com/kein5/sergulath/actions/workflows/tests.yml/badge.svg?branch=develop)](https://github.com/kein5/sergulath/actions/workflows/tests.yml)
+<h1 align="center">SERGULATH</h1>
 
-**Sergulath's Emulation, Recording, Gauging & Unattended-Launch Automation Testing Harness**
+<p align="center"><strong>実機や仮想ヘッドセットで SteamVR のオーバーレイを撮影し、コマンドラインから検証できます。</strong></p>
 
-SteamVR のオーバーレイを使うアプリを、Windows か Linux の PC から実機のヘッドセット（まずは Steam Frame）で動かして確かめるための道具です。SteamVR の状態と設定、VR表示、オーバーレイの画素、機器の追跡を扱います。人がかぶらなくても確かめられるように、仮想の機器（ヘッドセット1台とコントローラー2本）も出します。
+<p align="center">
+  <a href="https://github.com/kein5/sergulath/actions/workflows/tests.yml?query=branch%3Adevelop"><img src="images/ci.svg" alt="CI · Tests on develop"></a>
+  <a href="../LICENSE"><img src="images/license.svg" alt="License · MIT"></a>
+  <a href="https://github.com/kein5/sergulath/releases/tag/v0.1.0"><img src="images/release.svg" alt="Release · v0.1.0"></a>
+  <a href="#linux"><img src="images/platform.svg" alt="CLI · Windows and Linux"></a>
+</p>
 
-[English](../README.md)
+<div align="center">
 
-> 状態：段階2です。SteamVR、オーバーレイ、ヘッドセットの映像の読み取り、仮想のヘッドセット上で仮想コントローラーを使ってオーバーレイを押すこと、音声認識と読み上げの代わりのサーバー、アプリの E2E のケースをまとめて走らせる道具がそろっています。コマンドごとの進み具合は[計画](#計画)を見てください。
+[特長](#特長) · [クイックスタート](#クイックスタート) · [コマンド一覧](#コマンド一覧) · [ドキュメント](#ドキュメント) · [English](../README.md)
 
-![仮想ヘッドセットのウィンドウ（両目）。ASTAROT の1行字幕（頭の前）と複数行字幕（仮想の左手）。誰もヘッドセットをかぶっていない](images/headset-view-virtual-hmd-astarot-captions.png)
+</div>
 
-*仮想ヘッドセットに映っているものを `sergulath view save --headset` で保存したもの。ASTAROT のサンプル字幕が、1行字幕のオーバーレイ（頭の前）と複数行字幕のオーバーレイ（仮想の左コントローラー）に出ています。誰もヘッドセットをかぶっていません。Windows 11、SteamVR 2.19.6、2026-12-01。*
+![仮想ヘッドセットのウィンドウ（両目）。ASTAROT の1行字幕（頭の前）と複数行字幕（仮想の左手）。誰もヘッドセットをかぶっていない](images/captures/headset-view-virtual-hmd-astarot-captions.png)
 
-![ASTAROT の複数行字幕オーバーレイの画素](images/overlay-save-astarot1-multiline-caption.png)
+*`sergulath view save --headset` で保存した仮想ヘッドセットの両眼映像。頭の前に ASTAROT の 1 行字幕、左コントローラーに複数行字幕が出ています。装着者はいません。Windows 11 · SteamVR 2.19.6 · 2026-12-01*
 
-*オーバーレイ1枚の画素を `sergulath overlay --save` で保存したもの（ASTAROT1、複数行字幕）。*
+## 特長
 
-## コマンドラインを中心にする
+- **オーバーレイを調べる。** 表示状態、透明度、位置を確認し、画素を直接保存したり、ヘッドセットの映像から切り出したりできます。
+- **同じ操作を繰り返す。** SteamVR の仮想ヘッドセットと左右の仮想コントローラーで、手首のランチャーを押せます。
+- **追跡が途切れた時間を調べる。** 機器の追跡状態やオーバーレイの変化を JSON Lines で記録し、後からオフラインで集計できます。
+- **E2E テストを実行する。** 音声認識と読み上げの代替サーバーから用意した字幕やテスト音を送り、モデルをダウンロードせずに確認できます。
 
-SERGULATH はコマンドラインの道具です。できることはすべて `sergulath` のサブコマンドにし、手で打っても、スクリプトや CI、ほかのエージェントから呼んでも使えるようにします。コマンドどうしはパイプとファイルでつなげます。下にある Python のパッケージ（`sergulath.core`）は何も表示せず、コマンドから呼ぶための部品です。それだけで使う道具としては扱いません。
+現在は**開発段階 2** です。試作中の機能は[コマンド一覧](#コマンド一覧)に明記しています。最初に検証した実機は Steam Frame です。Linux での SteamVR の動作確認範囲は [Linux](#linux) を参照してください。
 
-どのコマンドも次の決まりを守ります。
+## 実測ハイライト
 
-- データは標準出力に、メッセージは標準エラー出力に出す。
-- `--format text`（既定）は人が読むための形。`--format json` は JSON Lines（1行に1件のオブジェクト）で出し、`jq` やほかのコマンドに渡せる。
-- 入力を求めたり、入力を待ったりしない。
-- 終了コード：`0` 完了、`1` 実行したが探したものがなかった、`2` 使い方の誤り、`3` SteamVR が動いていない、`4` 失敗。読み取りだけのコマンドは SteamVR を起動しません。SteamVR を終了して起動し直すのは、そう明示したコマンド（`steamvr start`、`--restart`、`hmd`、`view open`、`chaperone restore`）だけで、起動は必ず Steam から行います。
-  - `suite run` はケースの失敗またはエラーで `1` を返します。`--strict-cleanup` を付けると、リセットや終了処理の失敗による `4` がケース失敗の `1` に優先します。指定がなければ、復旧失敗を報告しても終了コードは変わりません。
-- 結果の保存先は `--csv` や `--save` で指定します。`settings set`、`hmd on`、`view open` は新しい設定を適用する前に、写しを `records/settings/` に自動で保存します。`settings restore` は新しい写しを取らず、使った写しを復元済みにします。
+| 結果 | 確認したこと | 検証記録 |
+|---|---|---|
+| **12/12 回** | 仮想ヘッドセットで 2 回に分けて ASTAROT のログボタンを押し、毎回パネルの表示が切り替わりました。 | [ランチャー · 11/23](reference-comparison.md#sergulath-の現状-2) |
+| **480×42 px** | 1920 × 1080 のウィンドウで、左目の映像に 1 行字幕全体が収まりました。 | [両眼映像 · 11/23](checks/headset-view.md#measured-2026-11-23-this-windows-pc-steamvr-2194-astarot-060-beta2-with-its-own-settings) |
+| **21 件成功** | ASTAROT の全 26 件を `--slow` なしで実行。未対応 1 件、手動 1 件、スキップ 3 件で、失敗とエラーは 0 件でした。 | [E2E · 11/27](checks/e2e-suite.md#the-settings-window-2026-11-27) |
 
-実行でつまずいたときは [docs/troubleshooting.ja.md](troubleshooting.ja.md) を参照してください。
+いずれも 2026 年に Windows で行った個別の検証結果です。字幕の寸法は冒頭の画像より前の検証で測定しました。
 
-## 使い方
+## クイックスタート
+
+Windows または Linux で Python 3.11 以降を使います。プロファイルの一覧表示とケースの実行計画の確認には SteamVR は不要です。実機での検証や仮想機器の利用前に[必要なもの](#必要なもの)と[守ること](#守ること)を確認してください。
 
 最初のリリース [v0.1.0](https://github.com/kein5/sergulath/releases/tag/v0.1.0)（2026-12-01）は、ソースだけの配布です。そのソースアーカイブか、このリポジトリの clone からインストールします。clone は既定のブランチ `develop` になるので、リリースの版を使うときは `git checkout v0.1.0` で切り替えます。仮想コントローラーのドライバーはソースからビルドします（`sergulath driver build`）。PyPI のパッケージはまだありません。
 
 ```sh
 git clone https://github.com/kein5/sergulath.git
 cd sergulath
-pip install .            # Python 3.11 以降、Windows か Linux（[Linux](#linux) を参照）
-pip install .[audio]     # Windows で `sergulath audio` も使う（PyAudioWPatch。Linux ではパッケージは要らない）
+pip install .
+```
 
+Windows で音声も記録する場合は、代わりに `pip install ".[audio]"` で PyAudioWPatch も入れます。Linux では[システムのツール](#linux)を使います。
+
+```sh
+sergulath profiles
+sergulath suite plan --cases suites/astarot-e2e.toml --only E16
+```
+
+出力の `planned     virtual    E16` が対象のケースです。準備や終了処理は一覧に表示されるだけで、実行されません。例は `develop` に対応しています。
+
+### セッションを記録する
+
+最初に SteamVR の状態を確認します。機器の記録を始める前に Steam から SteamVR を起動してください。`--frame` を使う場合は先に [SSH を設定](frame-setup.ja.md)してください。
+
+```sh
 sergulath steamvr status                   # SteamVR が動いているか、状態ウィンドウ、版、ヘッドセットとコントローラーの状態
-sergulath profiles                         # 同梱のアプリのプロファイルと、オーバーレイのキー
 
 # ヘッドセットとコントローラーを1分ごとに20分間（21回）記録する（接続、位置の有無、追跡の状態、ヘッドセットの活動の状態）
 sergulath watch --csv records/watch.csv
@@ -67,6 +91,20 @@ sergulath watch --count 120 --interval 1 --overlay ASTAROT3
 sergulath overlay --format json | jq -e 'select(.key == "ASTAROT1") | .visible'
 ```
 
+![ASTAROT の複数行字幕オーバーレイの画素](images/captures/overlay-save-astarot1-multiline-caption.png)
+
+*オーバーレイ1枚の画素を `sergulath overlay --save` で保存したもの（ASTAROT1、複数行字幕）。*
+
+### 記録の集計結果を読む
+
+`overlay` の一覧取得は読み取りだけですが、`overlay press` はコントローラーの入力を送ることがあります。`watch`、`profiles`、`caption check` は読み取りだけをします。`caption sample` はアプリ自身のサンプルのボタンを押します。計測時の `watch` と `overlay` は、起動済みの SteamVR にバックグラウンドの OpenVR クライアントとして接続します。`watch summary` は保存済みの JSON Lines ファイルだけを読みます。UTF-8 と BOM 付き UTF-16 に対応し、Windows PowerShell 5.1 でリダイレクトした記録も読めます。CSV には Frame とオーバーレイの追加行が入りません。
+
+HMD の `pose_valid=false` が続く区間ごとに、最初と最後の標本番号と時刻を表示します。どの出力元の行も含めて、0 から記録上の最大番号までのうち、HMD 行のない番号を欠測と数え、そこで区間を切ります。末尾に全行が欠けた標本がいくつあるかは推定できません。機器が 1 台もないときは、計測時の `watch` が追加行に番号 0 と空の時刻を付けるため、複数回分が同じ番号にまとまります。スタンバイと Frame の取得失敗（SSH、初期化、インターフェース取得のエラー）は標本番号ごとにそれぞれ 1 回まで数えます。個別のオーバーレイが見つからない場合は取得失敗に含めません。同時に起きた事象の因果関係は推定しません。
+
+`--format json` では区間ごとに `invalid_pose` を 1 行ずつ出し、最後に `summary` を 1 行出します。終了コードは 0 が集計完了、1 が HMD 標本なし、2 が不正形式（途中で切れた JSON 行を含む）、4 がファイル障害です。
+
+記録には部屋やデスクトップ、ファイルの名前が写ることがあります。`records/` は git の管理から外しています。
+
 ### 人が PC の前にいなくても字幕を確かめる
 
 アプリと SteamVR が動いていれば使えます。アプリがトレイにいても、手で何かを開く必要はありません。そのときは `caption sample start` が `SERGULATH_APP_EXE` の実行ファイル（確認するアプリのもの。インストール済みでもそうでなくても）を起動してメイン画面を出します。この変数が無いと何も起動せず、終了コード 2 で止まります。プロファイルのインストール先が、動いているのとは別のビルドかもしれないからです。
@@ -81,13 +119,21 @@ sergulath caption sample stop               # サンプルを止め、設定の�
 
 仕組み：アプリの実行ファイルをもう一度起動すると、動いているアプリに引き継がれ、そのアプリがメイン画面を出します（アプリは1つのまま）。そのあと、Windows の UI Automation（Linux では AT-SPI）でボタンをアクセシビリティ上の名前で押します。名前はプロファイルに UI の言語ごとに書いてあります（ASTAROT は `[ui.ja]`）。名前はまずメイン画面で探し、なければアプリのほかのウィンドウ（`[app.other_windows]`）で探します。ASTAROT 0.7.0-beta.3 からは、設定が「ASTAROTの設定」という別のウィンドウで開きます。`caption sample stop` と `app home` は、そのウィンドウを「設定を閉じる」ボタンで閉じます。サンプルはアプリ自身の機能で、設定のページを開いている間、字幕を1秒ごとに送ります。設定は変えません。`caption check` は字幕のオーバーレイが表示中で、透明でなく（字幕は最後の行から数秒で消えます）、描かれているかを読みます。VR表示に字幕が映るのは、ヘッドセットが位置を出している間だけです。机に置いた Steam Frame は位置を見失って VR表示が一色になり、`--view` はそれを空の画像として記録します。誰もかぶらずに字幕を見るには、仮想のヘッドセットの映像から切り出します（[人がかぶらない確認](#人がかぶらない確認)）。
 
-`overlay` の一覧取得は読み取りだけですが、`overlay press` はコントローラーの入力を送ることがあります。`watch`、`profiles`、`caption check` は読み取りだけをします。`caption sample` はアプリ自身のサンプルのボタンを押します。計測時の `watch` と `overlay` は、起動済みの SteamVR にバックグラウンドの OpenVR クライアントとして接続します。`watch summary` は保存済みの JSON Lines ファイルだけを読みます。UTF-8 と BOM 付き UTF-16 に対応し、Windows PowerShell 5.1 でリダイレクトした記録も読めます。CSV には Frame とオーバーレイの追加行が入りません。
+## コマンドラインを中心にする
 
-HMD の `pose_valid=false` が続く区間ごとに、最初と最後の標本番号と時刻を表示します。どの出力元の行も含めて、0 から記録上の最大番号までのうち、HMD 行のない番号を欠測と数え、そこで区間を切ります。末尾に全行が欠けた標本がいくつあるかは推定できません。機器が 1 台もないときは、計測時の `watch` が追加行に番号 0 と空の時刻を付けるため、複数回分が同じ番号にまとまります。スタンバイと Frame の取得失敗（SSH、初期化、インターフェース取得のエラー）は標本番号ごとにそれぞれ 1 回まで数えます。個別のオーバーレイが見つからない場合は取得失敗に含めません。同時に起きた事象の因果関係は推定しません。
+SERGULATH はコマンドラインの道具です。できることはすべて `sergulath` のサブコマンドにし、手で打っても、スクリプトや CI、ほかのエージェントから呼んでも使えるようにします。コマンドどうしはパイプとファイルでつなげます。下にある Python のパッケージ（`sergulath.core`）は何も表示せず、コマンドから呼ぶための部品です。それだけで使う道具としては扱いません。
 
-`--format json` では区間ごとに `invalid_pose` を 1 行ずつ出し、最後に `summary` を 1 行出します。終了コードは 0 が集計完了、1 が HMD 標本なし、2 が不正形式（途中で切れた JSON 行を含む）、4 がファイル障害です。
+どのコマンドも次の決まりを守ります。
 
-記録には部屋やデスクトップ、ファイルの名前が写ることがあります。`records/` は git の管理から外しています。
+- データは標準出力に、メッセージは標準エラー出力に出す。
+- `--format text`（既定）は人が読むための形。`--format json` は JSON Lines（1行に1件のオブジェクト）で出し、`jq` やほかのコマンドに渡せる。
+- 入力を求めたり、入力を待ったりしない。
+- 終了コードは `0` が完了、`1` が条件未達または機能を利用できない場合、`2` が使い方の誤り、`3` が SteamVR 未起動、`4` が失敗です。`driver run` と `hmd run` は子コマンドの終了コードを返します。
+  - `suite run` はケースの失敗またはエラーで `1` を返します。`--strict-cleanup` を付けると、リセットや終了処理の失敗による `4` がケース失敗の `1` に優先します。指定がなければ、復旧失敗を報告しても終了コードは変わりません。
+- 読み取り専用コマンドは SteamVR を起動しません。Steam 経由で起動することがあるのは `steamvr start`、`--restart`、`hmd on/off/run`、`view open/close`、`chaperone restore` や、これらを呼ぶスイートの処理です。
+- 結果の保存先は `--csv` や `--save` で指定します。`settings set`、`hmd on`、`view open` は新しい設定を適用する前に、写しを `records/settings/` に自動で保存します。`settings restore` は新しい写しを取らず、使った写しを復元済みにします。
+
+実行でつまずいたときは [docs/troubleshooting.ja.md](troubleshooting.ja.md) を参照してください。
 
 ### 環境変数
 
@@ -182,21 +228,16 @@ sergulath sleep wait --timeout 30 --format json
 
 JSON Lines にホスト、UTC 差付き時刻、OS・SERGULATH・取得できた SteamVR の版、対象 HMD、変更前後と復元結果を残します。Frame とアプリの版は別に記録します。`watch` と動く表示の録画を併用し、映像の最終更新時刻を照合します。入力を試す場合は手の識別、`hit_uv`、アプリ側の結果も別途記録します。これらのコマンドは押下操作や本体内の映像確認を行いません。
 
-## 作る理由
+## コマンド一覧
 
-VR の中でオーバーレイを確かめるには、ヘッドセットをかぶる人が要ります。机に置いた Steam Frame は位置を見失い、数分で待機に入り、コントローラーもいっしょに切れ、VR表示（ミラー）も一色（黒か灰色）になります。SERGULATH はこうした確認を毎回同じ手順で行え、できるところは人がいなくても行えるようにする手順をまとめます。アプリごとのリポジトリに、その場かぎりのスクリプトとして散らばらないようにするためです。
-
-最初に対象にするアプリは [ASTAROT](https://github.com/kein5/astarot) です。アプリに固有の情報（オーバーレイのキー、ログの場所、探すログの行）はプロファイルに分けます。設定分離と upgrade は ASTAROT 向けです。ほかの OpenVR のオーバーレイのアプリにも使えます。自分のアプリ用のプロファイルは [docs/profiles.ja.md](profiles.ja.md) と雛形 [examples/myapp-profile.toml](../examples/myapp-profile.toml) を見て書き、`--profile` にファイルのパスを渡します。
-
-## 計画
-
-それぞれを `sergulath` のサブコマンドにします。何かを変えるコマンドには読み取りだけの形も用意し、変えるときは動作を表す語を明示して指定します。
+`sergulath --help` で一覧を、`sergulath overlay --help` などで各コマンドのオプションを確認できます。段階の列は[開発計画](#計画)に対応しています。
 
 | コマンド | 受け持つこと | 段階 |
 |---|---|---|
 | `sergulath watch` | ヘッドセットとコントローラーの接続、位置の有無、追跡の状態、ヘッドセットの活動の状態を一定の間隔で記録する | 0（済み） |
+| `sergulath watch summary` | 保存した JSON Lines から、ヘッドセットの姿勢が無効だった区間をオフラインで集計する | 0（済み） |
 | `sergulath overlay` | アプリのオーバーレイを一覧にし、画素を保存する（`IVROverlay::GetOverlayImageData`）。`--placement` で付いている先と位置を読み、`watch --overlay` で時間を追って記録する | 0（済み） |
-| `sergulath profiles` | 同梱のアプリのプロファイル（アプリと版ごとの情報。まず ASTAROT のもの）を一覧にする | 0（済み） |
+| `sergulath profiles` / `check` | 同梱のアプリのプロファイル（アプリと版ごとの情報。まず ASTAROT のもの）を一覧にし、指定したコマンドに必要な項目をオフラインで確認する | 0（済み） |
 | `sergulath logs` | `vrserver.txt`、`vrcompositor.txt`、アプリのログから1本の時系列を作る（時刻は UTC との差を付けた現地時刻） | 0（済み） |
 | `sergulath steamvr status` | SteamVR が動いているか、`vrmonitor` が動いているか、版、ヘッドセットとコントローラーの状態を示す | 0（済み） |
 | `sergulath steamvr start` / `wait` / `stop` | SteamVR を Steam から起動し、ヘッドセットの接続（または追跡）を待ち、SteamVR を終了する | 0（済み） |
@@ -211,7 +252,7 @@ VR の中でオーバーレイを確かめるには、ヘッドセットをか�
 | `sergulath controller connect` / `pose` / `button` / `dashboard` | 仮想コントローラーを動かし、ボタンを押す。`pose --show KEY` は、手首のオーバーレイがヘッドセットの正面に来るように手を置く。`dashboard close` は、アプリへのボタンを止める SteamVR のダッシュボードを閉じる | 2（試作） |
 | `sergulath overlay press` | オーバーレイの実際の位置と大きさから、仮想コントローラーのレーザーを指定の場所に向けてトリガーを押す | 2（試作） |
 | `sergulath hmd on` / `off` / `run` / `status` | 人がかぶらない確認のための仮想のヘッドセット（SteamVR に同梱の null ドライバー）。変える設定の写しを取り、失敗したときも元に戻す。null のヘッドセットの universe に立位のプレイエリアを足すので、SteamVR はルームセットアップを開かない。このプレイエリアは `hmd off` で取り除く | 2（試作） |
-| `sergulath asr serve` | speech.cpp の代わりのサーバー（モデルの一覧と Realtime の WebSocket）。決めた文を話者のラベル付きで送り、モデルも音もなしにアプリの字幕の経路を確かめられる。[docs/checks/speaker-names.md](docs/checks/speaker-names.md) を参照 | 2（試作） |
+| `sergulath asr serve` | speech.cpp の代わりのサーバー（モデルの一覧と Realtime の WebSocket）。決めた文を話者のラベル付きで送り、モデルも音もなしにアプリの字幕の経路を確かめられる。[docs/checks/speaker-names.md](checks/speaker-names.md) を参照 | 2（試作） |
 | `sergulath audio devices` / `check` | 音声デバイスを数秒聞き、音量（RMS とピーク、dBFS）としきい値を超えた長さを出す。再生デバイスはループバックで読む（マイクの許可は要らない）。録音デバイスは `--allow-input` のときだけ。[docs/checks/tts-virtual-mic.md](checks/tts-virtual-mic.md) を参照 | 2（済み） |
 | `sergulath tts serve` | speech.cpp の代わりのサーバー。読み上げの依頼に音（または WAV）で答え、モデルなしでアプリの音声の経路を確かめられる | 2（済み） |
 | `sergulath suite list` / `plan` / `run` | ケース定義ファイル（TOML）から E2E のケースを順に実行し、成功、失敗、エラー、未対応、人手、スキップを数える。ASTAROT の 26 件は `suites/astarot-e2e.toml`。[docs/checks/e2e-suite.md](checks/e2e-suite.md) を参照 | 2（済み） |
@@ -219,6 +260,8 @@ VR の中でオーバーレイを確かめるには、ヘッドセットをか�
 | `sergulath soak` | 動いているアプリを一定時間（既定 30 分）見守り、プロセスが落ちないこと、ウォームアップ後のプロセスツリーのメモリ使用量が増え続けないこと、指定したオーバーレイが表示され続けることを確かめる（読み取りだけ）。[docs/checks/soak-and-upgrade.md](checks/soak-and-upgrade.md) を参照 | 2（済み） |
 | `sergulath upgrade channel` / `check` | **現状は ASTAROT 専用**（NSIS インストーラー、`build-manifest.json`、プロファイルの `[upgrade]` 節など ASTAROT の配布形式を前提にしている）。更新チャネルのマニフェストを確認する（読み取りだけ）、または隔離したフォルダーで旧版（0.6.0）からベータチャネルかローカルの配布ファイルへ更新し、設定とモデルが引き継がれて通常起動できることを確かめる。[docs/checks/soak-and-upgrade.md](checks/soak-and-upgrade.md) を参照 | 2（済み） |
 | `sergulath app status` / `start` / `stop` / `press` / `type` / `home` | 確認するアプリ。専用の設定フォルダーで起動し（`--settings-dir`、`--fresh`）、止め、ボタンを名前で押すほか、文字入力やホーム画面への復帰も行う | 2（済み） |
+
+## 計画
 
 段階0ではスクリプトとしてあった道具をコマンドにしました。段階1では実機のヘッドセットを人なしでどこまで確かめられるかを測りました。Steam Frame が待機中だと、SteamVR はオーバーレイの当たり判定を返さず、オーバーレイの画素も渡しません。位置を見失っているあいだは、VR表示も空です。段階2はこの結果から決めました。位置が要るものには仮想の機器を、画素が要るものにはヘッドセットの映像を、モデルが要るものには代わりのサーバーを使い、それらを1つにまとめて走らせる道具を作りました。
 
@@ -284,6 +327,22 @@ Windows でも Linux でもないシステムでは、これらの部分は使�
 2026-11-29 に試した範囲（CachyOS、Wayland の KDE Plasma 6.8.3、SteamVR 2.19.1 beta、Python 3.14.10）：単体テスト（Python 3.11.18 でも）。ドライバーのビルドと配置（`HmdDriverFactory` を公開している）と、`vrpathreg` での登録（`openvrpaths.vrpath` のほかの項目は変わらなかった）。`steamvr status` がランタイムの中の vrmonitor とログの版を読めること、vrmonitor に SIGTERM を送ると SteamVR のプロセスが終わること。PipeWire での `audio devices` と `audio check`（一時的なヌルシンクに 2 秒の音を流して、2020 ms の音を検出）。ASTAROT 0.7.0-beta.2 の Linux 版での、AT-SPI を通した `app start`、`stop`、`status`、`app press`、`caption sample start`、`stop`、`app home`。tar.gz での `upgrade check`。XWayland での Xlib によるウィンドウの一覧と撮影。試していないもの：SteamVR を動かして行うことすべて。その PC の Steam はサインインしておらず、単独で起動した SteamVR（`bin/vrstartup.sh`）は、Steam なしでは compositor を起動できずに止まった。そのため、OpenVR のコマンド（`watch`、`overlay`、`view screenshot`、`chaperone`、`hmd`）、vrserver に読み込ませたドライバーと `controller`、`overlay press`、SteamVR 自身のウィンドウの撮影は、Linux ではまだ測っていない。
 
 2026-12-01 に、Steam を起動してサインインした状態で試した範囲（同じ PC、SteamVR 2.19.6、Wayland の KDE Plasma 6.8.3、NVIDIA GeForce RTX 4080 SUPER とドライバー 620.73.04、Python 3.14.10）：この PC にはヘッドセットをつないでおらず、SteamVR だけでは起動の途中で止まる（`vrstartup.txt`：`VR_Init error, exiting: Hmd Not Found (108)`）。そのため、SteamVR を動かす確認には仮想のヘッドセットを使った。`sergulath hmd on` は写しを取ってから `steamvr.forcedDriver` と `driver_null.*` を設定し、null のヘッドセットのプレイエリアを足した。vrserver は null ドライバーをヘッドセットとして読み込んだ（`vrserver.txt`：`Active HMD set to null.Null Serial Number`、`Found universe 2 in chaperone file`）。しかし vrcompositor は起動せず（試すたびに同じエラー）、`hmd on` は `SteamVR did not start within 90 s (2 attempts)` で失敗した。vrcompositor-launcher.sh は `SDL_VIDEODRIVER=x11` を設定しているが、vrcompositor のログ（`vrcompositor.txt`）には `CHmdWindowSDL: Using Wayland`、`Tried to find direct display through Wayland: (nil)`、`CHmdWindowSDL: VR requires direct mode.`、`Failed to start compositor: VRInitError_Compositor_CannotDRMLeaseDisplay` が出ていた。`hmd off` は設定と `chaperone_info.vrchap` を `hmd on` の前の状態に戻した（設定はキーと値が同じ、プレイエリアのファイルは中身が同じ）。そのあとの SteamVR の再起動は Hmd Not Found (108) で止まって終了コード 4 で終わり、続く `steamvr stop` で SteamVR は終わって、プロセスは残らなかった。そのため、compositor が動いている必要があるものは、Linux ではまだどれも測っていない：`watch`、`overlay`（一覧と `--save`）、`view save` と `view screenshot`、`chaperone show`、`apply`、`restore`、vrserver に読み込ませたドライバーと `controller`、`overlay press`、SteamVR 自身のウィンドウ（状態ウィンドウ、VR表示、仮想のヘッドセットのウィンドウ）の撮影。
+
+## ドキュメント
+
+- [アプリのプロファイルを書く](profiles.ja.md) · [TOML のひな形](../examples/myapp-profile.toml)
+- [Steam Frame の SSH 設定](frame-setup.ja.md) · [トラブルシューティング](troubleshooting.ja.md)
+- [撮影方法を選ぶ](#pc-から見えるもの) · [ヘッドセットの映像を読む](checks/headset-view.md)
+- [ASTAROT の E2E テストを実行する](checks/e2e-suite.md) · [終了処理と復元の注意点](#守ること)
+- [環境変数](#環境変数) · [リリースノート](../CHANGELOG.md)
+
+## 作る理由
+
+VR の中でオーバーレイを確かめるには、ヘッドセットをかぶる人が要ります。机に置いた Steam Frame は位置を見失い、数分で待機に入り、コントローラーもいっしょに切れ、VR表示（ミラー）も一色（黒か灰色）になります。SERGULATH はこうした確認を毎回同じ手順で行え、できるところは人がいなくても行えるようにする手順をまとめます。アプリごとのリポジトリに、その場かぎりのスクリプトとして散らばらないようにするためです。
+
+最初に対象にするアプリは [ASTAROT](https://github.com/kein5/astarot) です。アプリに固有の情報（オーバーレイのキー、ログの場所、探すログの行）はプロファイルに分けます。設定分離と upgrade は ASTAROT 向けです。ほかの OpenVR のオーバーレイのアプリにも使えます。自分のアプリ用のプロファイルは [docs/profiles.ja.md](profiles.ja.md) と雛形 [examples/myapp-profile.toml](../examples/myapp-profile.toml) を見て書き、`--profile` にファイルのパスを渡します。
+
+**Sergulath's Emulation, Recording, Gauging & Unattended-Launch Automation Testing Harness**
 
 ## 変更の入れ方
 

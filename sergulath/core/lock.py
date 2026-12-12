@@ -19,6 +19,7 @@ A lease left by a session that ended without undoing its change can be released 
 from __future__ import annotations
 
 import errno
+import hashlib
 import json
 import os
 import sys
@@ -66,7 +67,7 @@ class Busy(RuntimeError):
             f"{lease.get('command')!r} since {lease.get('since')}, {describe_pids(lease)}, "
             f"holds {holds}); nothing was changed. Wait for it, or undo its change there "
             "(`sergulath hmd off`, `view close`, `chaperone restore`); if that session is gone, "
-            "`sergulath lock release --force`")
+            "check `sergulath lock status` before `sergulath lock release --force --lease-id ID`")
 
 
 def state_dir() -> Path:
@@ -213,6 +214,7 @@ def _write(lease: dict | None) -> None:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     lease = {k: v for k, v in lease.items() if k != "unverified_pids"}
+    lease["generation"] = uuid.uuid4().hex
     # Older clients share leases whenever the on-disk owner equals their string
     # owner. A tagged owner keeps those clients out until verified recovery.
     if sleep_snapshot(lease) or (lease.get("pids") and lease.get("command") in ("sleep run", "sleep restore")):
@@ -377,11 +379,20 @@ def unhold(label: str) -> None:
         _write(live(lease))
 
 
-def force_release() -> tuple[dict | None, Path | None]:
+def lease_id(lease: dict | None) -> str | None:
+    """Identify the exact observed generation and surviving claims, including legacy leases."""
+    if not lease:
+        return None
+    return hashlib.sha256(json.dumps(lease, sort_keys=True).encode()).hexdigest()[:24]
+
+
+def force_release(expected: str | None = None) -> tuple[dict | None, Path | None]:
     """Return the released claims and any sleep reservation that must survive."""
     with _guard():
         lease = read()
         current = live(lease)
+        if expected is not None and expected != lease_id(current):
+            raise RuntimeError("lease changed; check sergulath lock status again")
         # A delayed operator action must not evict any successor command.
         if current and any(pid not in current["unverified_pids"] or str(pid) in current["tokens"]
                            for pid in current["pids"]):
@@ -394,5 +405,7 @@ def force_release() -> tuple[dict | None, Path | None]:
             # and retrying the verified restore, even for the original owner.
             _write({**current, "pids": [], "starts": {}, "tokens": {}})
             return {**current, "holds": []}, saved
+        if current and current["holds"] and expected is None:
+            raise RuntimeError("pending changes: check sergulath lock status, then use --force --lease-id ID")
         _write(None)
         return lease, None

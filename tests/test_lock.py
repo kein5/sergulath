@@ -166,6 +166,25 @@ class LeaseTest(unittest.TestCase):
         self.assertEqual(code, output.NOT_MET)
         self.assertEqual(json.loads(out)["lease"]["owner"], "B")
 
+    def test_delayed_release_cannot_clear_a_successor_hold(self):
+        snapshot = Path(self.dir.name) / "settings.json"
+        snapshot.touch()
+        lock.hold("settings", snapshot)
+        old = json.loads(_run(["lock", "status", "--format", "json"])[1])["lease_id"]
+        with lock.steamvr("settings set"):
+            lock.hold("settings", snapshot)
+        release = ["lock", "release", "--force"]
+        self.assertEqual(_run(release)[0], 4)
+        self.assertEqual(_run([*release, "--lease-id", old])[0], 4)
+        with mock.patch.dict(os.environ, SERGULATH_OWNER="C"), self.assertRaises(lock.Busy):
+            lock.acquire("sleep run")
+        current = json.loads(_run(["lock", "status", "--format", "json"])[1])["lease_id"]
+        self.assertNotEqual(current, old)
+        self.assertIn(current, _run(["lock", "status"])[1])
+        self.assertEqual(_run([*release, "--lease-id", current])[0], 0)
+        self.assertIsNone(lock.read())
+        self.assertTrue(snapshot.exists())
+
     def test_release_needs_force(self):
         self._other_live_process()
         self.assertEqual(_run(["lock", "release"])[0], output.USAGE)

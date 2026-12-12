@@ -135,23 +135,24 @@ class WatchFrameTest(unittest.TestCase):
 
 
 class WatchOverlayTest(unittest.TestCase):
-    def test_profile_control_characters_are_escaped_only_for_display(self):
+    def test_profile_control_characters_and_separators_are_escaped_only_for_display(self):
         from sergulath.core import overlay, watch
 
-        keys = ["shown\nsecond", "missing\x1b[2J"]
-        states = [overlay.OverlayState(keys[0], True), overlay.OverlayState(keys[1], False)]
+        keys = ["shown\nsecond", "missing\x1b[2J", "A not found; B"]
+        states = [overlay.OverlayState(key, key == keys[0]) for key in keys]
         with tempfile.TemporaryDirectory() as root, mock.patch.object(steamvr, "background_client", _fake_client), \
                 mock.patch.object(watch, "sample_devices", return_value=[]), \
                 mock.patch.object(overlay, "capture", return_value=states) as capture:
             path = Path(root) / "myapp.toml"
-            path.write_text('[overlays]\n"shown\\nsecond" = "first"\n"missing\\u001b[2J" = "second"')
+            path.write_text('[overlays]\n"shown\\nsecond" = "first"\n"missing\\u001b[2J" = "second"\n'
+                            '"A not found; B" = "third"')
             argv = ["watch", "--profile", str(path), "--count", "1"]
             code, out, err = _run(argv)
             self.assertEqual(code, output.OK, err)
             capture.assert_called_once_with(_FakeOpenVR, keys, read_placement=True)
             self.assertEqual(len(out.splitlines()), 1)
-            self.assertIn(f"{keys[0]!r} visible=", out)
-            self.assertIn(f"{keys[1]!r} not found", out)
+            self.assertEqual(out.strip().split("; ")[1:], [
+                f"{keys[0]!r} visible=False alpha=0.00 ?", f"{keys[1]!r} not found", r"'A not found\x3b B' not found"])
             code, out, err = _run([*argv, "--format", "json"])
             self.assertEqual(code, output.OK, err)
             self.assertEqual([json.loads(line)["key"] for line in out.splitlines()], keys)

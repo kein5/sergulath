@@ -12,6 +12,7 @@ launcher on the wrist ever attaches to the hand and fades in while the headset i
 from __future__ import annotations
 
 import argparse
+import re
 import tomllib
 from dataclasses import asdict
 from pathlib import Path
@@ -53,7 +54,8 @@ def _overlay_part(openvr, keys: list[str], sample: int, when: str, fmt: str) -> 
     for s in states:
         if fmt == "json":
             output.emit({"source": "overlay", "time": when, "sample": sample, **s.to_dict()}, "", "json")
-        key = s.key if s.key.isprintable() else repr(s.key)
+        # Keep simple keys bare and reserve "; " for the boundary between observations.
+        key = s.key if re.fullmatch(r"[\w.:-]+", s.key) else repr(s.key).replace(";", r"\x3b")
         if not s.found:
             parts.append(f"{key} not found")
             continue

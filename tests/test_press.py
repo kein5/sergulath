@@ -157,7 +157,7 @@ class WristTest(unittest.TestCase):
 
         def run(step, log):
             log(step.run, None)
-            return SimpleNamespace(ok=step.run != self.open.run, unsupported=False, why="lost reply")
+            return suite.StepResult(step.run, 0, step.run != self.open.run, "lost reply")
 
         errors = []
         with patch.object(suite, "run_step", run):
@@ -178,12 +178,36 @@ class WristTest(unittest.TestCase):
             def run(step, log):
                 commands.append(suite.command(step.run))
                 failed = step.run == self.open.run or (step.run == reset and commands.count(explicit) == 1)
-                return SimpleNamespace(ok=not failed, unsupported=False, why="failed")
+                return suite.StepResult(step.run, int(failed), not failed, "failed")
 
             with patch.object(suite, "run_step", run):
                 suite.run_suite(self.plan, only=["E16"])
             self.assertEqual(commands.count(explicit), count)
             self.assertFalse(any("disconnect" in cmd for cmd in commands))
+
+    def test_partial_off_in_case_retried_even_when_exit_is_expected(self):
+        off = ["sergulath", "hmd", "off"]
+        case = next(c for c in self.plan.cases if c.id == "E16")
+        case.steps = [suite.Step(run=off, exit=[4])]
+        self.snapshot.side_effect = [None, Path("ours"), None]
+        commands = []
+
+        def run(step, log):
+            commands.append(step.run)
+            code = 4 if step.run == off and commands.count(off) == 1 else 0
+            return suite.StepResult(step.run, code, code in step.exit)
+
+        with patch.object(suite, "run_step", run):
+            results, _ = suite.run_suite(self.plan, only=["E16"])
+        self.assertEqual(results[0].status, suite.PASS)
+        self.assertEqual(commands.count(off), 2)
+
+    def test_failed_phase_setup_stops_before_next_phase(self):
+        self.snapshot.side_effect = [Path("existing")]
+        with patch.object(suite, "run_step", return_value=SimpleNamespace(ok=True)) as run:
+            results, _ = suite.run_suite(self.plan, only=["E16", "E17", "E22"])
+        self.assertEqual([r.status for r in results], [suite.ERROR, suite.SKIPPED, suite.SKIPPED])
+        self.assertFalse(any(c.args[0].run[1] == "view" for c in run.call_args_list))
 
     def test_interrupted_disconnect(self):
         commands = []
@@ -192,7 +216,7 @@ class WristTest(unittest.TestCase):
             commands.append(step.run)
             if step.run[2:] == ["disconnect", "--hand", "right"]:
                 raise KeyboardInterrupt
-            return SimpleNamespace(ok=True, unsupported=False)
+            return suite.StepResult(step.run, 0, True)
 
         with patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt):
             suite.run_suite(self.plan, only=["E16"])
@@ -204,7 +228,7 @@ class WristTest(unittest.TestCase):
             commands.append(step.run)
             if step.run[1:3] == ["controller", "dashboard"]:
                 raise KeyboardInterrupt
-            return SimpleNamespace(ok=step.run[-1] != "right" or "disconnect" not in step.run, why="lost")
+            return suite.StepResult(step.run, 0, step.run[-1] != "right" or "disconnect" not in step.run, "lost")
         with patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt):
             suite.run_suite(self.plan, only=["E16"])
         self.assertEqual(commands[-5:], self.plan.phases["virtual"].teardown + self.plan.teardown)

@@ -115,6 +115,15 @@ class HmdCommandTest(unittest.TestCase):
             self.assertEqual(chaperone.restore_universe(snap), {"universe": "2", "removed": True, "file_removed": True})
             self.assertFalse(chap.exists())
 
+    def test_run_does_not_repeat_recovery_before_snapshot(self):
+        for pending in (None, Path("partial-hmd.json")):
+            with (mock.patch.object(settings, "latest_snapshot", side_effect=[None, pending]),
+                  mock.patch.object(hmd, "switch_on", side_effect=PermissionError("setup")),
+                  mock.patch.object(hmd, "switch_off") as off):
+                code, _, _ = _run(["hmd", "run", "--", "false"])
+                self.assertEqual(code, output.FAILED)
+                self.assertEqual(off.call_count, int(pending is not None))
+
     def test_run_restores_even_when_the_command_fails(self):
         calls = []
         with mock.patch.object(settings, "latest_snapshot", lambda **k: None), \

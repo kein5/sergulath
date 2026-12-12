@@ -272,17 +272,17 @@ def select(suite: Suite, only: list[str] | None, slow: bool) -> list[PlannedCase
 
 
 def run_case(case: Case, log=None, slow: bool = False) -> CaseResult:
-    return _run_selected(_classify(case, slow), log)
+    return _run_selected(_classify(case, slow), lambda step: run_step(step, log))
 
 
-def _run_selected(item: PlannedCase, log) -> CaseResult:
+def _run_selected(item: PlannedCase, execute) -> CaseResult:
     case = item.case
     if item.state != PLANNED:
         return CaseResult(case.id, case.title, case.group, item.state, item.reason)
     result = CaseResult(case.id, case.title, case.group, PASS)
     started = time.monotonic()
     for step in case.steps:
-        outcome = run_step(step, log)
+        outcome = execute(step)
         result.steps.append(outcome)
         if outcome.unsupported:
             result.status, result.reason = UNSUPPORTED, outcome.why
@@ -294,10 +294,10 @@ def _run_selected(item: PlannedCase, log) -> CaseResult:
     return result
 
 
-def _run_all(commands: list[list[str]], log) -> str:
+def _run_all(commands: list[list[str]], execute) -> str:
     """Run setup or teardown commands; return the first problem ("" when none)."""
     for argv in commands:
-        outcome = run_step(Step(run=argv), log)
+        outcome = execute(Step(run=argv))
         if not outcome.ok:
             return f"{' '.join(argv)}: {outcome.why}"
     return ""
@@ -324,20 +324,27 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
         prefix = command(["sergulath", tool, action])
         return command(argv)[:len(prefix)] == prefix
 
-    def cleanup(commands, kind, label, **context):
+    def execute(step):
         nonlocal retry_hmd_off
+        if not hmd_snapshot or not invokes(step.run, "hmd", "off"):
+            return run_step(step, log)
+        # Settings may be restored before play-area or driver cleanup fails. Track
+        # the actual exit even for case steps accepting nonzero codes or interrupted runs.
+        retry_hmd_off = True
+        outcome = run_step(step, log)
+        retry_hmd_off = outcome.exit_code != 0
+        return outcome
+
+    def cleanup(commands, kind, label, **context):
         interrupted = False
         for argv in commands:
             try:
-                problem = _run_all([argv], log)
+                problem = _run_all([argv], execute)
             except KeyboardInterrupt:
                 interrupted = True
                 problem = f"{' '.join(argv)}: interrupted"
             except OSError as e:
                 problem = f"{' '.join(argv)}: recording failed: {e}"
-            if kind == "reset" and invokes(argv, "hmd", "off") and hmd_snapshot:
-                # Settings may already be restored while play-area or driver cleanup failed.
-                retry_hmd_off = bool(problem)
             if problem:
                 problems.append(f"{label} {problem}")
                 if cleanup_errors is not None:
@@ -356,14 +363,14 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                         or driver.is_registered()):
                     return "virtual headset snapshot or driver registration already present"
                 try:
-                    problem = _run_all([argv], log)
+                    problem = _run_all([argv], execute)
                 finally:
                     # Even interrupted setup may have created a snapshot before failing.
                     hmd_snapshot = settings.latest_snapshot(label="hmd")
                 if not problem and hmd_snapshot is None:
                     return "hmd on did not leave a restore snapshot"
             else:
-                problem = _run_all([argv], log)
+                problem = _run_all([argv], execute)
             if problem:
                 return problem
         return ""
@@ -386,7 +393,7 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
     active = ""  # the phase whose setup ran and whose teardown is owed
     failed_phase = ""  # a phase whose setup failed
     try:
-        setup_problem = _run_all(suite.setup, log)
+        setup_problem = _run_all(suite.setup, execute)
         if setup_problem:
             problems.append(f"setup {setup_problem}")
         for item in cases:
@@ -411,10 +418,10 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                         failed_phase = case.phase
                         problems.append(f"setup of {case.phase}: {problem}")
             if item.state == PLANNED and case.phase and case.phase == failed_phase:
-                report(CaseResult(case.id, case.title, case.group, ERROR, f"setup of {case.phase} failed"))
-                continue
-            result = _run_selected(item, log)
-            if result.status in (FAIL, ERROR) and suite.reset:
+                result = CaseResult(case.id, case.title, case.group, ERROR, f"setup of {case.phase} failed")
+            else:
+                result = _run_selected(item, execute)
+            if result.status == FAIL and suite.reset:
                 # Put the app back in a known state, so a case that stopped half-way (on a
                 # settings page, say) does not take the next cases down with it.
                 cleanup(suite.reset, "reset", f"reset after {case.id}:", case_id=case.id)

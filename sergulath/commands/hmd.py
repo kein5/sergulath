@@ -159,11 +159,15 @@ def run(args) -> int:
     if settings.latest_snapshot(label=LABEL):
         output.note("a virtual-headset snapshot is still pending; run `sergulath hmd off` first")
         return output.FAILED
+    switched = False
     try:
         switch_on(args.window, args.with_driver)
+        switched = True
         return subprocess.run(command).returncode
     finally:
         try:
-            switch_off()
+            # switch_on handles recovery itself before a snapshot exists.
+            if switched or settings.latest_snapshot(label=LABEL):
+                switch_off()
         except Exception as e:  # noqa: BLE001 - say so loudly: the real headset must come back
             output.note(f"could not restore the real headset ({e}); run `sergulath hmd off`")

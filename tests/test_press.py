@@ -15,6 +15,7 @@ from sergulath.core import aim, driver, press, steamvr, suite
 class WristTest(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(cli.lock, "state_dir", return_value=Path(directory)))
         self.enterContext(patch.object(suite.settings, "SNAPSHOTS", Path(directory)))
         self.snapshot = self.enterContext(patch.object(suite.settings, "latest_snapshot", side_effect=[None, Path("new"), Path("new")]))
         self.enterContext(patch.object(suite.chaperone, "universe_pending", return_value=[]))
@@ -119,7 +120,9 @@ class WristTest(unittest.TestCase):
         self.assertFalse(self.visible)
 
     def test_no_handler_and_wrong_baseline(self):
-        with patch("time.monotonic", side_effect=[0, 0, 3]):
+        clock = MagicMock(sleep=self.sleep)
+        clock.monotonic.side_effect = [0, 0, 3]
+        with patch.object(press, "time", clock), patch.object(driver, "time", clock):
             self.assertFalse(self.invoke(self.open))
         self.assertFalse(self.invoke(self.close))
         self.assertEqual(self.send.call_args_list.count(call("button right trigger 1", attempts=1)), 1)
@@ -353,8 +356,14 @@ class WristTest(unittest.TestCase):
             self.assertEqual(calls, ["ours"] * count)
 
     def test_interrupted_phase_transition_retries_only_hmd_restore(self):
+        self.check_interrupted_off(["sergulath", "hmd", "off"])
+
+    def test_interrupted_joined_module_off_is_retried(self):
+        self.check_interrupted_off(["python", "-msergulath", "hmd", "off"])
+
+    def check_interrupted_off(self, off):
+        self.plan.phases["virtual"].teardown[-1] = off
         commands = []
-        off = ["sergulath", "hmd", "off"]
 
         def run(step, log):
             commands.append(step.run)

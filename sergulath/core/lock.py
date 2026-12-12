@@ -106,6 +106,8 @@ def live(lease: dict | None) -> dict | None:
     if not pids and not holds:
         return None
     lease = {**lease, "pids": pids, "holds": holds}
+    if lease.get("input_pid") not in pids:
+        lease.pop("input_pid", None)
     if not pids:
         lease.pop("suite_id", None)
     return lease
@@ -169,6 +171,12 @@ def acquire(command: str) -> dict:
             if lease["pids"]:
                 raise Busy(lease)
             lease["suite_id"] = uuid.uuid4().hex
+        # Holding the same lease does not make it safe to interleave a down
+        # with another click's state check and finally-up.
+        if command.startswith("controller ") or command == "overlay press":
+            if lease.get("input_pid") is not None:
+                raise Busy(lease)
+            lease["input_pid"] = os.getpid()
         lease["pids"] = [*lease["pids"], os.getpid()]
         lease["command"] = command
         _write(lease)

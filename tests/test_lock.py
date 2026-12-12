@@ -79,6 +79,18 @@ class LeaseTest(unittest.TestCase):
             lock.unhold("hmd")
         self.assertIsNone(lock.read())
 
+    def test_input_is_exclusive_until_release_even_for_same_owner(self):
+        with lock.steamvr("overlay press"):
+            with mock.patch.object(driver, "send", side_effect=AssertionError("must not send")):
+                code, _, _ = _run(["controller", "button", "--hand", "right", "--button", "trigger",
+                                   "--state", "down"])
+                self.assertEqual(code, output.FAILED)
+            with mock.patch.object(driver, "state", return_value={"left": {}, "right": {}}):
+                self.assertEqual(_run(["controller", "state"])[0], output.OK)
+        with lock.steamvr("controller button"):
+            self.assertEqual(lock.read()["input_pid"], os.getpid())
+        self.assertIsNone(lock.read())
+
     def test_a_dead_holder_without_holds_is_stale(self):
         lock._write({"owner": "B", "command": "steamvr start", "since": "t", "pids": [2 ** 22 + 12345], "holds": []})
         with lock.steamvr("steamvr start"):

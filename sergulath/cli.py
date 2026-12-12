@@ -48,10 +48,14 @@ LOCKED = {
     "view": {"open", "close"},
     "chaperone": {"apply", "restore"},
     "suite": {"run"},
+    "overlay": {"press"},
+    "controller": {"connect", "disconnect", "pose", "button", "dashboard"},
 }
 
 
 def _run(args) -> int:
+    if getattr(args, "dashboard_action", None) == "status":
+        return args.run(args)
     if getattr(args, "action", None) in LOCKED.get(args.tool, ()):
         with lock.steamvr(f"{args.tool} {args.action}"):
             return args.run(args)

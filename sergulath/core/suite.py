@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -335,9 +336,18 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
             return argv[1:3] == [tool, action]
         # Python may be invoked by PATH, a symlink or a platform-specific spelling.
         args = command(argv)[1:]
-        while args and args[0].startswith("-") and args[0] not in ("-m", "-c", "--", "-"):
-            del args[:2 if args[0] in ("-X", "-W", "--check-hash-based-pycs") else 1]
-        return args[:4] == ["-m", "sergulath", tool, action]
+        while args and args[0].startswith("-"):
+            option = args.pop(0)
+            # CPython accepts -m sergulath, -msergulath and clusters such as -umsergulath.
+            module = re.fullmatch(r"-[bBdEiIOPqRsSuvVx]*m(.*)", option)
+            if module:
+                name = module[1] or (args.pop(0) if args else "")
+                return name == "sergulath" and args[:2] == [tool, action]
+            if option in ("-", "--") or re.match(r"-[bBdEiIOPqRsSuvVx]*c", option):
+                break
+            if option in ("-X", "-W", "--check-hash-based-pycs"):
+                del args[:1]
+        return False
 
     def execute(step):
         nonlocal hmd_snapshot, uses_hmd, restored_hmd, registered_here

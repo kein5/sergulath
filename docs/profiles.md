@@ -105,7 +105,9 @@ The baseline uses the 0.6.0-beta.2 ASTAROT3 log spot and a conservative inner re
 It checks the associated ASTAROT2 panel only. It cannot certify other handlers or identify a new panel.
 Use an exclusive session with no existing driver registration or other controller clients.
 During a suite run, independent commands requiring the SteamVR lease are blocked even
-from the same folder. Suite children inherit access. Even `--dry-run` connects and moves the hand.
+from the same folder. Suite children inherit access. Only one controller mutation or overlay
+press can run at a time, including within one lease. Even `--dry-run` connects and moves the hand.
+Direct UDP senders do not participate in this CLI lock.
 If interrupted setup leaves a `.stopping` marker, check the reported cleanup error and
 finish stopping SteamVR before starting it again. The marker records an incomplete recovery.
 

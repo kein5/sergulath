@@ -123,6 +123,23 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(invoke(["settings", "restore", "--snapshot", str(saved), "--restart"])[0], 0)
         self.assertEqual(settings.read(), self.original)
 
+    def test_pending_trial_reserves_settings_and_serializes_recovery(self):
+        _, saved = settings.apply({sleep.PAUSE: False}, self.path, label="sleep")
+        lock.hold("sleep", saved)
+        retry = ["settings", "restore", "--snapshot", str(saved), "--restart"]
+        self.assertEqual(invoke(["settings", "set", f"{sleep.PAUSE}=true", "--restart"])[0], 4)
+        other = self.path.parent / "other.json"
+        other.write_bytes(saved.read_bytes())
+        self.assertEqual(invoke(["settings", "restore", "--snapshot", str(other), "--restart"])[0], 4)
+        self.stop.assert_not_called()
+        with lock.steamvr("settings restore"):
+            self.assertEqual(invoke(retry)[0], 4)
+            self.stop.assert_not_called()
+        self.assertEqual(invoke(retry)[0], 0)
+        self.stop.assert_called_once()
+        self.assertEqual(settings.read(), self.original)
+        self.assertIsNone(lock.read())
+
     def test_readback_mismatch_keeps_snapshot(self):
         def rewrite():
             settings.write({"power": {"turnOffScreensTimeout": 1800}}, self.path)

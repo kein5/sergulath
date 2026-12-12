@@ -94,10 +94,16 @@ def run(args) -> int:
     snapshot = None
     if args.action == "restore":  # find and check it before SteamVR is stopped
         snapshot = Path(args.snapshot) if args.snapshot else settings.latest_snapshot()
+        held = lock.sleep_snapshot(lock.live(lock.read()))
+        if held and (snapshot is None or snapshot.resolve() != held):
+            output.note(f'pending sleep trial: sergulath settings restore --snapshot "{held}" --restart')
+            return output.FAILED
+        if held:
+            snapshot = held
         if snapshot is None:
             output.note("no snapshot to restore")
             return output.NOT_MET
-        if not args.allow_virtual_before:
+        if snapshot.stem.endswith("-sleep") or not args.allow_virtual_before:
             try:
                 settings.check_restorable(snapshot)
             except settings.SuspectSnapshot as e:

@@ -30,11 +30,23 @@ GUARD_WAIT_S = 5.0
 GUARD_STALE_S = 30.0
 
 
+def sleep_snapshot(lease: dict | None) -> Path | None:
+    """The only snapshot eligible for recovery while a sleep hold exists."""
+    return next((Path(h["snapshot"]) for h in (lease or {}).get("holds", []) if h["label"] == "sleep"), None)
+
+
 class Busy(RuntimeError):
     """Another owner is using SteamVR."""
 
     def __init__(self, lease: dict):
         self.lease = lease
+        saved = sleep_snapshot(lease)
+        if saved:
+            super().__init__(
+                f"SteamVR reserved by sleep trial (owner {lease.get('owner')}, running pids {lease.get('pids')}). "
+                f'After it ends, if still pending, run in the original folder: '
+                f'sergulath settings restore --snapshot "{saved}" --restart')
+            return
         holds = ", ".join(h["label"] for h in lease.get("holds", [])) or "none"
         super().__init__(
             f"SteamVR is in use by another sergulath (owner {lease.get('owner')}, command "
@@ -147,10 +159,17 @@ def acquire(command: str) -> dict:
     me = owner()
     with _guard():
         lease = live(read())
-        # A sleep trial owns the whole restart/restore interval, even within one folder.
-        if lease and (lease.get("owner") != me or
-                      (lease["pids"] and "sleep run" in (command, lease.get("command")))):
-            raise Busy(lease)
+        # A pending trial reserves the runtime for a single recovery, even within one folder.
+        # Keep recovery exclusive through the rename, when the hold itself disappears.
+        if lease:
+            if lease.get("owner") != me:
+                raise Busy(lease)
+            if sleep_snapshot(lease):
+                if command != "settings restore" or lease["pids"]:
+                    raise Busy(lease)
+                command = "sleep restore"
+            if lease["pids"] and (command == "sleep run" or lease.get("command") in ("sleep run", "sleep restore")):
+                raise Busy(lease)
         if lease is None:
             lease = {"owner": me, "command": command, "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                      "pids": [], "holds": []}

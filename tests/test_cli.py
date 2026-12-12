@@ -302,6 +302,8 @@ class WatchOverlayTest(unittest.TestCase):
                 self.assertEqual(csv.read_text().splitlines(), [",".join(watch.FIELDS)])
 
     def test_csv_follows_dangling_symlinks_but_protects_profile_links(self):
+        import sys
+
         from sergulath.core import watch
 
         with tempfile.TemporaryDirectory() as root:
@@ -323,6 +325,12 @@ class WatchOverlayTest(unittest.TestCase):
             with self.assertRaises(watch.InputOverwriteError):
                 watch.CsvRecord(link, protect=source)
             self.assertEqual(path.read_text(), '[overlays]\nA = "first"')
+            if sys.platform.startswith("linux"):
+                target.unlink()
+                target.symlink_to("future-directory/")
+                with self.assertRaises(OSError):
+                    watch.CsvRecord(link, protect=source)
+                self.assertFalse((Path(root) / "future-directory").exists())
 
     def test_csv_protects_both_versions_when_profile_is_replaced_after_read(self):
         from sergulath import profiles

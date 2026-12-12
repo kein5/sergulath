@@ -25,7 +25,7 @@ def invoke(argv):
 
 class SleepTest(unittest.TestCase):
     def setUp(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.path = root / "steamvr.vrsettings"
         self.original = {"power": {"turnOffScreensTimeout": 300, "other": True}}
         settings.write(self.original, self.path)

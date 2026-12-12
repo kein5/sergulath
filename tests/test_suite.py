@@ -340,6 +340,25 @@ class SuitePlanTest(unittest.TestCase):
         with mock.patch.object(suite, "select", side_effect=RuntimeError("failed")):
             self.assertEqual(_run(self.command)[0], output.FAILED)
 
+    def test_text_plan_escapes_control_characters(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "controls.toml"
+            path.write_text(r"""
+[suite]
+setup = [["tool\nteardown\u001b[2J", "private"]]
+[[case]]
+id = "A\rB"
+title = "example"
+manual = "手動\u2028check"
+""", encoding="utf-8")
+            code, out, _ = _run(["suite", "plan", "--cases", str(path)])
+            self.assertEqual(code, output.OK)
+            self.assertEqual(len(out.splitlines()), 3)
+            self.assertIn(r"tool\nteardown\x1b[2J", out)
+            self.assertIn(r"A\rB", out)
+            self.assertIn(r"手動\u2028check", out)
+            self.assertNotIn("private", out)
+
     def test_operation_names_follow_parent_options_and_hide_unknown_values(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "operations.toml"

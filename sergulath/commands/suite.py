@@ -93,6 +93,11 @@ def _operation(argv: list[str]) -> tuple[str, str | None]:
     return command.NAME, action
 
 
+def _one_line(text: str) -> str:
+    """Keep control characters from changing the terminal or adding apparent plan rows."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
 def _plan(suite: core.Suite, args) -> int:
     cases = core.select(suite, args.only, args.slow)
     counts = dict.fromkeys((core.PLANNED, core.SKIPPED, core.MANUAL, core.UNSUPPORTED), 0)
@@ -108,7 +113,7 @@ def _plan(suite: core.Suite, args) -> int:
                 row["conditional"] = True
                 label = "reset (only after case failure)"
             name = f"{command} {action}" if action else command
-            output.emit(row, f"{label:<11} {phase or scope:<10} {name}", args.format)
+            output.emit(row, _one_line(f"{label:<11} {phase or scope:<10} {name}"), args.format)
 
     operations("setup", suite.setup)
     active = ""
@@ -125,7 +130,7 @@ def _plan(suite: core.Suite, args) -> int:
         if item.reason:
             text += f" ({item.reason})"
         output.emit({"source": "case", "id": case.id, "phase": case.phase or None,
-                     "state": item.state, "reason": item.reason}, text, args.format)
+                     "state": item.state, "reason": item.reason}, _one_line(text), args.format)
     if active:
         operations("teardown", suite.phases[active].teardown, active)
     operations("teardown", suite.teardown)

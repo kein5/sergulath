@@ -57,6 +57,9 @@ def add_arguments(parser) -> None:
 
 def _press(args) -> int:
     profile = profiles.load(args.profile)
+    if any(key is not None and not key.strip() for key in (args.expect_visible, args.expect_hidden)):
+        output.note("expected overlay key must not be blank")
+        return output.USAGE
     if args.dry_run and (args.expect_visible or args.expect_hidden):
         output.note("a dry run cannot verify a visibility change")
         return output.USAGE

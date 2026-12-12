@@ -89,13 +89,16 @@ def send(line: str, timeout: float = 1.0, attempts: int = 3) -> str:
     raise DriverError(reply.removeprefix("error ").strip() or reply)
 
 
-def click(hand: str, button: str, hold: float) -> None:
+def click(hand: str, button: str, hold: float) -> float:
+    """Return the time of the first release attempt, before any UDP retries."""
     # A lost acknowledgement may mean the down already took effect.
     try:
         send(f"button {hand} {button} 1", attempts=1)
         time.sleep(hold)
     finally:
+        released = time.monotonic()
         send(f"button {hand} {button} 0")
+    return released
 
 
 def state() -> dict:

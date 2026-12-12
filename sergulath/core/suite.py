@@ -44,6 +44,8 @@ import tomllib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from . import chaperone, driver, settings
+
 PLANNED = "planned"
 PASS, FAIL, UNSUPPORTED, MANUAL, ERROR, SKIPPED = "pass", "fail", "unsupported", "manual", "error", "skipped"
 
@@ -69,6 +71,7 @@ class Case:
     note: str = ""
     phase: str = ""
     slow: bool = False
+    stop_on_failure: bool = False
 
 
 @dataclass
@@ -131,6 +134,7 @@ def load(path: Path) -> Suite:
             raise CaseFileError(f"case {raw['id']} has no steps and is not marked unsupported or manual")
         cases.append(Case(id=raw["id"], title=raw["title"], group=raw.get("group", ""), steps=steps,
                           unsupported=raw.get("unsupported", ""), manual=raw.get("manual", ""),
+                          stop_on_failure=raw.get("stop_on_failure", False),
                           note=raw.get("note", ""), phase=raw.get("phase", ""), slow=bool(raw.get("slow", False))))
     phases = {name: Phase(setup=p.get("setup", []), teardown=p.get("teardown", []))
               for name, p in data.get("phase", {}).items()}
@@ -316,16 +320,56 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
             on_result(result)
 
     def cleanup(commands, kind, label, **context):
-        problem = _run_all(commands, log)
-        if problem:
-            problems.append(f"{label} {problem}")
-            if cleanup_errors is not None:
-                cleanup_errors.append({"kind": kind, **context, "problem": problem})
+        interrupted = False
+        for argv in commands:
+            try:
+                problem = _run_all([argv], log)
+            except KeyboardInterrupt:
+                interrupted = True
+                problem = f"{' '.join(argv)}: interrupted"
+            except OSError as e:
+                problem = f"{' '.join(argv)}: recording failed: {e}"
+            if problem:
+                problems.append(f"{label} {problem}")
+                if cleanup_errors is not None:
+                    cleanup_errors.append({"kind": kind, **context, "problem": problem})
+                if kind == "reset":
+                    break
+        if interrupted:
+            raise KeyboardInterrupt
+
+    def setup_phase(phase):
+        nonlocal hmd_snapshot
+        commands = suite.phases[phase].setup
+        on = ["sergulath", "hmd", "on"]
+        for argv in commands:
+            if argv[:3] == on:
+                if (settings.latest_snapshot(label="hmd") or chaperone.universe_pending(label="hmd")
+                        or driver.is_registered()):
+                    return "virtual headset snapshot or driver registration already present"
+                try:
+                    problem = _run_all([argv], log)
+                finally:
+                    # Even interrupted setup may have created a snapshot before failing.
+                    hmd_snapshot = settings.latest_snapshot(label="hmd")
+                if not problem and hmd_snapshot is None:
+                    return "hmd on did not leave a restore snapshot"
+            else:
+                problem = _run_all([argv], log)
+            if problem:
+                return problem
+        return ""
 
     def teardown_phase(phase):
-        # A failed disconnect must not skip the other hand or headset restoration.
-        for command in suite.phases[phase].teardown:
-            cleanup([command], "phase_teardown", f"teardown of {phase}:", phase=phase)
+        commands = suite.phases[phase].teardown
+        uses_hmd = any(argv[:3] == ["sergulath", "hmd", "on"] for argv in suite.phases[phase].setup)
+        if uses_hmd and (not hmd_snapshot or settings.latest_snapshot(label="hmd") != hmd_snapshot):
+            commands = [argv for argv in commands if argv[:3] not in (
+                ["sergulath", "hmd", "off"], ["sergulath", "controller", "disconnect"])]
+        cleanup(commands, "phase_teardown", f"teardown of {phase}:", phase=phase)
+
+    hmd_snapshot = None
+    stopped_by = ""
 
     active = ""  # the phase whose setup ran and whose teardown is owed
     failed_phase = ""  # a phase whose setup failed
@@ -338,14 +382,18 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
             if setup_problem:
                 report(CaseResult(case.id, case.title, case.group, ERROR, f"setup {setup_problem}"))
                 continue
+            if stopped_by and item.state == PLANNED:
+                report(CaseResult(case.id, case.title, case.group, SKIPPED, f"stopped after {stopped_by} failed"))
+                continue
             if item.changes_phase(active):
                 if active:
-                    teardown_phase(active)
-                    active = ""
+                    previous, active = active, ""
+                    teardown_phase(previous)
                 failed_phase = ""
                 if case.phase:
+                    hmd_snapshot = None
                     active = case.phase  # teardown is owed even if setup is interrupted
-                    problem = _run_all(suite.phases[active].setup, log)
+                    problem = setup_phase(active)
                     if problem:
                         failed_phase = case.phase
                         problems.append(f"setup of {case.phase}: {problem}")
@@ -357,11 +405,15 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                 # Put the app back in a known state, so a case that stopped half-way (on a
                 # settings page, say) does not take the next cases down with it.
                 cleanup(suite.reset, "reset", f"reset after {case.id}:", case_id=case.id)
+            if result.status in (FAIL, ERROR) and case.stop_on_failure:
+                stopped_by = case.id
             report(result)
     finally:
-        if active:
-            teardown_phase(active)
-        cleanup(suite.teardown, "suite_teardown", "teardown")
+        try:
+            if active:
+                teardown_phase(active)
+        finally:
+            cleanup(suite.teardown, "suite_teardown", "teardown")
     return results, "; ".join(problems)
 
 def summary(results: list[CaseResult]) -> dict:

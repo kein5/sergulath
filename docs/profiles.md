@@ -115,6 +115,8 @@ After tracking and dashboard checks it shows the launcher, allows six seconds fo
 then checks the measured ray after 0.4 s and again after 1.5 s of hover. Each 0.3 s press
 requires an opposite starting state and an OpenVR visibility change within three seconds of
 release (`--expect-visible KEY`, then `--expect-hidden KEY`). The panel must start and end hidden.
+The deadline starts with the first trigger release attempt, including reply delays.
+E16 sets `stop_on_failure = true` to skip later runnable cases if the panel state is uncertain.
 The final headset image supplements the state checks. Phase teardown disconnects both hands
 (clearing buttons) before restoring the headset. E16 uses no microphone or external messaging.
 

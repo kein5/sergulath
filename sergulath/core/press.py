@@ -67,6 +67,9 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
           dry_run: bool = False, bounds=None, holder: str | None = None,
           expect_visible: str | None = None, expect_hidden: str | None = None) -> PressResult:
     result = PressResult(key, hand, [u, v])
+    if any(key is not None and not key.strip() for key in (expect_visible, expect_hidden)):
+        result.error = "expected overlay key must not be blank"
+        return result
     if not all(math.isfinite(t) and t >= 0 for t in (hold_s, settle_s, hover_s)) or not hold_s:
         result.error = "invalid press duration"
         return result
@@ -158,13 +161,13 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
             result.error = "laser missed the requested spot"
             return result
 
-    driver.click(hand, "trigger", hold_s)
+    released = driver.click(hand, "trigger", hold_s)
     result.pressed = True
     if effect:
-        deadline = time.monotonic() + 3
+        deadline = released + 3
         while time.monotonic() < deadline:
             result.after_visible = panel_visible()
-            if result.after_visible == want:
+            if result.after_visible == want and time.monotonic() <= deadline:
                 return result
             time.sleep(.1)
         result.error = f"{effect} did not change visibility within 3 seconds"

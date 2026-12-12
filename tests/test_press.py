@@ -13,6 +13,9 @@ from sergulath.core import aim, driver, press, steamvr, suite
 
 class WristTest(unittest.TestCase):
     def setUp(self):
+        self.snapshot = self.enterContext(patch.object(suite.settings, "latest_snapshot", side_effect=[None, Path("new"), Path("new")]))
+        self.enterContext(patch.object(suite.chaperone, "universe_pending", return_value=[]))
+        self.enterContext(patch.object(driver, "is_registered", return_value=False))
         self.plan = suite.load(Path("suites/astarot-e2e.toml"))
         case = next(c for c in self.plan.cases if c.id == "E16")
         self.open, self.close = [s for s in case.steps if s.run[1:3] == ["overlay", "press"]]
@@ -96,6 +99,85 @@ class WristTest(unittest.TestCase):
             self.assertFalse(self.invoke(self.open))
             self.assertEqual(self.send.call_args_list[2:], [call("button right trigger 1", attempts=1),
                                                           call("button right trigger 0")])
+
+    def test_blank_effect_rejected_before_connect(self):
+        for step in (self.open, self.close):
+            step.run[step.run.index("ASTAROT2")] = ""
+            self.assertFalse(self.invoke(step))
+        self.send.assert_not_called()
+        steamvr.background_client.assert_not_called()
+
+    def test_release_reply_delay_counts_toward_deadline(self):
+        now = [0]
+
+        def delayed(line, **kwargs):
+            if line == "button right trigger 0":
+                now[0] = 2
+
+        def advance(seconds):
+            if seconds == .1:
+                now[0] += .1
+                self.visible = now[0] >= 3.5
+
+        self.send.side_effect = delayed
+        self.sleep.side_effect = advance
+        with patch("time.monotonic", side_effect=lambda: now[0]):
+            self.assertFalse(self.invoke(self.open))
+        self.assertLess(now[0], 3.5)
+
+    def test_existing_snapshot_is_untouched(self):
+        self.snapshot.side_effect = [Path("existing")]
+        with patch.object(suite, "run_step", return_value=SimpleNamespace(ok=True)) as run:
+            results, _ = suite.run_suite(self.plan, only=["E16"])
+        self.assertEqual(results[0].status, suite.ERROR)
+        commands = [c.args[0].run for c in run.call_args_list]
+        self.assertFalse(any(cmd[1] in ("controller", "hmd") for cmd in commands))
+
+    def test_interrupted_before_hmd_on(self):
+        commands = []
+
+        def run(step, log):
+            commands.append(step.run)
+            if len(commands) == 3:
+                raise KeyboardInterrupt
+            return SimpleNamespace(ok=True)
+
+        with patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt):
+            suite.run_suite(self.plan, only=["E16"])
+        self.assertEqual(commands[3:], self.plan.teardown)
+        self.snapshot.assert_not_called()
+
+    def test_disconnect_recording_error_and_uncertain_panel(self):
+        commands = []
+
+        def record(argv, done):
+            commands.append(argv)
+            if argv[2:] == ["disconnect", "--hand", "right"]:
+                raise OSError("disk full")
+
+        def run(step, log):
+            log(step.run, None)
+            return SimpleNamespace(ok=step.run != self.open.run, unsupported=False, why="lost reply")
+
+        errors = []
+        with patch.object(suite, "run_step", run):
+            results, _ = suite.run_suite(self.plan, only=["E16", "E17"], log=record, cleanup_errors=errors)
+        self.assertEqual([r.status for r in results], [suite.FAIL, suite.SKIPPED])
+        self.assertIn("disk full", errors[0]["problem"])
+        self.assertEqual(commands[-5:], self.plan.phases["virtual"].teardown + self.plan.teardown)
+
+    def test_interrupted_disconnect(self):
+        commands = []
+
+        def run(step, log):
+            commands.append(step.run)
+            if step.run[2:] == ["disconnect", "--hand", "right"]:
+                raise KeyboardInterrupt
+            return SimpleNamespace(ok=True, unsupported=False)
+
+        with patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt):
+            suite.run_suite(self.plan, only=["E16"])
+        self.assertEqual(commands[-5:], self.plan.phases["virtual"].teardown + self.plan.teardown)
 
     def test_interrupted_setup_still_attempts_every_cleanup(self):
         commands = []

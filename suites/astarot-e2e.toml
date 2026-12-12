@@ -290,6 +290,7 @@ note = "The list marks this case as needing someone to wear the headset; the vir
 
 [[case]]
 id = "E16"
+stop_on_failure = true  # A lost reply may leave the panel open. Never retry the click.
 group = "vr-ui"
 phase = "virtual"
 title = "Open and close the VR panel from the wrist launcher, checking both visibility transitions"

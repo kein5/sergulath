@@ -102,6 +102,10 @@ def _plan(suite: core.Suite, args) -> int:
     cases = core.select(suite, args.only, args.slow)
     counts = dict.fromkeys((core.PLANNED, core.SKIPPED, core.MANUAL, core.UNSUPPORTED), 0)
 
+    def emit(row, text):
+        # json_find uses splitlines(), which also splits on NEL, U+2028 and U+2029.
+        output.emit(row, _one_line(text), args.format, ensure_ascii=True)
+
     def operations(source, commands, phase=""):
         scope = "phase" if phase else "suite"
         for argv in commands:
@@ -113,7 +117,7 @@ def _plan(suite: core.Suite, args) -> int:
                 row["conditional"] = True
                 label = "reset (only after case failure)"
             name = f"{command} {action}" if action else command
-            output.emit(row, _one_line(f"{label:<11} {phase or scope:<10} {name}"), args.format)
+            emit(row, f"{label:<11} {phase or scope:<10} {name}")
 
     operations("setup", suite.setup)
     active = ""
@@ -129,8 +133,8 @@ def _plan(suite: core.Suite, args) -> int:
         text = f"{item.state:<11} {case.phase or '-':<10} {case.id}"
         if item.reason:
             text += f" ({item.reason})"
-        output.emit({"source": "case", "id": case.id, "phase": case.phase or None,
-                     "state": item.state, "reason": item.reason}, _one_line(text), args.format)
+        emit({"source": "case", "id": case.id, "phase": case.phase or None,
+              "state": item.state, "reason": item.reason}, text)
     if active:
         operations("teardown", suite.phases[active].teardown, active)
     operations("teardown", suite.teardown)
@@ -138,8 +142,8 @@ def _plan(suite: core.Suite, args) -> int:
     if not counts[core.PLANNED] and (suite.setup or suite.teardown):
         output.note("no cases planned, but suite run still performs suite setup or teardown")
     totals = ", ".join(f"{count} {state}" for state, count in counts.items())
-    output.emit({"source": "summary", "selected": len(cases), **counts},
-                f"{totals} (of {len(cases)} selected)", args.format)
+    emit({"source": "summary", "selected": len(cases), **counts},
+         f"{totals} (of {len(cases)} selected)")
     return output.OK
 
 

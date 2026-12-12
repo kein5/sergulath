@@ -27,10 +27,10 @@ def add_format(parser) -> None:
                         help="text for people (default) or json (JSON Lines, one object per record)")
 
 
-def emit(record: dict[str, Any], text: str, fmt: str, stream=None) -> None:
+def emit(record: dict[str, Any], text: str, fmt: str, stream=None, *, ensure_ascii: bool = False) -> None:
     stream = stream or sys.stdout
     if fmt == "json":
-        stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+        stream.write(json.dumps(record, ensure_ascii=ensure_ascii) + "\n")
     else:
         stream.write(text + "\n")
     stream.flush()

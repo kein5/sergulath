@@ -359,6 +359,23 @@ manual = "手動\u2028check"
             self.assertIn(r"手動\u2028check", out)
             self.assertNotIn("private", out)
 
+    def test_json_plan_round_trips_unicode_line_breaks_through_suite_matcher(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "lines.toml"
+            path.write_text(r"""
+[suite]
+setup = [["tool\u0085a\u2028b\u2029c"]]
+[[case]]
+id = "A"
+title = "example"
+manual = "手動\u2028check"
+""", encoding="utf-8")
+            code, out, _ = _run(["suite", "plan", "--cases", str(path), "--format", "json"])
+            self.assertEqual(code, output.OK)
+            self.assertEqual(len(out.splitlines()), 3)
+            self.assertTrue(suite.json_matches(out, {"source": "setup", "command": "tool\x85a\u2028b\u2029c"}))
+            self.assertTrue(suite.json_matches(out, {"source": "case", "reason": "手動\u2028check"}))
+
     def test_operation_names_follow_parent_options_and_hide_unknown_values(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "operations.toml"

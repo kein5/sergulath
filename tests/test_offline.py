@@ -93,9 +93,12 @@ class ProfileTest(unittest.TestCase):
         with mock.patch.object(Path, "stat", stat):
             self.assertIn("ASTAROT0", profiles.load("astarot")["overlays"])
 
+    def test_known_profile_needs_no_directory_listing(self):
+        with mock.patch.object(profiles, "names", side_effect=PermissionError("cannot list")):
+            self.assertIn("ASTAROT0", profiles.load("astarot")["overlays"])
+
     def test_bundled_names_follow_resource_case_rules(self):
-        with mock.patch.object(profiles, "names", return_value=["astarot"]), \
-                mock.patch.object(profiles.resources, "files") as files:
+        with mock.patch.object(profiles.resources, "files") as files:
             resource = files.return_value.joinpath.return_value
             resource.is_file.return_value = False
             with self.assertRaises(profiles.UnknownProfile):

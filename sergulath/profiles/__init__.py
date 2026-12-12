@@ -53,23 +53,26 @@ def load(name: str) -> dict:
     import stat
     from pathlib import Path
 
-    candidate = Path(name)
-    try:
-        is_file = stat.S_ISREG(candidate.stat().st_mode)
-    except OSError as e:
-        # A missing path or symlink loop cannot select a local file. Keep real I/O errors.
-        if e.errno not in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EBADF):
+    def regular_file(path: Path) -> bool:
+        try:
+            return stat.S_ISREG(path.stat().st_mode)
+        except OSError as e:
+            # Missing paths and symlink loops cannot select a file. Keep real I/O errors.
+            if e.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EBADF):
+                return False
             raise
-        is_file = False
-    if is_file:
+
+    candidate = Path(name)
+    if regular_file(candidate):
         text = candidate.read_text(encoding="utf-8")
     else:
-        bundled = names()
-        if name not in bundled and not any(key.casefold() == name.casefold() for key in bundled):
+        # Only a single resource name may fall back to the package. Direct lookup
+        # preserves the store's case rules and requires no directory listing.
+        if name in ("", ".", "..") or any(c in name for c in ("/", "\\", ":")):
             raise UnknownProfile(name)
-        # Let the resource store decide whether a case variant actually resolves.
         resource = resources.files(__package__).joinpath(f"{name}.toml")
-        if name not in bundled and not resource.is_file():
+        found = regular_file(resource) if isinstance(resource, Path) else resource.is_file()
+        if not found:
             raise UnknownProfile(name)
         text = resource.read_text(encoding="utf-8")
     return for_platform(tomllib.loads(text))

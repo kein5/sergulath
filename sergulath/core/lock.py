@@ -165,10 +165,11 @@ def acquire(command: str) -> dict:
             if lease.get("owner") != me:
                 raise Busy(lease)
             if sleep_snapshot(lease):
-                if command != "settings restore" or lease["pids"]:
+                if command not in ("settings restore", "sleep restore") or lease["pids"]:
                     raise Busy(lease)
                 command = "sleep restore"
-            if lease["pids"] and (command == "sleep run" or lease.get("command") in ("sleep run", "sleep restore")):
+            exclusive = ("sleep run", "sleep restore")
+            if lease["pids"] and (command in exclusive or lease.get("command") in exclusive):
                 raise Busy(lease)
         if lease is None:
             lease = {"owner": me, "command": command, "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"),

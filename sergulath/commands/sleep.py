@@ -134,18 +134,20 @@ def _trial(args, values):
         _identify(args, vr)
 
     snapshot = None
+    applied = False
 
     def remember(saved):
         nonlocal snapshot
         snapshot = saved.resolve()
         lock.hold("sleep", snapshot)
-        output.note(f"sleep snapshot: {snapshot}")
 
     try:
         driver.quit_steamvr()
         if settings.virtual_now(settings.read(path)):
             raise RuntimeError("virtual headset settings appeared during shutdown")
-        changes, _ = settings.apply(values, path, label=f"{uuid.uuid4().hex}-sleep", before_write=remember)
+        changes, _ = settings.apply(values, path, label=f"{uuid.uuid4().hex}-sleep", before_publish=remember)
+        applied = True
+        output.note(f"sleep snapshot: {snapshot}")
         restart_and_verify(path, changes)
         deadline = time.monotonic() + args.duration
         _emit(args, "applied", f"{values} for {args.duration}s snapshot={snapshot}",
@@ -153,7 +155,7 @@ def _trial(args, values):
         while (remaining := deadline - time.monotonic()) > 0:
             time.sleep(min(remaining, 60))
     finally:
-        if snapshot is None:
+        if snapshot is None or (not applied and not snapshot.is_file()):
             if "vrserver.exe" not in steamvr.running_processes():
                 driver.start_steamvr()
         else:

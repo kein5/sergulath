@@ -107,7 +107,7 @@ def virtual_before(record: dict) -> list[str]:
 
 
 def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: str = "",
-          *, before_write: Callable[[Path], None] | None = None) -> tuple[list[Change], Path]:
+          *, before_publish: Callable[[Path], None] | None = None) -> tuple[list[Change], Path]:
     """Write a snapshot, then the new values. Returns the changes and the snapshot file."""
     snapshot_dir = snapshot_dir or SNAPSHOTS
     data = read(path)
@@ -120,9 +120,13 @@ def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: st
         record["virtual_before"] = suspect
     temporary = snapshot.with_suffix(".tmp")
     temporary.write_text(json.dumps(record, indent=2), encoding="utf-8")
-    temporary.replace(snapshot)
-    if before_write:
-        before_write(snapshot)
+    try:
+        # A published trial must already have a reservation if the process dies.
+        if before_publish:
+            before_publish(snapshot)
+        temporary.replace(snapshot)
+    finally:
+        temporary.unlink(missing_ok=True)
     for change in done:
         put(data, change.key, change.after)
     write(data, path)

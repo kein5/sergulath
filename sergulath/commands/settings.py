@@ -5,7 +5,7 @@
   settings set KEY=VALUE ... [--restart]  Snapshot the keys, then write the new values. SteamVR
                                           must be stopped; --restart stops it through its status
                                           window first and starts it through Steam after.
-  settings restore [--snapshot FILE] [--restart]
+  settings restore [--snapshot FILE] [--restart [--timeout SECONDS]]
                                           Put back the keys of the latest (or the named) snapshot.
   settings pending                        Snapshots not restored yet (a check that did not finish).
 
@@ -19,7 +19,8 @@ Example: keep the screens on during a check, then put it back.
 
 from __future__ import annotations
 
-from pathlib import Path
+import math
+from functools import partial
 
 from .. import output
 from ..core import driver, lock, settings, steamvr
@@ -40,6 +41,7 @@ def add_arguments(parser) -> None:
     restore = sub.add_parser("restore", help="put back a snapshot's keys")
     restore.add_argument("--snapshot", help="snapshot file (default: the latest not restored)")
     restore.add_argument("--restart", action="store_true", help="stop SteamVR first and start it after")
+    restore.add_argument("--timeout", type=float, help="startup seconds per attempt with --restart (default 90)")
     restore.add_argument("--allow-virtual-before", action="store_true",
                          help="restore even a snapshot taken while a virtual headset was on (its before holds "
                               "forcedDriver null); refused otherwise")
@@ -48,8 +50,15 @@ def add_arguments(parser) -> None:
     output.add_format(pending)
 
 
-def restart_and_verify(path, changes):
-    driver.start_steamvr()
+def _start(timeout):
+    if timeout is None:
+        driver.start_steamvr()
+    else:
+        driver.start_steamvr(timeout=timeout)
+
+
+def restart_and_verify(path, changes, *, timeout=None):
+    _start(timeout)
     if not path.is_file():
         raise RuntimeError(f"settings file missing after restart: {path}")
     data = settings.read(path)
@@ -93,7 +102,10 @@ def run(args) -> int:
         return output.OK if found else output.NOT_MET
     snapshot = None
     if args.action == "restore":  # find and check it before SteamVR is stopped
-        snapshot = Path(args.snapshot) if args.snapshot else settings.latest_snapshot()
+        if args.timeout is not None and (not args.restart or not math.isfinite(args.timeout) or args.timeout <= 0):
+            output.note("--timeout requires --restart and positive finite seconds")
+            return output.USAGE
+        snapshot = args.snapshot
         held = lock.sleep_snapshot(lock.live(lock.read()))
         if held and (snapshot is None or snapshot.resolve() != held):
             output.note(f'pending sleep trial: sergulath settings restore --snapshot "{held}" --restart')
@@ -113,9 +125,12 @@ def run(args) -> int:
         if not args.restart:
             output.note(f"restore {snapshot} with --restart to verify the sleep trial's settings")
             return output.USAGE
+        if not held:
+            lock.hold("sleep", snapshot)
         try:
             driver.quit_steamvr()
-            undone = settings.restore(snapshot, verify=restart_and_verify)
+            verify = partial(restart_and_verify, timeout=args.timeout)
+            undone = settings.restore(snapshot, verify=verify)
         except (Exception, KeyboardInterrupt) as exc:
             raise RuntimeError(f"restore failed for {snapshot}: {exc}") from exc
         _emit_changes(undone, args.format, snapshot)
@@ -136,5 +151,5 @@ def run(args) -> int:
     else:
         _emit_changes(settings.restore(snapshot, allow_virtual_before=True), args.format, snapshot)
     if args.restart:
-        driver.start_steamvr()
+        _start(getattr(args, "timeout", None))
     return output.OK

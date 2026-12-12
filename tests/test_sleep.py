@@ -140,6 +140,41 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(settings.read(), self.original)
         self.assertIsNone(lock.read())
 
+    def test_interruption_before_hold_publishes_no_snapshot(self):
+        pending = []
+
+        def interrupt(label, snapshot):
+            pending.extend(settings.pending())
+            raise KeyboardInterrupt
+
+        with mock.patch.object(lock, "hold", side_effect=interrupt):
+            self.assertEqual(invoke(RUN)[0], 4)
+        self.assertEqual(pending, [])
+        self.assertEqual(settings.pending(), [])
+        self.assertEqual(settings.read(), self.original)
+        self.start.assert_called_once()
+
+    def test_unheld_recovery_is_exclusive_and_can_extend_startup_timeout(self):
+        _, saved = settings.apply({sleep.PAUSE: False}, self.path, label="sleep")
+        retry = ["settings", "restore", "--restart"]
+        for seconds in ("0", "nan", "inf"):
+            self.assertEqual(invoke([*retry, "--timeout", seconds])[0], 2)
+        with lock.steamvr("settings set"):
+            self.assertEqual(invoke(retry)[0], 4)
+        self.stop.assert_not_called()
+        results = []
+
+        def during_stop():
+            results.append(invoke([*retry, "--snapshot", str(saved)])[0])
+
+        self.stop.side_effect = during_stop
+        self.assertEqual(invoke([*retry, "--timeout", "240"])[0], 0)
+        self.assertEqual(results, [4])
+        self.stop.assert_called_once()
+        self.start.assert_called_once_with(timeout=240)
+        self.assertEqual(settings.read(), self.original)
+        self.assertIsNone(lock.read())
+
     def test_readback_mismatch_keeps_snapshot(self):
         def rewrite():
             settings.write({"power": {"turnOffScreensTimeout": 1800}}, self.path)

@@ -53,8 +53,9 @@ def _overlay_part(openvr, keys: list[str], sample: int, when: str, fmt: str) -> 
     for s in states:
         if fmt == "json":
             output.emit({"source": "overlay", "time": when, "sample": sample, **s.to_dict()}, "", "json")
+        key = s.key if s.key.isprintable() else repr(s.key)
         if not s.found:
-            parts.append(f"{s.key} not found")
+            parts.append(f"{key} not found")
             continue
         place = s.placement or {}
         if place.get("transform") == "tracked_device_relative":
@@ -65,7 +66,7 @@ def _overlay_part(openvr, keys: list[str], sample: int, when: str, fmt: str) -> 
             where += f" at {place['world_m']}"
         if place.get("head_distance_m") is not None:
             where += f" {place['head_distance_m']} m from head"
-        parts.append(f"{s.key} visible={s.visible} alpha={s.alpha:.2f} {where}")
+        parts.append(f"{key} visible={s.visible} alpha={s.alpha:.2f} {where}")
     return "; ".join(parts)
 
 

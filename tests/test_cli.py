@@ -135,6 +135,27 @@ class WatchFrameTest(unittest.TestCase):
 
 
 class WatchOverlayTest(unittest.TestCase):
+    def test_profile_control_characters_are_escaped_only_for_display(self):
+        from sergulath.core import overlay, watch
+
+        keys = ["shown\nsecond", "missing\x1b[2J"]
+        states = [overlay.OverlayState(keys[0], True), overlay.OverlayState(keys[1], False)]
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(steamvr, "background_client", _fake_client), \
+                mock.patch.object(watch, "sample_devices", return_value=[]), \
+                mock.patch.object(overlay, "capture", return_value=states) as capture:
+            path = Path(root) / "myapp.toml"
+            path.write_text('[overlays]\n"shown\\nsecond" = "first"\n"missing\\u001b[2J" = "second"')
+            argv = ["watch", "--profile", str(path), "--count", "1"]
+            code, out, err = _run(argv)
+            self.assertEqual(code, output.OK, err)
+            capture.assert_called_once_with(_FakeOpenVR, keys, read_placement=True)
+            self.assertEqual(len(out.splitlines()), 1)
+            self.assertIn(f"{keys[0]!r} visible=", out)
+            self.assertIn(f"{keys[1]!r} not found", out)
+            code, out, err = _run([*argv, "--format", "json"])
+            self.assertEqual(code, output.OK, err)
+            self.assertEqual([json.loads(line)["key"] for line in out.splitlines()], keys)
+
     def test_profile_order_missing_overlays_and_device_only_csv(self):
         from sergulath import profiles
         from sergulath.core import overlay, watch

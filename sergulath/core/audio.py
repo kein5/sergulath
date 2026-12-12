@@ -142,7 +142,6 @@ def _record_pulse(device: Device, seconds: float, during=None, start_timeout: fl
     want = int(seconds * device.rate) * device.channels * 2
     command = [_pulse_tool("parec"), f"--device={device.source}", "--raw", "--format=s16le",
                f"--rate={device.rate}", f"--channels={device.channels}", "--latency-msec=20"]
-    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     chunks: list[bytes] = []
     got = 0
     first = threading.Event()
@@ -158,21 +157,26 @@ def _record_pulse(device: Device, seconds: float, during=None, start_timeout: fl
             first.set()
         first.set()
 
-    reader = threading.Thread(target=pump, daemon=True)
-    reader.start()
-    try:
-        if not first.wait(start_timeout) or (not chunks and proc.poll() is not None):
-            error = proc.stderr.read().decode("utf-8", "replace").strip() if proc.poll() is not None else ""
-            raise RuntimeError(f"parec delivered nothing from {device.source}" + (f": {error[:200]}" if error else ""))
-        if during:
-            during()
-        reader.join(seconds + 5.0)
-    finally:
-        proc.terminate()
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        reader = threading.Thread(target=pump, daemon=True)
         try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+            reader.start()
+            if not first.wait(start_timeout) or (not chunks and proc.poll() is not None):
+                error = proc.stderr.read().decode("utf-8", "replace").strip() if proc.poll() is not None else ""
+                raise RuntimeError(f"parec delivered nothing from {device.source}" + (f": {error[:200]}" if error else ""))
+            if during:
+                during()
+            reader.join(seconds + 5.0)
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            # EOF releases a pending read before Popen closes both pipes.
+            if reader.ident is not None:
+                reader.join()
     return b"".join(chunks)[:want]
 
 

@@ -130,16 +130,17 @@ class LeaseTest(unittest.TestCase):
                 self.assertEqual(len(lock.read()["pids"]), 2)
             self.assertEqual(len(lock.read()["pids"]), 1)
 
-    def test_driver_free_hmd_wrapper_only_delegates_to_inherited_driver_run(self):
-        child = [sys.executable, "-c", "from sergulath.core import lock\nwith lock.steamvr('driver run'): pass"]
-        with lock.steamvr("hmd run"):
-            with mock.patch.dict(os.environ, SERGULATH_RUN_TOKENS=""), self.assertRaises(lock.Busy):
-                lock.acquire("driver run")
-            subprocess.run(child, check=True, timeout=10)
-            with self.assertRaises(lock.Busy):
-                lock.acquire("hmd off")
-        with lock.steamvr("hmd run --with-driver"), self.assertRaises(lock.Busy):
-            lock.acquire("driver run")
+    def test_driver_free_hmd_wrapper_only_delegates_to_inherited_driver_commands(self):
+        for command in ("driver run", "driver register", "driver unregister"):
+            child = [sys.executable, "-c", f"from sergulath.core import lock\nwith lock.steamvr({command!r}): pass"]
+            with self.subTest(command=command), lock.steamvr("hmd run"):
+                with mock.patch.dict(os.environ, SERGULATH_RUN_TOKENS=""), self.assertRaises(lock.Busy):
+                    lock.acquire(command)
+                subprocess.run(child, check=True, timeout=10)
+                with self.assertRaises(lock.Busy):
+                    lock.acquire("hmd off")
+            with lock.steamvr("hmd run --with-driver"), self.assertRaises(lock.Busy):
+                lock.acquire(command)
 
     def test_only_inherited_run_wrappers_allow_child_suite(self):
         child = [sys.executable, "-c", "from sergulath.core import lock\nwith lock.steamvr('suite run'): pass"]

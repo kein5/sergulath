@@ -325,9 +325,9 @@ def acquire(command: str, token: str | None = None) -> dict:
                 raise Busy(lease)
             wrapper = lease.get("hmd_wrapper_pid")
             if wrapper is not None:
-                # A driver-free wrapper can delegate to a synchronous driver run.
+                # Only inherited driver commands may change registration inside a driver-free HMD run.
                 parents = os.environ.get("SERGULATH_RUN_TOKENS", "").split()
-                if command != "driver run" or lease["tokens"].get(str(wrapper)) not in parents:
+                if not command.startswith("driver ") or lease["tokens"].get(str(wrapper)) not in parents:
                     raise Busy(lease)
             key = "hmd_wrapper_pid" if command == "hmd run" else "registration_pid"
             lease[key] = os.getpid()

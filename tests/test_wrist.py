@@ -392,6 +392,23 @@ class WristTest(unittest.TestCase):
         self.assertEqual(commands[-4:-2], [["sergulath", "steamvr", "stop"], ["sergulath", "steamvr", "start"]])
         self.assertFalse(any(cmd in commands for cmd in self.plan.phases["virtual"].teardown))
 
+    def test_registration_before_first_off_uses_the_active_snapshot(self):
+        register = ["sergulath", "driver", "register"]
+        case = next(c for c in self.plan.cases if c.id == "E16")
+        case.steps = [suite.Step(run=register)]
+        self.plan.phases["virtual"].setup = [["sergulath", "hmd", "on"]]
+        self.snapshot.side_effect = [None, Path("ours"), Path("ours")]
+        calls = []
+
+        def run(step, log):
+            if step.run in (register, ["sergulath", "hmd", "off"]):
+                calls.append(step.expected_hmd)
+            return suite.StepResult(step.run, 0, True)
+
+        with patch.object(suite, "run_step", run):
+            suite.run_suite(self.plan, only=["E16"])
+        self.assertEqual(calls, ["ours", "ours"])
+
     def test_registration_after_off_is_cleaned_up_without_taking_another_session(self):
         off = ["sergulath", "hmd", "off"]
         register = ["sergulath", "driver", "register"]

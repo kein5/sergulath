@@ -356,8 +356,9 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
 
     def execute(step):
         nonlocal hmd_snapshot, uses_hmd, restored_hmd, registered_here
-        if active and restored_hmd and invokes(step.run, "driver", "register") and not driver.is_registered():
-            step.expected_hmd = restored_hmd.name
+        session = hmd_snapshot or restored_hmd
+        if active and session and invokes(step.run, "driver", "register") and not driver.is_registered():
+            step.expected_hmd = session.name
             try:
                 return run_step(step, log)
             finally:

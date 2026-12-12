@@ -130,11 +130,14 @@ class RegistrationTest(unittest.TestCase):
         self.assertEqual(_run("hmd on --with-driver".split())[0], 0)
         self.stop.side_effect = [KeyboardInterrupt, None]
         self.assertEqual(_run(["hmd", "off"])[0], 4)
-        self.assertEqual(_run(["hmd", "off"])[0], 0)
+        code, _, err = _run(["hmd", "off"])
+        self.assertEqual(code, 4, err)
+        self.assertIn("driver remains registered", err)
+        self.assertFalse(settings.pending())
         self.remove.assert_not_called()
 
     def test_mismatched_or_old_receipt_never_authorizes_removal(self):
-        for key, value in (("owner", "other"), ("session", "other"), ("path", "other"),
+        for key, value in (("owner", "other"), ("session", "other"), ("path", "other"), ("registry", "other"),
                            ("added", None), ("present_before", True), ("spent", None)):
             self.present = False
             self.assertEqual(_run("hmd on --with-driver".split())[0], 0)
@@ -176,5 +179,24 @@ class RegistrationTest(unittest.TestCase):
         self.assertEqual(_run("hmd on --with-driver".split())[0], 0)
         self.remove.side_effect = RuntimeError("unknown removal result")
         self.assertEqual(_run(["hmd", "off"])[0], 4)
-        self.assertEqual(_run(["hmd", "off"])[0], 0)
+        code, _, err = _run(["hmd", "off"])
+        self.assertEqual(code, 4, err)
+        self.assertIn("driver remains registered", err)
+        self.assertFalse(settings.pending())
         self.remove.assert_called_once()
+
+    def test_registries_have_independent_receipts(self):
+        with patch.dict(os.environ, VR_PATHREG_OVERRIDE="registry-a"):
+            self.assertEqual(_run("hmd on --with-driver".split())[0], 0)
+            original = registration.receipt()
+            data = original.read_bytes()
+            with patch.dict(os.environ, VR_PATHREG_OVERRIDE="registry-b"):
+                self.present = False
+                self.assertNotEqual(registration.receipt(), original)
+                self.assertEqual(_run("driver run -- child".split())[0], 0)
+                self.assertFalse(self.present)
+                self.assertEqual(original.read_bytes(), data)
+            self.present = True
+            self.assertEqual(_run(["hmd", "off"])[0], 0)
+            self.assertFalse(self.present)
+        self.assertEqual(self.remove.call_count, 2)

@@ -134,7 +134,7 @@ def switch_off(*, expected: str = "", deferred: bool = True, remove_driver: bool
         restored = settings.clean_restored(LABEL)
         if restored:
             target = restored.with_name(restored.name.removesuffix(".restored.json") + ".json")
-    owned = False
+    owned = None
     error = None
     if target and remove_driver:
         try:
@@ -148,12 +148,12 @@ def switch_off(*, expected: str = "", deferred: bool = True, remove_driver: bool
         undone = settings.restore(snapshot)
     universes = [chaperone.restore_universe(p) for p in reversed(chaperone.universe_pending(label=LABEL))]
     try:
-        if owned and driver.is_registered():
-            driver.unregister()
+        if owned:
+            registration.remove(owned)
     finally:
         driver.start_steamvr()
     if error:
-        raise error
+        raise RuntimeError(f"HMD settings recovery finished, but {error}") from error
     lock.unhold(LABEL)
     return undone, universes
 

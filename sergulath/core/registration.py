@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 from . import driver, lock
 
 
+def _registry() -> str:
+    return os.path.normcase(str(driver.openvr_paths_file().resolve()))
+
+
 def receipt() -> Path:
-    key = hashlib.sha256(str(driver.STAGE).encode()).hexdigest()
+    target = [os.path.normcase(str(driver.STAGE)), _registry()]
+    key = hashlib.sha256(json.dumps(target).encode()).hexdigest()
     return lock.state_dir() / f"registration-{key}.json"
 
 
@@ -28,7 +34,7 @@ def _write(record: dict) -> None:
 
 
 def _identity(session: str) -> dict:
-    return {"path": str(driver.STAGE), "owner": lock.owner(), "session": session}
+    return {"path": str(driver.STAGE), "registry": _registry(), "owner": lock.owner(), "session": session}
 
 
 def add(session: str) -> dict:
@@ -47,7 +53,7 @@ def hand_over(added: dict) -> None:
     _write({**added, "deferred": True})
 
 
-def claim(session: str, *, deferred: bool = False, optional: bool = False) -> bool:
+def claim(session: str, *, deferred: bool = False, optional: bool = False) -> dict | None:
     """Spend the receipt before recovery starts, even if shutdown is interrupted."""
     try:
         record = json.loads(receipt().read_text(encoding="utf-8"))
@@ -55,14 +61,27 @@ def claim(session: str, *, deferred: bool = False, optional: bool = False) -> bo
         record = None
     if not isinstance(record, dict) or any(record.get(k) != v for k, v in _identity(session).items()):
         if optional:
-            return False
+            return None
         raise RuntimeError("driver registration ownership unknown; check `sergulath driver status`")
     if record.get("spent") is True:
-        return False
+        if record.get("removed") is not True and driver.is_registered():
+            raise RuntimeError("driver remains registered after incomplete recovery. "
+                               "Check `sergulath driver status` and verify ownership before manual removal")
+        return None
     if (record.get("spent") is not False or record.get("present_before") is not False or record.get("added") is not True
             or record.get("deferred") is not deferred):
         raise RuntimeError("driver registration unconfirmed; check `sergulath driver status`")
     # Consume before touching vrpathreg. An interrupted remove must never be
     # replayed against a later registration of the same folder.
-    _write({**record, "spent": True})
-    return True
+    spent = {**record, "spent": True}
+    _write(spent)
+    return spent
+
+
+def remove(claimed: dict) -> None:
+    """Only mark removal complete after absence has been verified."""
+    if claimed["registry"] != _registry():
+        raise RuntimeError("OpenVR registration file changed during recovery")
+    if driver.is_registered():
+        driver.unregister()
+    _write({**claimed, "removed": True})

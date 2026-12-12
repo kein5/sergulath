@@ -120,8 +120,9 @@ def run(args) -> int:
     def recover(interrupted):
         if interrupted:
             raise RuntimeError("interrupted, leaving registration in place")
-        if registration.claim(session) and driver.is_registered():
-            driver.unregister()
+        owned = registration.claim(session)
+        if owned:
+            registration.remove(owned)
         if args.restart:
             output.note("restarting SteamVR without the driver")
             driver.restart_steamvr()

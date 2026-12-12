@@ -52,6 +52,10 @@ sergulath watch --csv records/watch.csv
 # 同じ記録に加えて、Steam Frame が自分の画面（「プレイエリア外」のカメラの画面など）を出しているかも SSH で読む
 sergulath watch --frame
 
+# 1 回分を保存し、後からオフラインで集計する。PC 側だけを記録する場合は --frame を外す
+sergulath watch --frame --format json > watch.jsonl
+sergulath watch summary --input watch.jsonl
+
 # アプリのオーバーレイの有無、表示、透明度、幅を表示する。--save を付けると画素も PNG で保存する
 sergulath overlay --profile astarot --save records/overlays
 # --placement：各オーバーレイが何に付いているか（頭、どちらの手、部屋）と、その結果どこにあるか
@@ -77,7 +81,11 @@ sergulath caption sample stop               # サンプルを止め、設定の�
 
 仕組み：アプリの実行ファイルをもう一度起動すると、動いているアプリに引き継がれ、そのアプリがメイン画面を出します（アプリは1つのまま）。そのあと、Windows の UI Automation（Linux では AT-SPI）でボタンをアクセシビリティ上の名前で押します。名前はプロファイルに UI の言語ごとに書いてあります（ASTAROT は `[ui.ja]`）。名前はまずメイン画面で探し、なければアプリのほかのウィンドウ（`[app.other_windows]`）で探します。ASTAROT 0.7.0-beta.3 からは、設定が「ASTAROTの設定」という別のウィンドウで開きます。`caption sample stop` と `app home` は、そのウィンドウを「設定を閉じる」ボタンで閉じます。サンプルはアプリ自身の機能で、設定のページを開いている間、字幕を1秒ごとに送ります。設定は変えません。`caption check` は字幕のオーバーレイが表示中で、透明でなく（字幕は最後の行から数秒で消えます）、描かれているかを読みます。VR表示に字幕が映るのは、ヘッドセットが位置を出している間だけです。机に置いた Steam Frame は位置を見失って VR表示が一色になり、`--view` はそれを空の画像として記録します。誰もかぶらずに字幕を見るには、仮想のヘッドセットの映像から切り出します（[人がかぶらない確認](#人がかぶらない確認)）。
 
-`watch`、`overlay`、`profiles`、`caption check` は読み取りだけをします。`caption sample` はアプリ自身のサンプルのボタンを押します。`watch` と `overlay` はすでに動いている SteamVR（`vrserver` と `vrcompositor`）にバックグラウンドの OpenVR クライアントとしてつなぎます。
+`watch`、`overlay`、`profiles`、`caption check` は読み取りだけをします。`caption sample` はアプリ自身のサンプルのボタンを押します。計測時の `watch` と `overlay` は、起動済みの SteamVR にバックグラウンドの OpenVR クライアントとして接続します。`watch summary` は保存済みの JSON Lines ファイルだけを読みます。UTF-8 と BOM 付き UTF-16 に対応し、Windows PowerShell 5.1 でリダイレクトした記録も読めます。CSV には Frame とオーバーレイの追加行が入りません。
+
+HMD の `pose_valid=false` が続く区間ごとに、最初と最後の標本番号と時刻を表示します。どの出力元の行も含めて、0 から記録上の最大番号までのうち、HMD 行のない番号を欠測と数え、そこで区間を切ります。末尾に全行が欠けた標本がいくつあるかは推定できません。機器が 1 台もないときは、計測時の `watch` が追加行に番号 0 と空の時刻を付けるため、複数回分が同じ番号にまとまります。スタンバイと Frame の取得失敗（SSH、初期化、インターフェース取得のエラー）は標本番号ごとにそれぞれ 1 回まで数えます。個別のオーバーレイが見つからない場合は取得失敗に含めません。同時に起きた事象の因果関係は推定しません。
+
+`--format json` では区間ごとに `invalid_pose` を 1 行ずつ出し、最後に `summary` を 1 行出します。終了コードは 0 が集計完了、1 が HMD 標本なし、2 が不正形式（途中で切れた JSON 行を含む）、4 がファイル障害です。
 
 記録には部屋やデスクトップ、ファイルの名前が写ることがあります。`records/` は git の管理から外しています。
 

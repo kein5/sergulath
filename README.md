@@ -52,6 +52,10 @@ sergulath watch --csv records/watch.csv
 # The same, plus whether a Steam Frame is showing its own screens (over SSH; e.g. the outside-the-play-space camera view)
 sergulath watch --frame
 
+# Save one session, then summarize it offline. Omit --frame for a PC-only recording.
+sergulath watch --frame --format json > watch.jsonl
+sergulath watch summary --input watch.jsonl
+
 # An app's overlays: found, shown, alpha, width; --save also writes their pixels as PNG
 sergulath overlay --profile astarot --save records/overlays
 # --placement: what each overlay follows (headset, which hand, the room) and where that puts it
@@ -77,7 +81,11 @@ sergulath caption sample stop               # stop the sample and close the sett
 
 How it works: a second start of the app's executable hands over to the running app, which shows its main window (the app stays single). The buttons are then pressed through Windows UI Automation (on Linux, AT-SPI) by their accessible names, which the profile lists per UI language (`[ui.ja]` for ASTAROT). Each name is looked for in the main window first, then in the app's other windows (`[app.other_windows]`): from ASTAROT 0.7.0-beta.3 the settings open in a window of their own, "ASTAROTの設定", which `caption sample stop` and `app home` close with its "設定を閉じる" button. The sample is the app's own: it sends a caption once a second while the settings page stays open, and changes no setting. `caption check` reads the caption overlay: shown, not transparent (a caption fades out a few seconds after the last line) and drawn. The VR View shows the caption only while the headset tracks; a Steam Frame left on a desk loses tracking and the view turns one flat colour, which `--view` records as blank. To see a caption with nobody wearing a headset, cut it out of the virtual headset's image (see [Checks nobody wears](#checks-nobody-wears)).
 
-`watch`, `overlay`, `profiles` and `caption check` only read; `caption sample` presses the app's own sample button. `watch` and `overlay` connect to a SteamVR that already runs (`vrserver` and `vrcompositor`) as a background OpenVR client.
+`watch`, `overlay`, `profiles` and `caption check` only read; `caption sample` presses the app's own sample button. Live `watch` and `overlay` connect to a running SteamVR as background OpenVR clients. `watch summary` reads only the saved JSON Lines file. It accepts UTF-8 and BOM-marked UTF-16, including redirected output from Windows PowerShell 5.1. CSV lacks the extra Frame and overlay rows.
+
+The summary lists consecutive HMD `pose_valid=false` samples with inclusive sample numbers and times. A missing HMD breaks a run. Missing samples count from 0 through the last number seen in any source. A completely absent tail cannot be inferred. When no devices are present, live `watch` labels auxiliary rows with sample 0 and an empty time, so repeated such rounds share one number. Standby and Frame probe failures (SSH, initialization or interface errors) count independently, once per sample number. A missing individual overlay does not count as a probe failure. Coincidence does not establish cause.
+
+With `--format json`, each `invalid_pose` row gives one run, followed by a single `summary` row. Exit codes are 0 for success, 1 for no HMD samples, 2 for malformed input (including a truncated JSON line) and 4 for a file error.
 
 Records can show a room, a desktop or file names; `records/` is ignored by git.
 

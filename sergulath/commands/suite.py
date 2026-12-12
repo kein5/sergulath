@@ -21,6 +21,7 @@ suites are in suites/.
 
 from __future__ import annotations
 
+import argparse
 import re
 from pathlib import Path
 
@@ -59,18 +60,37 @@ def _recorder(folder: Path):
     return log
 
 
+class _PreviewParser(argparse.ArgumentParser):
+    """Never print child arguments, show help or exit while inspecting a command."""
+
+    def error(self, message):
+        raise ValueError("invalid command")
+
+    def print_help(self, file=None):
+        raise ValueError("help requested")
+
+
 def _operation(argv: list[str]) -> tuple[str, str | None]:
+    from . import COMMANDS
+
     # External commands can take arbitrary positional text. Only show the executable name.
-    if argv[0] != "sergulath" or len(argv) < 2 or argv[1].startswith("-"):
+    if argv[0] != "sergulath":
         return re.split(r"[/\\]", argv[0])[-1], None
-    command = argv[1]
-    if len(argv) < 3 or argv[2].startswith("-") or command in ("logs", "profiles", "soak", "watch"):
-        return command, None
-    action = argv[2]
-    states = {("caption", "sample"): ("start", "stop"), ("controller", "dashboard"): ("status", "close")}
-    if len(argv) > 3 and argv[3] in states.get((command, action), ()):
-        action += " " + argv[3]
-    return command, action
+    command = next((c for c in COMMANDS if len(argv) > 1 and c.NAME == argv[1]), None)
+    if command is None:
+        return "sergulath", None
+    parser = _PreviewParser(prog=command.NAME)
+    command.add_arguments(parser)
+    try:
+        args = parser.parse_args(argv[2:])
+    except ValueError:
+        return command.NAME, None
+    action = getattr(args, "action", None)
+    if (command.NAME, action) == ("caption", "sample"):
+        action += " " + args.state
+    if (command.NAME, action) == ("controller", "dashboard"):
+        action += " " + args.dashboard_action
+    return command.NAME, action
 
 
 def _plan(suite: core.Suite, args) -> int:

@@ -340,6 +340,27 @@ class SuitePlanTest(unittest.TestCase):
         with mock.patch.object(suite, "select", side_effect=RuntimeError("failed")):
             self.assertEqual(_run(self.command)[0], output.FAILED)
 
+    def test_operation_names_follow_parent_options_and_hide_unknown_values(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "operations.toml"
+            path.write_text("""
+[suite]
+setup = [["sergulath", "app", "--profile", "private.toml", "stop"]]
+teardown = [["sergulath", "app", "--profile=private.toml", "start"]]
+reset = [["sergulath", "app", "private"], ["sergulath", "private"], ["sergulath", "app", "--help"]]
+""", encoding="utf-8")
+            for fmt in ("json", "text"):
+                code, out, err = _run(["suite", "plan", "--cases", str(path), "--format", fmt])
+                self.assertEqual(code, output.OK)
+                self.assertNotIn("private", out + err)
+                self.assertNotIn("usage:", out + err)
+                if fmt == "json":
+                    rows = [json.loads(line) for line in out.splitlines()]
+                    self.assertEqual([r["action"] for r in rows[:-1]], ["stop", "start", None, None, None])
+                else:
+                    self.assertIn("app stop", out)
+                    self.assertIn("app start", out)
+
     def test_arguments_are_private_and_slow_takes_precedence(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "demo.toml"

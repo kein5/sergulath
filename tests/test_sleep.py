@@ -206,9 +206,9 @@ class SleepTest(unittest.TestCase):
         _, first = settings.apply({sleep.SCREEN: 600}, self.path)
         acquire = lock.acquire
 
-        def intervening_change(command):
+        def intervening_change(command, token=None):
             settings.apply({sleep.SCREEN: 900}, self.path)
-            return acquire(command)
+            return acquire(command, token)
 
         with mock.patch.object(lock, "acquire", side_effect=intervening_change):
             self.assertEqual(invoke(["settings", "restore"])[0], 0)

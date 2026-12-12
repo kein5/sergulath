@@ -23,7 +23,8 @@ import json
 import os
 import sys
 import time
-from contextlib import contextmanager
+import uuid
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from . import host
@@ -145,24 +146,63 @@ def read() -> dict | None:
         return None
 
 
+def _try_lock(file) -> bool:
+    """Nonblocking exclusive lock, released by closing the file or process exit."""
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError as exc:
+        if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+            raise
+        return False
+
+
+def _command_file(token: str) -> Path:
+    return state_dir() / f"command-{uuid.UUID(hex=token).hex}.lock"
+
+
+def _command_active(token: str) -> bool | None:
+    """A reused PID cannot inherit the previous command's OS lock."""
+    try:
+        with _command_file(token).open("r+b") as file:
+            return not _try_lock(file)
+    except (OSError, ValueError):
+        return None
+
+
 def live(lease: dict | None) -> dict | None:
     """The lease with dead pids and spent holds dropped, or None when nothing is left."""
     if not lease:
         return None
     pids = []
     uncertain = []
+    tokens = lease.get("tokens", {})
     starts = lease.get("starts", {})
     for pid in lease.get("pids", []):
         running, start = _process(int(pid))
         recorded = starts.get(str(pid))
-        if running and (not recorded or not start or recorded == start):
-            pids.append(pid)
-            if not start or not recorded:
+        if not running or (recorded and start and recorded != start):
+            continue
+        if not recorded or not start:
+            token = tokens.get(str(pid))
+            active = _command_active(token) if token else None
+            if active is False:
+                continue
+            if active is None:
                 uncertain.append(pid)
+        pids.append(pid)
     holds = [h for h in lease.get("holds", []) if h.get("snapshot") and Path(h["snapshot"]).is_file()]
     if not pids and not holds:
         return None
     return {**lease, "pids": pids, "holds": holds, "unverified_pids": uncertain,
+            "tokens": {str(pid): tokens[str(pid)] for pid in pids if str(pid) in tokens},
             "starts": {str(pid): starts[str(pid)] for pid in pids if str(pid) in starts}}
 
 
@@ -197,21 +237,8 @@ def _guard():
     # Never unlink the OS lock file: waiters must all lock the same file.
     with (folder / (LEASE_NAME + ".lock")).open("a+b") as mutex:
         mutex.seek(0)
-        while True:
-            try:
-                if sys.platform == "win32":
-                    import msvcrt
-
-                    msvcrt.locking(mutex.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-
-                    fcntl.flock(mutex, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except OSError as exc:
-                if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
-                    raise
-                _wait_for_guard(deadline)
+        while not _try_lock(mutex):
+            _wait_for_guard(deadline)
         with _legacy_guard(folder / (LEASE_NAME + ".guard"), deadline):
             yield
 
@@ -242,10 +269,11 @@ def _legacy_guard(guard: Path, deadline: float):
         guard.rmdir()
 
 
-def acquire(command: str) -> dict:
+def acquire(command: str, token: str | None = None) -> dict:
     me = owner()
     with _guard():
-        lease = live(read())
+        previous = read()
+        lease = live(previous)
         # A pending trial reserves the runtime for a single recovery, even within one folder.
         # Keep recovery exclusive through the rename, when the hold itself disappears.
         if lease:
@@ -264,8 +292,17 @@ def acquire(command: str) -> dict:
         pid = os.getpid()
         lease["pids"] = [*lease["pids"], pid]
         lease.setdefault("starts", {})[str(pid)] = _process(pid)[1]
+        if token:
+            lease.setdefault("tokens", {})[str(pid)] = token
         lease["command"] = command
         _write(lease)
+        # Commands killed without cleanup leave an unlocked marker. Retire it
+        # only after its token has been removed from the persisted lease.
+        old = set((previous or {}).get("tokens", {}).values())
+        for stale in old.difference(lease.get("tokens", {}).values()):
+            with suppress(OSError, ValueError):
+                if _command_active(stale) is False:
+                    _command_file(stale).unlink()
         return lease
 
 
@@ -282,11 +319,22 @@ def release() -> None:
 @contextmanager
 def steamvr(command: str):
     """Hold the lease while a command changes SteamVR; raises Busy when another owner has it."""
-    acquire(command)
+    token = uuid.uuid4().hex
+    path = _command_file(token)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    file = path.open("x+b")
     try:
-        yield
+        with file:
+            if not _try_lock(file):
+                raise RuntimeError("cannot lock command marker")
+            acquire(command, token)
+            try:
+                yield
+            finally:
+                release()
     finally:
-        release()
+        with suppress(OSError):
+            path.unlink()
 
 
 def _hold_record(label: str, snapshot: Path) -> dict:
@@ -337,14 +385,15 @@ def force_release() -> tuple[dict | None, Path | None]:
         # A delayed operator action must not evict a new trial or recovery.
         saved = sleep_snapshot(current)
         if current and (saved or current.get("command") in ("sleep run", "sleep restore")):
-            if any(pid not in current["unverified_pids"] for pid in current["pids"]):
+            if any(pid not in current["unverified_pids"] or str(pid) in current["tokens"]
+                   for pid in current["pids"]):
                 raise Busy(current)
             if saved:
                 if not current["pids"]:
                     raise Busy(current)
                 # Never expose an unreserved interval between clearing stale PIDs
                 # and retrying the verified restore, even for the original owner.
-                _write({**current, "pids": [], "starts": {}})
+                _write({**current, "pids": [], "starts": {}, "tokens": {}})
                 return {**current, "holds": []}, saved
         _write(None)
         return lease, None

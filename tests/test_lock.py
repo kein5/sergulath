@@ -80,6 +80,25 @@ class LeaseTest(unittest.TestCase):
             self.assertEqual(_run(["lock", "release", "--force"])[0], 4)
         self.assertIsNone(lock.read())
 
+    def test_unknown_identity_does_not_allow_force_during_recovery(self):
+        snapshot = Path(self.dir.name) / "test-sleep.json"
+        snapshot.touch()
+        lock.hold("sleep", snapshot)
+        with mock.patch.object(lock, "_process", return_value=(True, None)):
+            with lock.steamvr("settings restore"):
+                self.assertEqual(_run(["lock", "release", "--force"])[0], 4)
+                with self.assertRaises(lock.Busy):
+                    lock.acquire("settings restore")
+
+    def test_crashed_command_with_inaccessible_reused_pid_releases_os_lock(self):
+        for command in ("settings set", "sleep run"):
+            with self.subTest(command=command):
+                script = ("from sergulath.core import lock\nimport os\n"
+                          f"with lock.steamvr({command!r}): os._exit(0)")
+                subprocess.run([sys.executable, "-c", script], check=True, timeout=10)
+                with mock.patch.object(lock, "_process", return_value=(True, None)):
+                    self.assertIsNone(lock.live(lock.read()))
+
     def test_inaccessible_pid_is_reported_as_unverified(self):
         lock._write({"owner": "B", "command": "settings set", "pids": [123], "starts": {"123": "old"}})
         with mock.patch.object(lock, "_process", return_value=(True, None)):

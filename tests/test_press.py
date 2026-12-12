@@ -364,12 +364,48 @@ class WristTest(unittest.TestCase):
     def test_interrupted_clustered_python_options(self):
         self.check_interrupted_off(["python", "-uW", "ignore", "-m", "sergulath", "hmd", "off"])
 
+    def test_interrupted_view_setup_preserves_preexisting_snapshot(self):
+        old = Path("existing-view.json")
+        self.snapshot.side_effect = [old, old]
+        commands = []
+
+        def run(step, log):
+            commands.append(step.run)
+            if step.run[1:] == ["view", "open"]:
+                raise KeyboardInterrupt
+            return suite.StepResult(step.run, 0, True)
+
+        with patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt):
+            suite.run_suite(self.plan, only=["E22"])
+        self.assertNotIn(["sergulath", "view", "close"], commands)
+        self.assertEqual(commands[-2:], self.plan.teardown)
+
+    def test_interrupted_boundary_restore_retries_only_same_pending_snapshot(self):
+        apply = ["sergulath", "chaperone", "apply", "--size", "2", "2"]
+        restore = ["sergulath", "chaperone", "restore"]
+        self.plan.phases["vrview"] = suite.Phase([apply], [restore])
+        ours = Path("ours.json")
+        for after, count in (([ours], 2), ([], 1), ([Path("another.json")], 1)):
+            commands = []
+
+            def run(step, log):
+                commands.append(step.run)
+                if step.run == restore and commands.count(restore) == 1:
+                    raise KeyboardInterrupt
+                return suite.StepResult(step.run, 0, True)
+
+            with (patch.object(suite.chaperone, "pending", side_effect=[[], [ours], after]),
+                  patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt)):
+                suite.run_suite(self.plan, only=["E22", "E25"], slow=True)
+            self.assertEqual(commands.count(restore), count)
+            self.assertEqual(commands[-2:], self.plan.teardown)
+
     def test_interrupted_view_close_during_phase_transition(self):
         close = ["sergulath", "view", "close"]
         snapshot = suite.settings.SNAPSHOTS / "test-view.json"
         for consumed in (False, True):
             commands = []
-            self.snapshot.side_effect = [snapshot, None if consumed else snapshot]
+            self.snapshot.side_effect = [None, snapshot, None if consumed else snapshot]
             if consumed:
                 snapshot.with_suffix(".restored.json").touch()
 

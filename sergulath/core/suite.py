@@ -400,18 +400,33 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
             registered_here = False
         return outcome
 
+    def pending_boundary():
+        pending = chaperone.pending()
+        return pending[-1] if pending else None
+
     def cleanup(commands, kind, label, **context):
         interrupted = False
         pending_restore = []
         ok = True
         for argv in commands:
-            view_close = kind == "phase_teardown" and invokes(argv, "view", "close")
-            view_snapshot = settings.latest_snapshot(label="view") if view_close else None
+            view_snapshot = boundary = None
+            if kind == "phase_teardown":
+                if invokes(argv, "view", "close"):
+                    view_snapshot = settings.latest_snapshot(label="view")
+                    if protect_view and (not view_snapshot or view_snapshot == previous_view):
+                        continue
+                elif invokes(argv, "chaperone", "restore"):
+                    boundary = pending_boundary()
+                    if protect_boundary and (not boundary or boundary == previous_boundary):
+                        continue
             try:
                 problem = _run_all([argv], execute)
             except KeyboardInterrupt:
                 interrupted = True
                 if kind == "phase_teardown" and hmd_snapshot and invokes(argv, "hmd", "off"):
+                    pending_restore.append(argv)
+                elif boundary and pending_boundary() == boundary:
+                    # chaperone marks its snapshot restored only after restarting.
                     pending_restore.append(argv)
                 elif view_snapshot:
                     current = settings.latest_snapshot(label="view")
@@ -487,9 +502,15 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                 if case.phase:
                     hmd_snapshot = restored_hmd = None
                     registered_here = False
-                    uses_hmd = any(invokes(argv, "hmd", "on") for argv in suite.phases[case.phase].setup)
+                    setup = suite.phases[case.phase].setup
+                    uses_hmd = any(invokes(argv, "hmd", "on") for argv in setup)
+                    # A no-op or interrupted open must not consume an earlier session's hold.
+                    protect_view = any(invokes(argv, "view", "open") for argv in setup)
+                    protect_boundary = any(invokes(argv, "chaperone", "apply") for argv in setup)
+                    previous_view = settings.latest_snapshot(label="view") if protect_view else None
+                    previous_boundary = pending_boundary() if protect_boundary else None
                     active = case.phase  # teardown is owed even if setup is interrupted
-                    problem = _run_all(suite.phases[active].setup, execute)
+                    problem = _run_all(setup, execute)
                     if problem:
                         failed_phase = case.phase
                         problems.append(f"setup of {case.phase}: {problem}")

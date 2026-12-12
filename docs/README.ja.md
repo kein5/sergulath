@@ -203,6 +203,31 @@ sergulath suite run  --cases suites/astarot-e2e.toml --only E16
 
 まだ人が要るもの：かぶって位置が取れているヘッドセット（VR表示の字幕、待機からの復帰）、ヘッドセットを持ち上げること（追跡が戻るか）、単体で動くヘッドセットが自分で描く画面。
 
+## SteamVR の電源設定を一時的に変える
+
+SteamVR の消灯を遅らせる、または待機中の描画停止を避けるための試験です。消費電力が増える可能性があります。**消灯した Frame を PC から確実に再点灯させることはできません。** Frame 本体や OS の設定は変更しません。ミラーの更新、追跡の回復、本体の点灯は別々に確認します。
+
+実機を選んで SteamVR を起動し、他の作業を終了して未復元の変更を戻します。まず通常の状態を記録し、次の二つの変更を一つずつ試します。両方の指定もできます。
+
+```sh
+sergulath sleep status --format json
+sergulath sleep run --duration 900 --screen-timeout 1800 --restart --format json
+sergulath sleep run --duration 900 --keep-rendering --restart --format json
+sergulath sleep wait --timeout 30 --format json
+```
+
+- `status` はファイル上の設定値と復元待ちの写しを読み取ります。キーがない場合（`{"__absent__": true}`）は実効既定値が不明です。
+- `run` は SteamVR の利用権を占有し、仮想 HMD の使用中は開始しません。SteamVR を停止し、指定したキーだけを保存して変更し、Steam 経由で再開します。`--screen-timeout` は `power.turnOffScreensTimeout` の秒数、`--keep-rendering` は `power.pauseCompositorOnStandby=false` を指定します。時間は正の有限値で指定します。`--duration` は再開・読み戻し後の試験秒数です。前後の再起動時間は別にかかります。終了時や Ctrl+C では停止後に同じ写しから元の値に戻し、元々ないキーを削除し、再開して読み戻します。終了 0 は試験と復元の完了を示します。
+- `wait` は入力を送らず、HMD の接続、姿勢の有効性、追跡 `running_ok`、活動 `user_interaction` がそろえば初回の観測でも終了 0、時間切れは 1 です。本体の点灯は `unknown` のままです。使い方の誤りは 2、必要な SteamVR の未起動は 3、競合・中断・復元失敗は 4 です。
+
+強制終了や復元失敗の後は、元の作業フォルダーで `sergulath lock status`、`sergulath sleep status`、`sergulath settings pending` を確認します。`lock status` の `unverified_pids` は元のプロセスかどうか確認できない PID です。利用権は維持されます。強制解除を検討する前にプロセスと元の作業状況を確認してください。最初の停止時に写しを保存する前に強制終了した場合、試験によるキーの変更はありません。復元待ちがなく SteamVR が停止していれば、`sergulath steamvr start` で起動します。
+
+全セッションで現行版の CLI を使います。旧版の `.guard` ファイルが残っていると表示された場合は、すべての SERGULATH を終了し、使用中でないことを確認してから、表示されたファイルだけを削除して現行版で再試行します。実行中と確認できたコマンドは `lock release --force` でも解除できません。現行版は実行中に OS のファイルロックを保持し、PID が再利用されても終了した処理を識別します。実行中の印がない旧形式の利用権では、元のプロセスの終了を確認してからこのコマンドで未確認の PID だけを外せます。復旧用の予約は残り、外せる PID がなければ終了 4 になります。復元には元の所有者（設定していた場合は同じ `SERGULATH_OWNER`）を使います。
+
+復元待ちの間は、同じフォルダーからの二重復元を含め、他の変更を利用権で防ぎます。試験プロセスの終了を確認し、標準エラーに出た **その試験の写しのパス** を使って `sergulath settings restore --snapshot "FILE" --restart` を実行し、再度状態を確認します。起動に90秒以上かかる場合は、復元コマンドに `--timeout 240` を追加すると、1回の起動を4分まで待てます。写しは元の場所に残してください。復旧時は所有者、写しと設定ファイルのパス、対象キーを確認します。開発初期の写しには所有者情報がありません。予約も失われた場合は元の records/settings フォルダーにある出所の確かな原本だけを使い、`--snapshot` で正確なパスを指定して `--restart` を付けます。書き戻し直後に SteamVR が起動済みと表示された場合は、同じ復元コマンドを再試行します。再開と読み戻しに成功するまで復元待ちが残ります。仮想 HMD の試験は先に `hmd off` で終了し、復元保護は解除しません。
+
+JSON Lines にホスト、UTC 差付き時刻、OS・SERGULATH・取得できた SteamVR の版、対象 HMD、変更前後と復元結果を残します。Frame とアプリの版は別に記録します。`watch` と動く表示の録画を併用し、映像の最終更新時刻を照合します。入力を試す場合は手の識別、`hit_uv`、アプリ側の結果も別途記録します。これらのコマンドは押下操作や本体内の映像確認を行いません。
+
 ## コマンド一覧
 
 `sergulath --help` で一覧を、`sergulath overlay --help` などで各コマンドのオプションを確認できます。段階の列は[開発計画](#計画)に対応しています。
@@ -216,6 +241,7 @@ sergulath suite run  --cases suites/astarot-e2e.toml --only E16
 | `sergulath logs` | `vrserver.txt`、`vrcompositor.txt`、アプリのログから1本の時系列を作る（時刻は UTC との差を付けた現地時刻） | 0（済み） |
 | `sergulath steamvr status` | SteamVR が動いているか、`vrmonitor` が動いているか、版、ヘッドセットとコントローラーの状態を示す | 0（済み） |
 | `sergulath steamvr start` / `wait` / `stop` | SteamVR を Steam から起動し、ヘッドセットの接続（または追跡）を待ち、SteamVR を終了する | 0（済み） |
+| `sergulath sleep status` / `run` / `wait` | SteamVR の電源設定を一時的に変え、HMD の追跡状態を観測する | 試作 |
 | `sergulath settings show` / `set` / `restore` / `pending` | SteamVR の設定（`section.name=値`）。変える前に対象のキーの写しを取り、キーごとに元に戻す。仮想ヘッドセットがすでに有効なときに取った写し（「before」に `forcedDriver` `null` が入っているもの）には印を付け、`--allow-virtual-before` を付けない限り復元しない | 0（済み） |
 | `sergulath view save` / `screenshot` | ヘッドセットに映っているものを保存する。VR表示のウィンドウ（シーンとオーバーレイ）、仮想のヘッドセットのウィンドウ（`--headset`）、SteamVR のスクリーンショット（シーンだけ）のどれか。`--headset --overlay KEY` は SteamVR が画素を渡さないオーバーレイを、仮想のヘッドセットの映像から切り出す。[PC から見えるもの](#pc-から見えるもの)と [docs/checks/headset-view.md](checks/headset-view.md) を参照 | 0（済み） |
 | `sergulath caption sample start` / `stop`、`sergulath caption check` | アプリのサンプルの字幕をセッションの側から送り、字幕のオーバーレイが描かれているかを確かめる | 0（済み） |
@@ -230,7 +256,7 @@ sergulath suite run  --cases suites/astarot-e2e.toml --only E16
 | `sergulath audio devices` / `check` | 音声デバイスを数秒聞き、音量（RMS とピーク、dBFS）としきい値を超えた長さを出す。再生デバイスはループバックで読む（マイクの許可は要らない）。録音デバイスは `--allow-input` のときだけ。[docs/checks/tts-virtual-mic.md](checks/tts-virtual-mic.md) を参照 | 2（済み） |
 | `sergulath tts serve` | speech.cpp の代わりのサーバー。読み上げの依頼に音（または WAV）で答え、モデルなしでアプリの音声の経路を確かめられる | 2（済み） |
 | `sergulath suite list` / `plan` / `run` | ケース定義ファイル（TOML）から E2E のケースを順に実行し、成功、失敗、エラー、未対応、人手、スキップを数える。ASTAROT の 26 件は `suites/astarot-e2e.toml`。[docs/checks/e2e-suite.md](checks/e2e-suite.md) を参照 | 2（済み） |
-| `sergulath lock status` / `release --force` | この PC で SteamVR を使っているのは誰かを表示する。SteamVR を起動・終了・再起動するコマンドと、ヘッドセット、ドライバー、設定を変えるコマンドは、PC ごとに一つの「利用権」を共有する。別の作業フォルダーからの実行は、相手のコマンドが終わるか、相手の変更（`hmd on`、`view open`、`chaperone apply`、`settings set`）が元に戻るまで、終了コード 4 で断る | 2（試作） |
+| `sergulath lock status` / `release --force --lease-id ID` | この PC で SteamVR を使っているのは誰かを表示する。SteamVR を起動・終了・再起動するコマンドと、ヘッドセット、ドライバー、設定を変えるコマンドは、PC ごとに一つの「利用権」を共有する。別の作業フォルダーからの実行は、相手のコマンドが終わるか、相手の変更（`hmd on`、`view open`、`chaperone apply`、`settings set`）が元に戻るまで、終了コード 4 で断る | 2（試作） |
 | `sergulath soak` | 動いているアプリを一定時間（既定 30 分）見守り、プロセスが落ちないこと、ウォームアップ後のプロセスツリーのメモリ使用量が増え続けないこと、指定したオーバーレイが表示され続けることを確かめる（読み取りだけ）。[docs/checks/soak-and-upgrade.md](checks/soak-and-upgrade.md) を参照 | 2（済み） |
 | `sergulath upgrade channel` / `check` | **現状は ASTAROT 専用**（NSIS インストーラー、`build-manifest.json`、プロファイルの `[upgrade]` 節など ASTAROT の配布形式を前提にしている）。更新チャネルのマニフェストを確認する（読み取りだけ）、または隔離したフォルダーで旧版（0.6.0）からベータチャネルかローカルの配布ファイルへ更新し、設定とモデルが引き継がれて通常起動できることを確かめる。[docs/checks/soak-and-upgrade.md](checks/soak-and-upgrade.md) を参照 | 2（済み） |
 | `sergulath app status` / `start` / `stop` / `press` / `type` / `home` | 確認するアプリ。専用の設定フォルダーで起動し（`--settings-dir`、`--fresh`）、止め、ボタンを名前で押すほか、文字入力やホーム画面への復帰も行う | 2（済み） |

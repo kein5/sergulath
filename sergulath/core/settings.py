@@ -13,14 +13,21 @@ the file as SteamVR left it.
 from __future__ import annotations
 
 import json
+import math
+import re
 import time
+import uuid
+from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import driver
+from . import driver, lock
 
 SNAPSHOTS = Path("records") / "settings"
 MISSING = {"__absent__": True}
+SCREEN = "power.turnOffScreensTimeout"
+PAUSE = "power.pauseCompositorOnStandby"
 
 
 @dataclass
@@ -105,21 +112,43 @@ def virtual_before(record: dict) -> list[str]:
     return virtual_keys({c["key"]: c["before"] for c in record.get("changes", [])})
 
 
-def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: str = "") -> tuple[list[Change], Path]:
+def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: str = "",
+          *, reserve: bool = False, before_publish: Callable[[Path], None] | None = None) -> tuple[list[Change], Path]:
     """Write a snapshot, then the new values. Returns the changes and the snapshot file."""
     snapshot_dir = snapshot_dir or SNAPSHOTS
     data = read(path)
     done = [Change(key, get(data, key), value) for key, value in changes.items()]
     snapshot_dir.mkdir(parents=True, exist_ok=True)
-    snapshot = snapshot_dir / (time.strftime("%Y%m%dT%H%M%S") + (f"-{label}" if label else "") + ".json")
+    # Sort by creation time and isolate both staged and published files across processes.
+    stamp = time.time_ns()
+    prefix = time.strftime("%Y%m%dT%H%M%S", time.localtime(stamp // 10**9))
+    tick = f"{prefix}_{stamp % 10**9:09d}_"
+    # Even separate CLI processes can see the same clock tick. Keep the UUID for
+    # independent staging, but order successive changes before comparing UUIDs.
+    prior = (p.name[len(tick):].partition("_")[0] for p in snapshot_dir.glob(f"{tick}*"))
+    sequence = 1 + max((int(n) for n in prior if len(n) == 10 and n.isascii() and n.isdigit()), default=0)
+    name = f"{tick}{sequence:010d}_{uuid.uuid4().hex}"
+    snapshot = snapshot_dir / (name + (f"-{label}" if label else "") + ".json")
     record = {"file": str(path), "taken": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "changes": [c.to_dict() for c in done]}
+    if label == "sleep":
+        record["sleep_trial"] = {"owner": lock.owner(), "snapshot": str(snapshot.resolve())}
     suspect = virtual_before(record)
     if suspect:
         record["virtual_before"] = suspect
-    snapshot.write_text(json.dumps(record, indent=2), encoding="utf-8")
-    for change in done:
-        put(data, change.key, change.after)
-    write(data, path)
+    temporary = snapshot.with_suffix(".tmp")
+    temporary.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    try:
+        # A published trial must already have a reservation if the process dies.
+        if before_publish:
+            before_publish(snapshot)
+        reservation = lock.reserving(label or f"settings {snapshot.name}", snapshot) if reserve else nullcontext()
+        with reservation:
+            temporary.replace(snapshot)
+            for change in done:
+                put(data, change.key, change.after)
+            write(data, path)
+    finally:
+        temporary.unlink(missing_ok=True)
     return done, snapshot
 
 
@@ -142,6 +171,37 @@ def clean_restored(label: str, snapshot_dir: Path | None = None) -> Path | None:
     return None
 
 
+# Pre-release trial builds used three timestamp/UUID layouts without owner metadata.
+_LEGACY_TRIAL = re.compile(r"[0-9]{8}T[0-9]{6}(?:-|_[0-9]{9}_(?:[0-9]{10}_)?)[a-f0-9]{32}-sleep[.]json")
+
+
+def is_sleep_trial(snapshot: Path, record: dict | None = None, *, explicit: bool = True) -> bool:
+    """Validate the trial before reserving it and again before writing its keys."""
+    if record is None:
+        record = json.loads(snapshot.read_text(encoding="utf-8"))
+    path = snapshot.resolve()
+    if "sleep_trial" in record:
+        if record["sleep_trial"] != {"owner": lock.owner(), "snapshot": str(path)}:
+            raise RuntimeError(f"sleep snapshot does not match owner or path: {snapshot}")
+    elif _LEGACY_TRIAL.fullmatch(path.name):
+        held = lock.sleep_snapshot(lock.live(lock.read()))
+        if held != path and (not explicit or path.parent != SNAPSHOTS.resolve()):
+            raise RuntimeError(f'restore the legacy trial from its original folder with --snapshot "{path}" --restart')
+    else:
+        return False
+    keys = [item["key"] for item in record["changes"]]
+    if (Path(record["file"]).resolve() != settings_file().resolve()
+            or not keys or len(keys) != len(set(keys)) or not set(keys) <= {SCREEN, PAUSE}):
+        raise RuntimeError(f"sleep snapshot does not match settings path or power keys: {snapshot}")
+    for item in record["changes"]:
+        value = item.get("after")
+        if ("before" not in item or (item["key"] == PAUSE and value is not False)
+                or (item["key"] == SCREEN and
+                    (type(value) not in (int, float) or not math.isfinite(value) or value <= 0))):
+            raise RuntimeError(f"invalid sleep trial change: {snapshot}")
+    return True
+
+
 def check_restorable(snapshot: Path) -> None:
     """Raise SuspectSnapshot when the snapshot's "before" holds a virtual headset's values."""
     record = json.loads(snapshot.read_text(encoding="utf-8"))
@@ -157,11 +217,14 @@ def check_restorable(snapshot: Path) -> None:
             "To restore it anyway: `sergulath settings restore --snapshot FILE --allow-virtual-before`")
 
 
-def restore(snapshot: Path, allow_virtual_before: bool = False) -> list[Change]:
+def restore(snapshot: Path, allow_virtual_before: bool = False, *,
+            verify: Callable[[Path, list[Change]], None] | None = None) -> list[Change]:
     """Put back the keys a snapshot recorded, and mark the snapshot as restored."""
     if not allow_virtual_before:
         check_restorable(snapshot)
     record = json.loads(snapshot.read_text(encoding="utf-8"))
+    if verify and not is_sleep_trial(snapshot, record):
+        raise RuntimeError(f"expected a sleep trial snapshot: {snapshot}")
     path = Path(record["file"])
     data = read(path)
     undone = []
@@ -170,6 +233,8 @@ def restore(snapshot: Path, allow_virtual_before: bool = False) -> list[Change]:
         put(data, item["key"], item["before"])
         undone.append(Change(item["key"], now, item["before"]))
     write(data, path)
+    if verify:  # Leave it pending if restarting or checking the file fails.
+        verify(path, undone)
     snapshot.replace(snapshot.with_name(snapshot.stem + ".restored.json"))
     return undone
 

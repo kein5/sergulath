@@ -99,8 +99,7 @@ def _open(args) -> int:
         return output.FAILED
     if "vrserver.exe" in steamvr.running_processes():
         driver.quit_steamvr()
-    done, snapshot = settings.apply({KEY: True}, settings.settings_file(), label=LABEL)
-    lock.hold(LABEL, snapshot)  # until `view close` restores it
+    done, snapshot = settings.apply({KEY: True}, settings.settings_file(), label=LABEL, reserve=True)
     driver.start_steamvr()
     window = _wait_window(args.timeout)
     record = {"open": window is not None, "changed": True, "snapshot": str(snapshot),

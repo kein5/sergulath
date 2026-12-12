@@ -203,6 +203,31 @@ sergulath suite run  --cases suites/astarot-e2e.toml --only E16
 
 What still needs a person: a worn, tracking headset (captions in the VR View, the headset waking from standby), lifting the headset (tracking coming back), and anything the standalone headset draws itself.
 
+## Temporary SteamVR power settings
+
+These trials aim to delay SteamVR turning off the screens or keep the compositor drawing in standby. They can increase power use. They cannot reliably relight a sleeping Frame from the PC. They leave Frame and OS settings alone. A moving mirror, valid tracking and a lit headset are three separate observations.
+
+Start with SteamVR running and the real headset selected. Finish other sessions and undo pending changes first. Measure a baseline, then try each option separately. Both options can also be used together.
+
+```sh
+sergulath sleep status --format json
+sergulath sleep run --duration 900 --screen-timeout 1800 --restart --format json
+sergulath sleep run --duration 900 --keep-rendering --restart --format json
+sergulath sleep wait --timeout 30 --format json
+```
+
+- `status` reads the two file values and lists pending snapshots. An absent key (`{"__absent__": true}`) leaves the effective default unknown.
+- `run` requires positive finite seconds and explicit permission to restart. It takes the SteamVR lease exclusively, refuses virtual HMD settings, stops SteamVR, snapshots only the selected keys and restarts through Steam. `--screen-timeout` sets `power.turnOffScreensTimeout` in seconds. `--keep-rendering` sets `power.pauseCompositorOnStandby=false`. The duration starts after restart and file readback. Allow extra time for both restarts. On completion or Ctrl+C it stops SteamVR, restores the same keys (removing originally absent ones), restarts and checks the file again. Exit 0 confirms the trial and restoration, with no claim about the display.
+- `wait` observes without sending input. It exits 0 when the HMD is connected with a valid pose, `running_ok` tracking and `user_interaction` activity, or 1 on timeout. It can succeed on the first sample. Physical wake stays `unknown`. Usage errors exit 2, missing required SteamVR exits 3 and conflicts, interruptions or restoration failures exit 4.
+
+After a forced stop or failed restoration, check `sergulath lock status`, `sergulath sleep status` and `sergulath settings pending` in the original folder. If `lock status` lists `unverified_pids`, the process identity could not be confirmed. The lease stays in place. Check the process and the original session before considering a forced release. If the process died during the first shutdown before saving a snapshot, the trial has changed no keys. If nothing is pending and SteamVR is stopped, use `sergulath steamvr start`.
+
+Use the current CLI for all sessions. If a legacy lease marker error names an old `.guard` file, close all SERGULATH clients and confirm the file is abandoned before removing just that file. Retry with the current CLI. Any verified running command rejects `lock release --force`. Current commands hold an OS file lock for their lifetime so PID reuse alone cannot block recovery. For older leases without a command marker, this command can clear unverified PIDs after you confirm the original process is gone. It keeps the reservation for recovery and exits 4 if no PIDs remain to clear. Use the original owner (`SERGULATH_OWNER` if set) for the restore.
+
+While a sleep snapshot is pending, the lease blocks other changes, including a second recovery from the same folder. Once the trial process has ended, use **the exact sleep snapshot path** printed on stderr with `sergulath settings restore --snapshot "FILE" --restart`. If startup takes longer than 90 seconds, append `--timeout 240` to that restore command to allow four minutes per attempt. Check status again. Keep the snapshot at its original path. Recovery checks the owner, snapshot path, SteamVR settings path and power keys. Early development snapshots lack owner metadata. If their reservation is gone, only use a trusted original in the original records/settings folder and specify its exact path with `--snapshot` and `--restart`. If SteamVR is already running immediately after the write, retry the same restore command. The snapshot stays pending until restart and readback succeed. Finish a virtual headset session with `hmd off` before testing. Never override virtual-headset protection for a trial.
+
+Save JSON Lines for host, time with UTC offset, OS, SERGULATH and SteamVR versions (when available), target HMD, changes and restore result. Record the Frame and app versions separately. During the trial use `watch` and a recording of a changing display to compare device samples and the last visible update. Log hand identity, `hit_uv` and the independent app result if testing input. These commands perform no presses and cannot see inside the headset.
+
 ## Commands
 
 Use `sergulath --help` to list commands and `sergulath overlay --help` for options. The stage column tracks the [development plan](#plan).
@@ -216,6 +241,7 @@ Use `sergulath --help` to list commands and `sergulath overlay --help` for optio
 | `sergulath logs` | Builds one timeline from `vrserver.txt`, `vrcompositor.txt` and the app's log (local time with its offset) | 0, done |
 | `sergulath steamvr status` | Reports SteamVR: running or not, whether `vrmonitor` runs, its version, the headset's and controllers' state | 0, done |
 | `sergulath steamvr start` / `wait` / `stop` | Starts SteamVR through Steam, waits for the headset (connected or tracking), quits SteamVR | 0, done |
+| `sergulath sleep status` / `run` / `wait` | [Temporary SteamVR power settings](#temporary-steamvr-power-settings) and read-only tracking observation | prototype |
 | `sergulath settings show` / `set` / `restore` / `pending` | SteamVR settings (`section.name=value`), changed only after a snapshot of the keys, restored key by key. A snapshot taken while a virtual headset was already on (its "before" holds `forcedDriver` `null`) is marked and not restored unless `--allow-virtual-before` | 0, done |
 | `sergulath view save` / `screenshot` | Saves what the headset shows: the VR View window (scene and overlays), the virtual headset's window (`--headset`), or a SteamVR screenshot (scene only). `--headset --overlay KEY` cuts one overlay out of the virtual headset's image, for overlays whose pixels SteamVR does not hand out. See [What the PC can see](#what-the-pc-can-see) and [docs/checks/headset-view.md](docs/checks/headset-view.md) | 0, done |
 | `sergulath caption sample start` / `stop`, `sergulath caption check` | Sends the app's sample caption from the session side, and checks that the caption overlay renders | 0, done |
@@ -230,7 +256,7 @@ Use `sergulath --help` to list commands and `sergulath overlay --help` for optio
 | `sergulath audio devices` / `check` | Listens to an audio device for a few seconds: level (RMS and peak, dBFS) and how long it was above a threshold; a playback device is read through its loopback (no microphone permission), a recording device only with `--allow-input`. See [docs/checks/tts-virtual-mic.md](docs/checks/tts-virtual-mic.md) | 2, done |
 | `sergulath tts serve` | A stand-in speech.cpp server that answers text to speech with a tone (or a WAV), for checking an app's speech path with no model | 2, done |
 | `sergulath suite list` / `plan` / `run` | Runs end-to-end cases from a case file (TOML) and sums up pass, fail, error, unsupported, manual and skipped; ASTAROT's 26 cases are in `suites/astarot-e2e.toml`. See [docs/checks/e2e-suite.md](docs/checks/e2e-suite.md) | 2, done |
-| `sergulath lock status` / `release --force` | Who is using SteamVR on this PC. Commands that start, quit or restart SteamVR or change its headset, drivers or settings share one lease per PC; another working folder is refused (exit 4) until its command ends or its change (`hmd on`, `view open`, `chaperone apply`, `settings set`) is undone | 2, prototype |
+| `sergulath lock status` / `release --force --lease-id ID` | Who is using SteamVR on this PC. Commands that start, quit or restart SteamVR or change its headset, drivers or settings share one lease per PC; another working folder is refused (exit 4) until its command ends or its change (`hmd on`, `view open`, `chaperone apply`, `settings set`) is undone | 2, prototype |
 | `sergulath soak` | Watches a running app over time (default 30 min): process stays alive, process-tree memory stays bounded after warmup, and named overlays stay shown (read-only). See [docs/checks/soak-and-upgrade.md](docs/checks/soak-and-upgrade.md) | 2, done |
 | `sergulath upgrade channel` / `check` | **ASTAROT only, for now** (it assumes ASTAROT's packaging: the NSIS installer, `build-manifest.json`, and the profile's `[upgrade]` section). Checks the update channel manifest (read-only), or tests upgrading from an older version (0.6.0) to the beta channel or a local package in an isolated folder: settings and models survive and the updated app launches cleanly. See [docs/checks/soak-and-upgrade.md](docs/checks/soak-and-upgrade.md) | 2, done |
 | `sergulath app status` / `start` / `stop` / `press` / `type` / `home` | The app under check: start it with a settings folder of its own (`--settings-dir`, `--fresh`), stop it, press its buttons by accessible name, type text into a control, or return to the home view | 2, done |

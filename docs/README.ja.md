@@ -166,7 +166,7 @@ sergulath sleep wait --timeout 30 --format json
 - `run` は SteamVR の利用権を占有し、仮想 HMD の使用中は開始しません。SteamVR を停止し、指定したキーだけを保存して変更し、Steam 経由で再開します。`--screen-timeout` は `power.turnOffScreensTimeout` の秒数、`--keep-rendering` は `power.pauseCompositorOnStandby=false` を指定します。時間は正の有限値で指定します。`--duration` は再開・読み戻し後の試験秒数です。前後の再起動時間は別にかかります。終了時や Ctrl+C では停止後に同じ写しから元の値に戻し、元々ないキーを削除し、再開して読み戻します。終了 0 は試験と復元の完了を示します。
 - `wait` は入力を送らず、HMD の接続、姿勢の有効性、追跡 `running_ok`、活動 `user_interaction` がそろえば初回の観測でも終了 0、時間切れは 1 です。本体の点灯は `unknown` のままです。使い方の誤りは 2、必要な SteamVR の未起動は 3、競合・中断・復元失敗は 4 です。
 
-強制終了や復元失敗の後は、元の作業フォルダーで `sergulath lock status`、`sergulath sleep status`、`sergulath settings pending` を確認します。最初の停止時に写しを保存する前に強制終了した場合、試験によるキーの変更はありません。復元待ちがなく SteamVR が停止していれば、`sergulath steamvr start` で起動します。
+強制終了や復元失敗の後は、元の作業フォルダーで `sergulath lock status`、`sergulath sleep status`、`sergulath settings pending` を確認します。`lock status` の `unverified_pids` は元のプロセスかどうか確認できない PID です。利用権は維持されます。強制解除を検討する前にプロセスと元の作業状況を確認してください。最初の停止時に写しを保存する前に強制終了した場合、試験によるキーの変更はありません。復元待ちがなく SteamVR が停止していれば、`sergulath steamvr start` で起動します。
 
 復元待ちの間は、同じフォルダーからの二重復元を含め、他の変更を利用権で防ぎます。試験プロセスの終了を確認し、標準エラーに出た **その試験の写しのパス** を使って `sergulath settings restore --snapshot "FILE" --restart` を実行し、再度状態を確認します。起動に90秒以上かかる場合は、復元コマンドに `--timeout 240` を追加すると、1回の起動を4分まで待てます。再開と読み戻しに成功するまで復元待ちが残ります。仮想 HMD の試験は先に `hmd off` で終了し、復元保護は解除しません。
 

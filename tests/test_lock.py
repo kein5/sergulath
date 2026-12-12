@@ -42,6 +42,29 @@ class LeaseTest(unittest.TestCase):
         lock._write(lease)
         return lease
 
+    def test_aged_guard_cannot_be_reclaimed_while_owner_is_inside(self):
+        guard = lock.state_dir() / (lock.LEASE_NAME + ".guard")
+        guard.touch()
+        os.utime(guard, (1, 1))
+        with lock._guard():
+            os.utime(guard, (1, 1))
+            with mock.patch.object(lock, "GUARD_WAIT_S", 0), self.assertRaises(lock.Busy):
+                with lock._guard():
+                    self.fail("second recovery entered the critical section")
+            self.assertTrue(guard.exists())
+        with lock._guard():
+            self.assertTrue(guard.exists())
+
+    def test_inaccessible_pid_is_reported_as_unverified(self):
+        lock._write({"owner": "B", "command": "settings set", "pids": [123], "starts": {"123": "old"}})
+        with mock.patch.object(lock, "_process", return_value=(True, None)):
+            code, out, _ = _run(["lock", "status", "--format", "json"])
+            self.assertEqual(code, 1)
+            self.assertEqual(json.loads(out)["lease"]["unverified_pids"], [123])
+            self.assertIn("unverified", _run(["lock", "status"])[1])
+            with self.assertRaisesRegex(lock.Busy, "unverified"):
+                lock.acquire("steamvr stop")
+
     def test_free_lease_is_taken_and_given_back(self):
         with lock.steamvr("steamvr stop"):
             lease = lock.read()

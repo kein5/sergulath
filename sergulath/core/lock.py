@@ -18,6 +18,7 @@ A lease left by a session that ended without undoing its change can be released 
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import sys
@@ -37,6 +38,15 @@ def sleep_snapshot(lease: dict | None) -> Path | None:
     return next((Path(h["snapshot"]) for h in (lease or {}).get("holds", []) if h["label"] == "sleep"), None)
 
 
+def describe_pids(lease: dict) -> str:
+    uncertain = lease.get("unverified_pids", [])
+    running = [p for p in lease.get("pids", []) if p not in uncertain]
+    text = f"running pids {running or 'none'}"
+    if uncertain:
+        text += f", unverified pids {uncertain} (check process identity before releasing)"
+    return text
+
+
 class Busy(RuntimeError):
     """Another owner is using SteamVR."""
 
@@ -45,14 +55,14 @@ class Busy(RuntimeError):
         saved = sleep_snapshot(lease)
         if saved:
             super().__init__(
-                f"SteamVR reserved by sleep trial (owner {lease.get('owner')}, running pids {lease.get('pids')}). "
+                f"SteamVR reserved by sleep trial (owner {lease.get('owner')}, {describe_pids(lease)}). "
                 f'After it ends, if still pending, run in the original folder: '
                 f'sergulath settings restore --snapshot "{saved}" --restart')
             return
         holds = ", ".join(h["label"] for h in lease.get("holds", [])) or "none"
         super().__init__(
             f"SteamVR is in use by another sergulath (owner {lease.get('owner')}, command "
-            f"{lease.get('command')!r} since {lease.get('since')}, running pids {lease.get('pids') or 'none'}, "
+            f"{lease.get('command')!r} since {lease.get('since')}, {describe_pids(lease)}, "
             f"holds {holds}); nothing was changed. Wait for it, or undo its change there "
             "(`sergulath hmd off`, `view close`, `chaperone restore`); if that session is gone, "
             "`sergulath lock release --force`")
@@ -140,16 +150,19 @@ def live(lease: dict | None) -> dict | None:
     if not lease:
         return None
     pids = []
+    uncertain = []
     starts = lease.get("starts", {})
     for pid in lease.get("pids", []):
         running, start = _process(int(pid))
         recorded = starts.get(str(pid))
         if running and (not recorded or not start or recorded == start):
             pids.append(pid)
+            if not start or not recorded:
+                uncertain.append(pid)
     holds = [h for h in lease.get("holds", []) if h.get("snapshot") and Path(h["snapshot"]).is_file()]
     if not pids and not holds:
         return None
-    return {**lease, "pids": pids, "holds": holds,
+    return {**lease, "pids": pids, "holds": holds, "unverified_pids": uncertain,
             "starts": {str(pid): starts[str(pid)] for pid in pids if str(pid) in starts}}
 
 
@@ -159,6 +172,7 @@ def _write(lease: dict | None) -> None:
         path.unlink(missing_ok=True)
         return
     path.parent.mkdir(parents=True, exist_ok=True)
+    lease = {k: v for k, v in lease.items() if k != "unverified_pids"}
     # Older clients share leases whenever the on-disk owner equals their string
     # owner. A tagged owner keeps those clients out until verified recovery.
     if sleep_snapshot(lease) or (lease.get("pids") and lease.get("command") in ("sleep run", "sleep restore")):
@@ -168,13 +182,43 @@ def _write(lease: dict | None) -> None:
     temporary.replace(path)
 
 
+def _wait_for_guard(deadline: float) -> None:
+    if time.monotonic() >= deadline:
+        raise Busy({"owner": "(another sergulath is updating the lease)", "command": "?", "since": "?"})
+    time.sleep(0.05)
+
+
 @contextmanager
 def _guard():
-    """A short critical section around reading and writing the lease (an O_EXCL file)."""
+    """Serialize even stale-guard recovery. The OS releases the lock on process exit."""
     folder = state_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    guard = folder / (LEASE_NAME + ".guard")
     deadline = time.monotonic() + GUARD_WAIT_S
+    # Never unlink the OS lock file: waiters must all lock the same file.
+    with (folder / (LEASE_NAME + ".lock")).open("a+b") as mutex:
+        mutex.seek(0)
+        while True:
+            try:
+                if sys.platform == "win32":
+                    import msvcrt
+
+                    msvcrt.locking(mutex.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(mutex, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                    raise
+                _wait_for_guard(deadline)
+        with _legacy_guard(folder / (LEASE_NAME + ".guard"), deadline):
+            yield
+
+
+@contextmanager
+def _legacy_guard(guard: Path, deadline: float):
+    """Keep the O_EXCL marker for clients predating the OS lock."""
     while True:
         try:
             fd = os.open(guard, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -185,11 +229,9 @@ def _guard():
                 if time.time() - guard.stat().st_mtime > GUARD_STALE_S:
                     guard.unlink(missing_ok=True)  # left by a process that died inside the section
                     continue
-            except OSError:
-                continue
-            if time.monotonic() > deadline:
-                raise Busy({"owner": "(another sergulath is updating the lease)", "command": "?", "since": "?"})
-            time.sleep(0.05)
+            except FileNotFoundError:
+                pass
+            _wait_for_guard(deadline)
     try:
         yield
     finally:

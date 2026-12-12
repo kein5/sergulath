@@ -34,7 +34,7 @@ def _text(lease: dict | None) -> str:
         return "free"
     holds = ", ".join(f"{h['label']} ({h['snapshot']})" for h in lease.get("holds", [])) or "none"
     return (f"held by {lease['owner']}: {lease.get('command')!r} since {lease.get('since')}; "
-            f"running pids {lease.get('pids') or 'none'}; holds {holds}")
+            f"{lock.describe_pids(lease)}; holds {holds}")
 
 
 def run(args) -> int:

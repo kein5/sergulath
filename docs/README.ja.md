@@ -176,6 +176,8 @@ sergulath sleep wait --timeout 30 --format json
 
 強制終了や復元失敗の後は、元の作業フォルダーで `sergulath lock status`、`sergulath sleep status`、`sergulath settings pending` を確認します。`lock status` の `unverified_pids` は元のプロセスかどうか確認できない PID です。利用権は維持されます。強制解除を検討する前にプロセスと元の作業状況を確認してください。最初の停止時に写しを保存する前に強制終了した場合、試験によるキーの変更はありません。復元待ちがなく SteamVR が停止していれば、`sergulath steamvr start` で起動します。
 
+全セッションで現行版の CLI を使います。旧版の `.guard` ファイルが残っていると表示された場合は、すべての SERGULATH を終了し、使用中でないことを確認してから、表示されたファイルだけを削除して現行版で再試行します。実行中と確認できた試験と復旧は `lock release --force` でも解除できません。
+
 復元待ちの間は、同じフォルダーからの二重復元を含め、他の変更を利用権で防ぎます。試験プロセスの終了を確認し、標準エラーに出た **その試験の写しのパス** を使って `sergulath settings restore --snapshot "FILE" --restart` を実行し、再度状態を確認します。起動に90秒以上かかる場合は、復元コマンドに `--timeout 240` を追加すると、1回の起動を4分まで待てます。再開と読み戻しに成功するまで復元待ちが残ります。仮想 HMD の試験は先に `hmd off` で終了し、復元保護は解除しません。
 
 JSON Lines にホスト、UTC 差付き時刻、OS・SERGULATH・取得できた SteamVR の版、対象 HMD、変更前後と復元結果を残します。Frame とアプリの版は別に記録します。`watch` と動く表示の録画を併用し、映像の最終更新時刻を照合します。入力を試す場合は手の識別、`hit_uv`、アプリ側の結果も別途記録します。これらのコマンドは押下操作や本体内の映像確認を行いません。

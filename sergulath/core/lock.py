@@ -218,24 +218,28 @@ def _guard():
 
 @contextmanager
 def _legacy_guard(guard: Path, deadline: float):
-    """Keep the O_EXCL marker for clients predating the OS lock."""
+    """Block old O_EXCL clients with a marker their delayed unlink cannot remove."""
     while True:
         try:
-            fd = os.open(guard, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.close(fd)
+            guard.mkdir()
             break
         except FileExistsError:
+            # The OS lock proves any existing directory was abandoned by a new
+            # client. Reuse it without exposing a gap to old clients.
+            if guard.is_dir() and not guard.is_symlink():
+                break
             try:
                 if time.time() - guard.stat().st_mtime > GUARD_STALE_S:
-                    guard.unlink(missing_ok=True)  # left by a process that died inside the section
-                    continue
+                    raise RuntimeError(
+                        f"legacy lease marker {guard}: close all sergulath clients, then remove "
+                        "the file if abandoned and retry")
             except FileNotFoundError:
                 pass
             _wait_for_guard(deadline)
     try:
         yield
     finally:
-        guard.unlink(missing_ok=True)
+        guard.rmdir()
 
 
 def acquire(command: str) -> dict:
@@ -319,5 +323,10 @@ def unhold(label: str) -> None:
 def force_release() -> dict | None:
     with _guard():
         lease = read()
+        current = live(lease)
+        # A delayed operator action must not evict a new trial or recovery.
+        if current and current.get("command") in ("sleep run", "sleep restore"):
+            if any(pid not in current["unverified_pids"] for pid in current["pids"]):
+                raise Busy(current)
         _write(None)
         return lease

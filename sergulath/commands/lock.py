@@ -5,6 +5,7 @@
                          `settings set` not undone yet). Exit 0 when free, 1 when held.
   lock release --force   Drop the lease. Only after checking the session that holds it is gone:
                          its change (the virtual headset, say) stays, and must be undone by hand.
+                         A verified running sleep trial or recovery cannot be released.
 
 Commands that start, quit or restart SteamVR or change its headset, drivers or settings take the
 lease and are refused (exit 4) while another working folder holds it. Child commands of a suite,

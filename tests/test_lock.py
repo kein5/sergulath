@@ -44,9 +44,11 @@ class LeaseTest(unittest.TestCase):
 
     def test_aged_guard_cannot_be_reclaimed_while_owner_is_inside(self):
         guard = lock.state_dir() / (lock.LEASE_NAME + ".guard")
-        guard.touch()
+        guard.mkdir()  # abandoned by a new client, whose OS lock has been released
         os.utime(guard, (1, 1))
         with lock._guard():
+            with self.assertRaises(OSError):
+                guard.unlink()  # delayed cleanup by an old client
             os.utime(guard, (1, 1))
             with mock.patch.object(lock, "GUARD_WAIT_S", 0), self.assertRaises(lock.Busy):
                 with lock._guard():
@@ -54,6 +56,29 @@ class LeaseTest(unittest.TestCase):
             self.assertTrue(guard.exists())
         with lock._guard():
             self.assertTrue(guard.exists())
+
+    def test_legacy_marker_is_never_removed_by_a_new_client(self):
+        guard = lock.state_dir() / (lock.LEASE_NAME + ".guard")
+        guard.touch()
+        os.utime(guard, (1, 1))
+        with self.assertRaisesRegex(RuntimeError, "legacy"):
+            lock.acquire("sleep run")
+        self.assertTrue(guard.is_file())
+        self.assertIsNone(lock.read())
+
+    def test_delayed_force_release_cannot_displace_sleep_or_recovery(self):
+        snapshot = Path(self.dir.name) / "test-sleep.json"
+        snapshot.touch()
+        with lock.steamvr("sleep run"):
+            self.assertEqual(_run(["lock", "release", "--force"])[0], 4)
+            lock.hold("sleep", snapshot)
+        with lock.steamvr("settings restore"):
+            self.assertEqual(_run(["lock", "release", "--force"])[0], 4)
+            self.assertEqual(lock.read()["command"], "sleep restore")
+            self.assertEqual(lock.sleep_snapshot(lock.read()), snapshot.resolve())
+            snapshot.unlink()
+            self.assertEqual(_run(["lock", "release", "--force"])[0], 4)
+        self.assertIsNone(lock.read())
 
     def test_inaccessible_pid_is_reported_as_unverified(self):
         lock._write({"owner": "B", "command": "settings set", "pids": [123], "starts": {"123": "old"}})

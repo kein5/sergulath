@@ -55,7 +55,7 @@ How to find the facts:
 - `process`: the app's process name in the task manager / `ps`. On Linux the name is compared in the Windows spelling (lower case, `.exe` ending added), so `myapp.exe` also matches a Linux process named `myapp`.
 - `exe`: where the app is installed. On Windows, `%LOCALAPPDATA%` and other environment variables are expanded; `~` works on both systems. An AppImage or an unpacked build can be given per run with `--exe` or the `SERGULATH_APP_EXE` environment variable instead.
 - `main_window_title`: the title of the app's main window.
-- `[overlays]`: the keys the app passes to OpenVR when it creates its overlays (`IVROverlay::CreateOverlay`), in the app's order, each with a short description of what it shows. If the app is open source, search its code for the keys; `sergulath overlay --placement` only queries known keys.
+- `[overlays]`: the keys the app passes to OpenVR when it creates its overlays (`IVROverlay::CreateOverlay`), in the app's order, each with a short description of what it shows. If the app is open source, search its code for the keys. `sergulath overlay --placement` queries only the keys in `[overlays]` (or `[legacy_overlays]` with `--legacy`). Repeat `--key KEY` to supply your own list instead. Neither mode discovers new keys.
 
 ## Schema
 

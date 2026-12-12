@@ -55,7 +55,7 @@ MYAPP1 = "secondary overlay"
 - `process`：タスクマネージャーや `ps` で見るプロセス名。Linux では Windows 表記（小文字化し、`.exe` を付けた形）で比較するので、`myapp.exe` と書けば Linux の `myapp` というプロセスにも合います。
 - `exe`：アプリのインストール先。Windows では `%LOCALAPPDATA%` などの環境変数が展開され、`~` は両 OS で使えます。AppImage や展開しただけのビルドは、実行ごとに `--exe` か環境変数 `SERGULATH_APP_EXE` で渡せます。
 - `main_window_title`：アプリのメイン画面のタイトル。
-- `[overlays]`：アプリがオーバーレイを作るとき OpenVR に渡すキー（`IVROverlay::CreateOverlay`）を、アプリの順序で、短い説明とともに。アプリがオープンソースならコードからキーを探せます。`sergulath overlay --placement` で照会できるのは既知のキーだけです。
+- `[overlays]`：アプリがオーバーレイを作るとき OpenVR に渡すキー（`IVROverlay::CreateOverlay`）を、アプリの順序で、短い説明とともに。アプリがオープンソースならコードからキーを探せます。`sergulath overlay --placement` が照会するのは `[overlays]`（`--legacy` なら `[legacy_overlays]`）のキーだけです。`--key KEY` を指定すると、代わりにそのキーだけを照会します（複数指定可）。どちらの方法でも未知のキーは探せません。
 
 ## スキーマ
 

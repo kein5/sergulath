@@ -40,6 +40,10 @@ counts selected, planned, skipped, manual and unsupported cases. A plan exits 0 
 (including zero planned), 2 for bad input or unknown IDs and 4 for internal failures.
 Only `run` accepts `--record` and `--strict-cleanup`.
 
+With `--record DIR`, the runner saves the exit code, stdout and stderr of each completed
+command in `DIR/<n>-<command>.log`, including nonzero exits. If a command times out or
+cannot start, the step returns before calling the recorder, so it creates no command log.
+
 ## What it needs
 
 - SteamVR with the headset connected. A Steam Frame lying on a desk is fine: the cases that need
@@ -104,7 +108,8 @@ the first matching rule wins:
 
 Without the flag, cleanup failures are still reported and do not affect the exit code.
 A child command's exit code (including 3) stays in the case step's `exit_code` and is checked
-against the step's allowed codes. The runner does not retry failed cleanup commands.
+against the step's allowed codes. Each reset or teardown list stops at its first
+failed command. The runner does not retry it.
 
 In either mode, the JSON summary's `cleanup_errors` array is empty on successful cleanup.
 Each failure has a `problem` and a `kind` of `reset` (with `case_id`), `phase_teardown`

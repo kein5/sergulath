@@ -177,6 +177,7 @@ class RegistrationTest(unittest.TestCase):
 
     def test_failed_removal_is_not_retried_against_a_replacement(self):
         self.assertEqual(_run("hmd on --with-driver".split())[0], 0)
+        self.start.reset_mock()
         self.remove.side_effect = RuntimeError("unknown removal result")
         self.assertEqual(_run(["hmd", "off"])[0], 4)
         code, _, err = _run(["hmd", "off"])
@@ -184,6 +185,8 @@ class RegistrationTest(unittest.TestCase):
         self.assertIn("driver remains registered", err)
         self.assertFalse(settings.pending())
         self.remove.assert_called_once()
+        self.start.assert_not_called()
+        self.assertIn("SteamVR remains stopped", err)
 
     def test_registries_have_independent_receipts(self):
         with patch.dict(os.environ, VR_PATHREG_OVERRIDE="registry-a"):

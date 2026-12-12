@@ -116,7 +116,8 @@ def switch_on(window: list[int], with_driver: bool, *, deferred: bool = True) ->
     return snapshot
 
 
-def switch_off(*, expected: str = "", deferred: bool = True, remove_driver: bool = True) -> tuple[list, list[dict]]:
+def switch_off(*, expected: str = "", deferred: bool = True, remove_driver: bool = True,
+               interrupted: bool = False) -> tuple[list, list[dict]]:
     """Restore the real headset; return the settings and the chaperone universes put back."""
     snapshot = settings.latest_snapshot(label=LABEL)
     expected = expected or os.environ.pop("SERGULATH_EXPECTED_HMD", "")
@@ -136,7 +137,9 @@ def switch_off(*, expected: str = "", deferred: bool = True, remove_driver: bool
             target = restored.with_name(restored.name.removesuffix(".restored.json") + ".json")
     owned = None
     error = None
-    if target and remove_driver:
+    if interrupted and remove_driver:
+        error = RuntimeError("interrupted, leaving any registration in place")
+    elif target and remove_driver:
         try:
             owned = registration.claim(str(target.resolve()), deferred=deferred, optional=deferred)
         except (OSError, RuntimeError) as exc:
@@ -147,13 +150,17 @@ def switch_off(*, expected: str = "", deferred: bool = True, remove_driver: bool
     if snapshot:
         undone = settings.restore(snapshot)
     universes = [chaperone.restore_universe(p) for p in reversed(chaperone.universe_pending(label=LABEL))]
+    # Preserve the original shutdown ordering. Starting with a failed removal
+    # would load the driver again, including on a repeated off.
     try:
+        if error and driver.is_registered():
+            raise error
         if owned:
             registration.remove(owned)
-    finally:
-        driver.start_steamvr()
-    if error:
-        raise RuntimeError(f"HMD settings recovery finished, but {error}") from error
+    except Exception as exc:
+        raise RuntimeError(f"HMD settings restored. SteamVR remains stopped ({exc}). "
+                           "Check `sergulath driver status` before restarting") from exc
+    driver.start_steamvr()
     lock.unhold(LABEL)
     return undone, universes
 
@@ -217,8 +224,6 @@ def run(args) -> int:
     def recover(interrupted):
         if switched or settings.latest_snapshot(label=LABEL):
             switch_off(expected=switched.name if switched else "", deferred=False,
-                       remove_driver=args.with_driver and not interrupted)
-            if interrupted and args.with_driver:
-                raise RuntimeError("interrupted, leaving any registration in place")
+                       remove_driver=args.with_driver, interrupted=interrupted)
 
     return with_recovery(args, setup, recover, "Check `sergulath driver status` and run `sergulath hmd off`.")

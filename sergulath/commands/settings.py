@@ -124,7 +124,7 @@ def run(args) -> int:
         if snapshot is None:
             output.note("no snapshot to restore")
             return output.NOT_MET
-        trial = settings.is_sleep_trial(snapshot)
+        trial = settings.is_sleep_trial(snapshot, explicit=bool(args.snapshot))
         if held and not trial:
             raise RuntimeError(f"expected a sleep trial snapshot: {snapshot}")
         if trial or not args.allow_virtual_before:

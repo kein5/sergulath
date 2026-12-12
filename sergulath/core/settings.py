@@ -13,6 +13,8 @@ the file as SteamVR left it.
 from __future__ import annotations
 
 import json
+import math
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -166,17 +168,34 @@ def clean_restored(label: str, snapshot_dir: Path | None = None) -> Path | None:
     return None
 
 
-def is_sleep_trial(snapshot: Path, record: dict | None = None) -> bool:
-    """Validate a trial against the original owner, location and allowed keys."""
+# Pre-release trial builds used three timestamp/UUID layouts without owner metadata.
+_LEGACY_TRIAL = re.compile(r"[0-9]{8}T[0-9]{6}(?:-|_[0-9]{9}_(?:[0-9]{10}_)?)[a-f0-9]{32}-sleep[.]json")
+
+
+def is_sleep_trial(snapshot: Path, record: dict | None = None, *, explicit: bool = True) -> bool:
+    """Validate the trial before reserving it and again before writing its keys."""
     if record is None:
         record = json.loads(snapshot.read_text(encoding="utf-8"))
-    if "sleep_trial" not in record:
+    path = snapshot.resolve()
+    if "sleep_trial" in record:
+        if record["sleep_trial"] != {"owner": lock.owner(), "snapshot": str(path)}:
+            raise RuntimeError(f"sleep snapshot does not match owner or path: {snapshot}")
+    elif _LEGACY_TRIAL.fullmatch(path.name):
+        held = lock.sleep_snapshot(lock.live(lock.read()))
+        if held != path and (not explicit or path.parent != SNAPSHOTS.resolve()):
+            raise RuntimeError(f'restore the legacy trial from its original folder with --snapshot "{path}" --restart')
+    else:
         return False
     keys = [item["key"] for item in record["changes"]]
-    if (record["sleep_trial"] != {"owner": lock.owner(), "snapshot": str(snapshot.resolve())}
-            or Path(record["file"]).resolve() != settings_file().resolve()
+    if (Path(record["file"]).resolve() != settings_file().resolve()
             or not keys or len(keys) != len(set(keys)) or not set(keys) <= {SCREEN, PAUSE}):
-        raise RuntimeError(f"sleep snapshot does not match owner, path or power keys: {snapshot}")
+        raise RuntimeError(f"sleep snapshot does not match settings path or power keys: {snapshot}")
+    for item in record["changes"]:
+        value = item.get("after")
+        if ("before" not in item or (item["key"] == PAUSE and value is not False)
+                or (item["key"] == SCREEN and
+                    (type(value) not in (int, float) or not math.isfinite(value) or value <= 0))):
+            raise RuntimeError(f"invalid sleep trial change: {snapshot}")
     return True
 
 

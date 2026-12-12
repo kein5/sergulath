@@ -382,18 +382,17 @@ def force_release() -> tuple[dict | None, Path | None]:
     with _guard():
         lease = read()
         current = live(lease)
-        # A delayed operator action must not evict a new trial or recovery.
+        # A delayed operator action must not evict any successor command.
+        if current and any(pid not in current["unverified_pids"] or str(pid) in current["tokens"]
+                           for pid in current["pids"]):
+            raise Busy(current)
         saved = sleep_snapshot(current)
-        if current and (saved or current.get("command") in ("sleep run", "sleep restore")):
-            if any(pid not in current["unverified_pids"] or str(pid) in current["tokens"]
-                   for pid in current["pids"]):
+        if saved:
+            if not current["pids"]:
                 raise Busy(current)
-            if saved:
-                if not current["pids"]:
-                    raise Busy(current)
-                # Never expose an unreserved interval between clearing stale PIDs
-                # and retrying the verified restore, even for the original owner.
-                _write({**current, "pids": [], "starts": {}, "tokens": {}})
-                return {**current, "holds": []}, saved
+            # Never expose an unreserved interval between clearing stale PIDs
+            # and retrying the verified restore, even for the original owner.
+            _write({**current, "pids": [], "starts": {}, "tokens": {}})
+            return {**current, "holds": []}, saved
         _write(None)
         return lease, None

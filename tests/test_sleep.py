@@ -270,6 +270,33 @@ class SleepTest(unittest.TestCase):
             self.assertEqual(settings.pending(), [saved])
         self.assertEqual(invoke(["settings", "restore", "--restart"])[0], 0)
 
+    def test_pre_marker_trial_requires_verified_restore_with_or_without_hold(self):
+        for held in (True, False):
+            with self.subTest(held=held):
+                _, saved = settings.apply({sleep.PAUSE: False}, self.path, label="sleep")
+                record = json.loads(saved.read_text())
+                del record["sleep_trial"]
+                saved.write_text(json.dumps(record))
+                if held:
+                    lock.hold("sleep", saved)
+                else:
+                    self.assertNotEqual(invoke(["settings", "restore", "--restart"])[0], 0)
+                retry = ["settings", "restore", "--snapshot", str(saved)]
+                self.assertEqual(invoke(retry)[0], 2)
+                self.start.side_effect = RuntimeError("startup failed")
+                self.assertEqual(invoke([*retry, "--restart"])[0], 4)
+                self.assertTrue(saved.exists())
+                self.start.side_effect = None
+                self.assertEqual(invoke([*retry, "--restart"])[0], 0)
+                self.assertEqual(settings.read(), self.original)
+                self.assertIsNone(lock.read())
+
+    def test_force_release_cannot_displace_an_active_normal_command(self):
+        with lock.steamvr("steamvr stop"):
+            self.assertEqual(invoke(["lock", "release", "--force"])[0], 4)
+            self.assertEqual(invoke(RUN)[0], 4)
+        self.stop.assert_not_called()
+
     def test_regular_restore_renames_explicit_symlink_only(self):
         _, original = settings.apply({"power.other": False}, self.path)
         link = self.path.parent / "backup.json"

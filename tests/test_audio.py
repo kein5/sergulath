@@ -124,6 +124,24 @@ class AudioCommandTest(unittest.TestCase):
 
 
 class BackendTest(unittest.TestCase):
+    def test_parec_pipes_close_on_success_and_callback_failure(self):
+        device = audio.Device(1, "Cable", "output", 1, 1000, "cable.monitor")
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                # Keep a reference so garbage collection cannot hide an unclosed pipe.
+                command = [sys.executable, "-c", "import sys; sys.stdout.buffer.write(bytes(40))"]
+                proc = self.enterContext(subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+                with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
+                        mock.patch.object(subprocess, "Popen", return_value=proc):
+                    if fail:
+                        with self.assertRaisesRegex(RuntimeError, "callback failed"):
+                            audio._record_pulse(device, 0.02, during=mock.Mock(side_effect=RuntimeError("callback failed")))
+                    else:
+                        self.assertEqual(audio._record_pulse(device, 0.02), bytes(40))
+                self.assertTrue(proc.stdout.closed)
+                self.assertTrue(proc.stderr.closed)
+                self.assertIsNotNone(proc.returncode)
+
     def test_pactl_failure_reports_the_source_and_stderr(self):
         with mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
                 mock.patch.object(audio, "_pulse_tool", return_value="pactl"), mock.patch.object(subprocess, "run") as run:

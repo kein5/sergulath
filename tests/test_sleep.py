@@ -49,6 +49,7 @@ class SleepTest(unittest.TestCase):
         self.assertFalse(lock.lease_file().exists())
         self.client.assert_not_called()
         self.stop.assert_not_called()
+        self.start.assert_not_called()
 
     def test_restore_absent_and_preserve_unrelated_changes(self):
         seen = []
@@ -64,6 +65,8 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(seen, [{"turnOffScreensTimeout": 1800, "pauseCompositorOnStandby": False, "other": True},
                                 {"turnOffScreensTimeout": 300, "other": False}])
+        self.assertIn("sleep run", cli.STEAMVR_RESTARTS)
+        self.assertEqual(self.start.call_count, 2)
         self.assertEqual(self.stop.call_count, 2)
         self.assertEqual([r["status"] for r in rows], ["applied", "restored"])
         self.assertEqual(rows[0]["snapshot"], rows[1]["snapshot"])

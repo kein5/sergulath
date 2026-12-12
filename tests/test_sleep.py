@@ -215,6 +215,25 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(settings.get(settings.read(), sleep.SCREEN), 600)
         self.assertEqual(settings.pending(), [first])
 
+    def test_force_release_clears_only_unverified_pids_until_recovery(self):
+        with mock.patch.object(lock, "_process", return_value=(True, "trial")):
+            lock.acquire("sleep run")
+            _, saved = settings.apply({sleep.PAUSE: False}, self.path, label="sleep")
+            lock.hold("sleep", saved)
+        with mock.patch.object(lock, "_process", return_value=(True, None)):
+            code, rows, _ = invoke(["lock", "release", "--force"])
+        self.assertEqual(code, 0)
+        self.assertEqual(lock.read()["pids"], [])
+        self.assertEqual(rows[0]["retained_snapshot"], str(saved.resolve()))
+        self.assertEqual(invoke(["lock", "release", "--force"])[0], 4)
+        for owner in ("A", "B"):
+            with mock.patch.dict(os.environ, SERGULATH_OWNER=owner):
+                self.assertEqual(invoke(["settings", "set", f"{sleep.PAUSE}=true", "--restart"])[0], 4)
+        self.stop.assert_not_called()
+        self.assertEqual(invoke(["settings", "restore", "--snapshot", str(saved), "--restart"])[0], 0)
+        self.assertEqual(settings.read(), self.original)
+        self.assertIsNone(lock.read())
+
     def test_reused_trial_pid_cannot_prevent_recovery(self):
         with mock.patch.object(lock, "_process", return_value=(True, "original")):
             lock.acquire("sleep run")

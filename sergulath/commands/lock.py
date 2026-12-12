@@ -6,6 +6,7 @@
   lock release --force   Drop the lease. Only after checking the session that holds it is gone:
                          its change (the virtual headset, say) stays, and must be undone by hand.
                          A verified running sleep trial or recovery cannot be released.
+                         A pending sleep snapshot stays reserved even after clearing stale PIDs.
 
 Commands that start, quit or restart SteamVR or change its headset, drivers or settings take the
 lease and are refused (exit 4) while another working folder holds it. Child commands of a suite,
@@ -48,7 +49,12 @@ def run(args) -> int:
     if not args.force:
         output.note("`lock release` drops another session's lease: check it is gone, then pass --force")
         return output.USAGE
-    dropped = lock.force_release()
+    dropped, retained = lock.force_release()
+    if retained:
+        output.emit({"released": dropped, "retained_snapshot": str(retained)},
+                    f"cleared unverified pids {dropped['pids']}, still reserved for recovery: {retained}",
+                    args.format)
+        return output.OK
     output.emit({"released": dropped}, "released " + _text(lock.live(dropped)) if dropped else "nothing to release",
                 args.format)
     return output.OK

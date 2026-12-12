@@ -320,13 +320,22 @@ def unhold(label: str) -> None:
         _write(live(lease))
 
 
-def force_release() -> dict | None:
+def force_release() -> tuple[dict | None, Path | None]:
+    """Return the released claims and any sleep reservation that must survive."""
     with _guard():
         lease = read()
         current = live(lease)
         # A delayed operator action must not evict a new trial or recovery.
-        if current and current.get("command") in ("sleep run", "sleep restore"):
+        saved = sleep_snapshot(current)
+        if current and (saved or current.get("command") in ("sleep run", "sleep restore")):
             if any(pid not in current["unverified_pids"] for pid in current["pids"]):
                 raise Busy(current)
+            if saved:
+                if not current["pids"]:
+                    raise Busy(current)
+                # Never expose an unreserved interval between clearing stale PIDs
+                # and retrying the verified restore, even for the original owner.
+                _write({**current, "pids": [], "starts": {}})
+                return {**current, "holds": []}, saved
         _write(None)
-        return lease
+        return lease, None

@@ -120,7 +120,7 @@ class HmdCommandTest(unittest.TestCase):
                 hmd.switch_off()
             stop.assert_not_called()
 
-    def test_suite_off_finishes_its_own_settings_only_restore(self):
+    def test_suite_off_stops_before_reloading_an_unverified_legacy_registration(self):
         with (tempfile.TemporaryDirectory() as folder,
               mock.patch.object(settings, "SNAPSHOTS", Path(folder)),
               mock.patch.dict(hmd.os.environ, SERGULATH_EXPECTED_HMD="ours-hmd.json"),
@@ -131,9 +131,10 @@ class HmdCommandTest(unittest.TestCase):
               mock.patch.object(driver, "start_steamvr") as start,
               mock.patch.object(hmd.lock, "unhold")):
             (Path(folder) / "ours-hmd.restored.json").touch()
-            hmd.switch_off()
+            with self.assertRaisesRegex(RuntimeError, "SteamVR remains stopped"):
+                hmd.switch_off()
             unregister.assert_not_called()
-            start.assert_called_once()
+            start.assert_not_called()
 
     def test_a_universe_that_was_there_is_left_alone(self):
         with tempfile.TemporaryDirectory() as root:

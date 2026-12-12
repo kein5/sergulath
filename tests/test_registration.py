@@ -251,3 +251,21 @@ class RegistrationTest(unittest.TestCase):
                 self.start.assert_called_once()
                 self.remove.assert_called_once()
                 self.assertTrue(self.present)
+
+    def test_legacy_snapshot_restores_without_reloading_an_unknown_driver(self):
+        self.assertEqual(_run("hmd on --with-driver".split())[0], 0)
+        registration.receipt().unlink()
+        self.start.reset_mock()
+        for _ in range(2):
+            code, _, err = _run(["hmd", "off"])
+            self.assertEqual(code, 4, err)
+            self.assertIn("ownership unknown", err)
+            self.assertIn("SteamVR remains stopped", err)
+            self.assertFalse(settings.pending())
+            self.assertFalse(chaperone.universe_pending(label="hmd"))
+            self.assertTrue(self.present)
+            self.remove.assert_not_called()
+            self.start.assert_not_called()
+        self.assertEqual(_run(["driver", "unregister"])[0], 0)
+        self.assertEqual(_run(["hmd", "off"])[0], 0)
+        self.start.assert_called_once()

@@ -73,26 +73,31 @@ def check_nested_recovery(snapshot: Path) -> None:
         raise RuntimeError("nested driver run left a registration. Verify ownership before manual removal")
 
 
-def manual_change(operation) -> None:
+def manual_change(operation, *, hmd_snapshot: Path | None = None) -> None:
     """Revoke automatic removal first, retaining evidence until vrpathreg succeeds."""
     record = _read()
     if record and record.get("spent") is not True:
         _write({**record, "spent": True})
     operation()
-    receipt().unlink(missing_ok=True)
+    if hmd_snapshot:
+        # A successful explicit register during this HMD session is intentional.
+        # Allow restart, without granting removal authority to hmd off.
+        _write({**_identity(str(hmd_snapshot.resolve())), "manual": True})
+    else:
+        receipt().unlink(missing_ok=True)
 
 
-def claim(session: str, *, deferred: bool = False, optional: bool = False) -> dict | None:
+def claim(session: str, *, deferred: bool = False) -> dict | None:
     """Spend the receipt before recovery starts, even if shutdown is interrupted."""
     record = _read()
     if record is None or any(record.get(k) != v for k, v in _identity(session).items()):
-        if optional:
-            return None
         raise RuntimeError("driver registration ownership unknown; check `sergulath driver status`")
     if record.get("spent") is True:
         if record.get("removed") is not True and driver.is_registered():
             raise RuntimeError("driver remains registered after incomplete recovery. "
                                "Check `sergulath driver status` and verify ownership before manual removal")
+        return None
+    if record.get("manual") is True and deferred:
         return None
     if (record.get("spent") is not False or record.get("present_before") is not False or record.get("added") is not True
             or record.get("deferred") is not deferred):

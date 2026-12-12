@@ -141,7 +141,7 @@ def switch_off(*, expected: str = "", deferred: bool = True, remove_driver: bool
         error = RuntimeError("interrupted, leaving any registration in place")
     elif target and remove_driver:
         try:
-            owned = registration.claim(str(target.resolve()), deferred=deferred, optional=deferred)
+            owned = registration.claim(str(target.resolve()), deferred=deferred)
         except (OSError, RuntimeError) as exc:
             # A missing or uncertain receipt must not block settings recovery.
             error = exc

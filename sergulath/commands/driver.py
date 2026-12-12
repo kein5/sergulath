@@ -91,7 +91,7 @@ def run(args) -> int:
             registration.hand_over(registration.add(str((settings.SNAPSHOTS / expected).resolve())))
         else:
             driver.require_supported()
-            registration.manual_change(driver.register)
+            registration.manual_change(driver.register, hmd_snapshot=settings.latest_snapshot(label="hmd"))
         if args.restart:
             output.note("restarting SteamVR to load the driver")
             driver.restart_steamvr()

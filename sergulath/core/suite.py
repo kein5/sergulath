@@ -340,7 +340,13 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
         return args[:4] == ["-m", "sergulath", tool, action]
 
     def execute(step):
-        nonlocal hmd_snapshot, uses_hmd
+        nonlocal hmd_snapshot, uses_hmd, restored_hmd, registered_here
+        if active and restored_hmd and invokes(step.run, "driver", "register") and not driver.is_registered():
+            try:
+                return run_step(step, log)
+            finally:
+                # Registration may have succeeded even if a requested restart failed.
+                registered_here = driver.is_registered()
         if active and invokes(step.run, "hmd", "on"):
             uses_hmd = True
             if (settings.latest_snapshot(label="hmd") or chaperone.universe_pending(label="hmd")
@@ -358,6 +364,8 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                 snapshot = settings.latest_snapshot(label=f"{token}-hmd")
                 if snapshot:
                     hmd_snapshot = snapshot
+                    restored_hmd = None
+                    registered_here = False
                     marker.unlink(missing_ok=True)
                 elif marker.exists() and not settings.latest_snapshot(label="hmd"):
                     # Never mistake a server still shutting down for a successful restart.
@@ -381,17 +389,21 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
         if outcome.exit_code == 0:
             # Only a completed off releases the obligation. Restoring settings alone
             # leaves play-area changes and the driver registration to clean up.
-            hmd_snapshot = None
+            restored_hmd, hmd_snapshot = hmd_snapshot, None
+            registered_here = False
         return outcome
 
     def cleanup(commands, kind, label, **context):
         interrupted = False
+        interrupted_off = None
         ok = True
         for argv in commands:
             try:
                 problem = _run_all([argv], execute)
             except KeyboardInterrupt:
                 interrupted = True
+                if kind == "phase_teardown" and hmd_snapshot and invokes(argv, "hmd", "off"):
+                    interrupted_off = argv
                 problem = f"{' '.join(argv)}: interrupted"
             except OSError as e:
                 problem = f"{' '.join(argv)}: recording failed: {e}"
@@ -403,11 +415,25 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                 if kind == "reset":
                     break
         if interrupted:
+            # Finish only the pending restoration. Never replay unrelated phase
+            # commands or clicks. The child revalidates the same snapshot name.
+            if interrupted_off and hmd_snapshot:
+                try:
+                    problem = _run_all([interrupted_off], execute)
+                except OSError as e:
+                    problem = str(e)
+                if problem:
+                    raise KeyboardInterrupt(f"HMD restoration failed: {problem}")
             raise KeyboardInterrupt
         return ok
 
     def teardown_phase(phase):
+        nonlocal hmd_snapshot
         commands = suite.phases[phase].teardown
+        if restored_hmd and registered_here and driver.is_registered():
+            # The earlier off finished, but this phase registered the driver again.
+            # Reuse the restored receipt so a different live HMD cannot be removed.
+            hmd_snapshot = restored_hmd
         if uses_hmd:
             current = settings.latest_snapshot(label="hmd") if hmd_snapshot else None
             if not hmd_snapshot or current != hmd_snapshot:
@@ -416,7 +442,8 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                     commands = [argv for argv in commands if not invokes(argv, "hmd", "off")]
         cleanup(commands, "phase_teardown", f"teardown of {phase}:", phase=phase)
 
-    hmd_snapshot = None
+    hmd_snapshot = restored_hmd = None
+    registered_here = False
     uses_hmd = False
     stopped_by = ""
 
@@ -440,7 +467,8 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
                     teardown_phase(previous)
                 failed_phase = ""
                 if case.phase:
-                    hmd_snapshot = None
+                    hmd_snapshot = restored_hmd = None
+                    registered_here = False
                     uses_hmd = any(invokes(argv, "hmd", "on") for argv in suite.phases[case.phase].setup)
                     active = case.phase  # teardown is owed even if setup is interrupted
                     problem = _run_all(suite.phases[active].setup, execute)

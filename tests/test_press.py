@@ -330,6 +330,45 @@ class WristTest(unittest.TestCase):
         self.assertEqual(commands[-4:-2], [["sergulath", "steamvr", "stop"], ["sergulath", "steamvr", "start"]])
         self.assertFalse(any(cmd in commands for cmd in self.plan.phases["virtual"].teardown))
 
+    def test_registration_after_off_is_cleaned_up_without_taking_another_session(self):
+        off = ["sergulath", "hmd", "off"]
+        register = ["sergulath", "driver", "register"]
+        case = next(c for c in self.plan.cases if c.id == "E16")
+        case.steps = [suite.Step(run=off), suite.Step(run=register)]
+        for current, count in ((None, 2), (Path("another"), 1)):
+            self.snapshot.side_effect = [None, Path("ours"), current]
+            driver.is_registered.return_value = False
+            calls = []
+
+            def run(step, log):
+                if step.run == register:
+                    driver.is_registered.return_value = True
+                if step.run == off:
+                    calls.append(step.expected_hmd)
+                    driver.is_registered.return_value = False
+                return suite.StepResult(step.run, 0, True)
+
+            with patch.object(suite, "run_step", run):
+                suite.run_suite(self.plan, only=["E16"])
+            self.assertEqual(calls, ["ours"] * count)
+
+    def test_interrupted_phase_transition_retries_only_hmd_restore(self):
+        commands = []
+        off = ["sergulath", "hmd", "off"]
+
+        def run(step, log):
+            commands.append(step.run)
+            if step.run == off:
+                self.assertEqual(step.expected_hmd, "new")
+                if commands.count(off) == 1:
+                    raise KeyboardInterrupt
+            return suite.StepResult(step.run, 0, True)
+
+        with patch.object(suite, "run_step", run), self.assertRaises(KeyboardInterrupt):
+            suite.run_suite(self.plan, only=["E16", "E22"])
+        self.assertEqual(commands[-6:], self.plan.phases["virtual"].teardown + [off] + self.plan.teardown)
+        self.assertFalse(any(cmd[1:3] == ["view", "open"] for cmd in commands))
+
     def test_interrupted_disconnect(self):
         commands = []
 

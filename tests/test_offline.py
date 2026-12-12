@@ -79,6 +79,16 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(profile["name"], "My App")
         self.assertEqual(profiles.overlay_keys(profile), ["MYAPP0"])
 
+    def test_bundled_names_follow_host_case_rules(self):
+        import ntpath
+        import posixpath
+
+        with mock.patch("os.path.normcase", ntpath.normcase):
+            self.assertEqual(profiles.load("ASTAROT"), profiles.load("astarot"))
+        with mock.patch("os.path.normcase", posixpath.normcase):
+            with self.assertRaises(profiles.UnknownProfile):
+                profiles.load("ASTAROT")
+
     def test_only_normal_overlay_keys_are_required(self):
         items = requirements({"overlays": {"KEY": "main"}, "app": False}, "overlay")
         self.assertEqual([(i["path"], i["status"]) for i in items], [("overlays.KEY", "ok")])

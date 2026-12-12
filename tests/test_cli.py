@@ -209,6 +209,18 @@ class ProfilesCommandTest(unittest.TestCase):
                 _run(["profiles", "check", "--profile", "astarot", *options])
             self.assertEqual(error.exception.code, output.USAGE)
 
+    def test_check_escapes_control_characters_only_in_display_paths(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "control.toml"
+            path.write_text(r'overlays."KEY\n\u001b[2J" = "main"', encoding="utf-8")
+            argv = ["profiles", "check", "--profile", str(path), "--for", "overlay"]
+            code, out, _ = _run(argv)
+            self.assertEqual(code, output.OK)
+            self.assertIn(r"KEY\n\x1b[2J", out)
+            self.assertEqual(len(out.splitlines()), 3)
+            record = json.loads(_run(argv + ["--format", "json"])[1])
+            self.assertEqual(record["items"][0]["path"], "overlays.KEY\n\x1b[2J")
+
     def test_check_inherits_format_unless_overridden(self):
         argv = ["profiles", "--format", "json", "check", "--profile", "astarot", "--for", "overlay"]
         self.assertEqual(json.loads(_run(argv)[1])["target"], "overlay")

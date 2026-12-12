@@ -23,30 +23,35 @@ def add_arguments(parser) -> None:
     output.add_format(inspect, default=argparse.SUPPRESS)  # inherit the parent format
 
 
+def _display(value: str) -> str:
+    """Keep untrusted labels on one terminal line without escaping printable Unicode."""
+    return value if value.isprintable() else repr(value)
+
+
 def _check(args) -> int:
     try:
         profile = profiles.load(args.profile)
     except profiles.UnknownProfile:
-        output.note(f"unknown profile or file: {args.profile}")
+        output.note(f"unknown profile or file: {_display(args.profile)}")
         return output.USAGE
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
-        output.note(f"{args.profile}: {e}")
+        output.note(f"{_display(args.profile)}: {_display(str(e))}")
         return output.USAGE
     except OSError as e:
-        output.note(f"cannot read {args.profile}: {e}")
+        output.note(f"cannot read {_display(args.profile)}: {_display(str(e))}")
         return output.FAILED
 
     items = check.requirements(profile, args.target, args.lang, args.line)
     counts = {status: sum(item["status"] == status for item in items) for status in ("ok", "missing", "invalid")}
     system = profiles.platform()
     record = {"profile": args.profile, "platform": system, "target": args.target, "items": items, "summary": counts}
-    title = f"{args.profile} ({system}) for {args.target}"
+    title = f"{_display(args.profile)} ({system}) for {args.target}"
     if args.target == "caption-sample":
         record.update(lang=args.lang, line=args.line)
-        title += f" ({args.lang}, {args.line})"
+        title += f" ({_display(args.lang)}, {args.line})"
     lines = [title]
     for item in items:
-        lines.append(f"  {item['status']}: {item['path']} ({item['expected']})")
+        lines.append(f"  {item['status']}: {_display(item['path'])} ({item['expected']})")
     lines.append(", ".join(f"{count} {status}" for status, count in counts.items()))
     output.emit(record, "\n".join(lines), args.format)
     return output.NOT_MET if counts["missing"] or counts["invalid"] else output.OK

@@ -209,6 +209,11 @@ class ProfilesCommandTest(unittest.TestCase):
                 _run(["profiles", "check", "--profile", "astarot", *options])
             self.assertEqual(error.exception.code, output.USAGE)
 
+    def test_check_inherits_format_unless_overridden(self):
+        argv = ["profiles", "--format", "json", "check", "--profile", "astarot", "--for", "overlay"]
+        self.assertEqual(json.loads(_run(argv)[1])["target"], "overlay")
+        self.assertIn("ok: overlays.ASTAROT0", _run(argv + ["--format", "text"])[1])
+
     def test_check_input_errors(self):
         argv = ["profiles", "check", "--for", "overlay", "--profile"]
         with tempfile.TemporaryDirectory() as root:
@@ -216,6 +221,8 @@ class ProfilesCommandTest(unittest.TestCase):
             self.assertEqual(_run(argv + [str(path)])[0], output.USAGE)
             path.write_text("[bad", encoding="utf-8")
             self.assertEqual(_run(argv + [str(path)])[0], output.USAGE)
+            with mock.patch.object(Path, "read_text", side_effect=FileNotFoundError("removed after stat")):
+                self.assertEqual(_run(argv + [str(path)])[0], output.FAILED)
             with mock.patch.object(Path, "read_text", side_effect=PermissionError("denied")):
                 self.assertEqual(_run(argv + [str(path)])[0], output.FAILED)
 

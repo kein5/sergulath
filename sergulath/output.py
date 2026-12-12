@@ -22,8 +22,8 @@ FAILED = 4
 FORMATS = ("text", "json")
 
 
-def add_format(parser) -> None:
-    parser.add_argument("--format", choices=FORMATS, default="text",
+def add_format(parser, *, default="text") -> None:
+    parser.add_argument("--format", choices=FORMATS, default=default,
                         help="text for people (default) or json (JSON Lines, one object per record)")
 
 

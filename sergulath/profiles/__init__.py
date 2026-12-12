@@ -38,12 +38,16 @@ def names() -> list[str]:
     return sorted(p.name[: -len(".toml")] for p in resources.files(__package__).iterdir() if p.name.endswith(".toml"))
 
 
+class UnknownProfile(FileNotFoundError):
+    """The selection matches neither a regular file nor a bundled name."""
+
+
 def load(name: str) -> dict:
     """Load a profile: a bundled profile by name, such as "astarot", or a TOML file by path.
 
     A path is anything that names an existing file (for example `--profile ./myapp.toml` or
     `--profile profiles/myapp.toml`); see docs/profiles.md for the schema. A name that is
-    neither a bundled profile nor an existing file raises FileNotFoundError.
+    neither a bundled profile nor an existing file raises UnknownProfile.
     """
     import stat
     from pathlib import Path
@@ -57,7 +61,7 @@ def load(name: str) -> dict:
         text = candidate.read_text(encoding="utf-8")
     else:
         if name not in names():
-            raise FileNotFoundError(name)
+            raise UnknownProfile(name)
         text = resources.files(__package__).joinpath(f"{name}.toml").read_text(encoding="utf-8")
     return for_platform(tomllib.loads(text))
 

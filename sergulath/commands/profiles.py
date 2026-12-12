@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import tomllib
 
 from .. import output, profiles
@@ -19,13 +20,13 @@ def add_arguments(parser) -> None:
     inspect.add_argument("--for", dest="target", required=True, choices=check.TARGETS)
     inspect.add_argument("--lang", default="ja", help="caption UI language (default ja)")
     inspect.add_argument("--line", choices=("one", "multi"), default="one", help="caption line (default one)")
-    output.add_format(inspect)
+    output.add_format(inspect, default=argparse.SUPPRESS)  # inherit the parent format
 
 
 def _check(args) -> int:
     try:
         profile = profiles.load(args.profile)
-    except FileNotFoundError:
+    except profiles.UnknownProfile:
         output.note(f"unknown profile or file: {args.profile}")
         return output.USAGE
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:

@@ -38,7 +38,7 @@ scope and operation names without argument values. Each `case` has an ID, phase,
 reason. A separate `reset` row describes recovery after a case fails. The final `summary`
 counts selected, planned, skipped, manual and unsupported cases. A plan exits 0 on success
 (including zero planned), 2 for bad input or unknown IDs and 4 for internal failures.
-Only `run` accepts `--record`.
+Only `run` accepts `--record` and `--strict-cleanup`.
 
 ## What it needs
 
@@ -86,8 +86,30 @@ the output must have, with `{gt = 0}`, `{lt = 0.3}`, `{present = true}` for comp
 seconds before the step), or `unsupported` / `manual` with the reason it is not run. `phase` puts a
 case inside a phase's setup and teardown; `slow = true` runs it only with `--slow`.
 
-Statuses: pass, fail, error (a setup failed), unsupported, manual, skipped (slow). Only fail and
-error make the exit code 1.
+Statuses: pass, fail, error (a setup failed), unsupported, manual, skipped (slow).
+
+## Run exit codes and cleanup
+
+```sh
+sergulath suite run --cases suites/astarot-e2e.toml --strict-cleanup
+```
+
+Bad input such as an unknown case ID exits 2 before the run starts. For a completed run,
+the first matching rule wins:
+
+1. With `--strict-cleanup`, any failed reset, phase teardown or suite teardown gives **4**,
+   even if every case passed or a case failed.
+2. Any case marked `fail` or `error` gives **1**.
+3. Otherwise the run exits **0**.
+
+Without the flag, cleanup failures are still reported and do not affect the exit code.
+A child command's exit code (including 3) stays in the case step's `exit_code` and is checked
+against the step's allowed codes. The runner does not retry failed cleanup commands.
+
+In either mode, the JSON summary's `cleanup_errors` array is empty on successful cleanup.
+Each failure has a `problem` and a `kind` of `reset` (with `case_id`), `phase_teardown`
+(with `phase`) or `suite_teardown`. The summary's `problem` includes setup and cleanup
+failures in execution order.
 
 ## Cases that do not run as the list wrote them
 

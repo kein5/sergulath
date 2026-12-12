@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 100" width="128" height="100">
+  <title>SERGULATH</title>
+  <defs>
+    <linearGradient id="visor" x2="1" y2="1">
+      <stop stop-color="#338aff"/>
+      <stop offset="1" stop-color="#2336b8"/>
+    </linearGradient>
+  </defs>
+  <path fill="#102452" d="M13 44 23 24Q26 18 35 18H78V42H13ZM4 53H124V74H4Z"/>
+  <path fill="url(#visor)" stroke="#72ccff" stroke-width="3" d="M28 32H100Q116 32 116 49V73Q116 90 100 90H84C73 90 74 77 64 77S55 90 44 90H28Q12 90 12 73V49Q12 32 28 32Z"/>
+  <g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round">
+    <path d="M29 54H58M29 65H45"/>
+    <path fill="#102452" stroke="#4ae4dc" stroke-linejoin="round" d="M78 7H115Q121 7 121 13V36Q121 42 115 42H93L81 52V42H78Q72 42 72 36V13Q72 7 78 7Z"/>
+    <path d="m86 24 7 7 13-14"/>
+  </g>
+</svg>

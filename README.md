@@ -1,50 +1,74 @@
-# SERGULATH
+<p align="center">
+  <img src="docs/images/sergulath.svg" width="112" alt="">
+</p>
 
-[![Tests](https://github.com/kein5/sergulath/actions/workflows/tests.yml/badge.svg?branch=develop)](https://github.com/kein5/sergulath/actions/workflows/tests.yml)
+<h1 align="center">SERGULATH</h1>
 
-**Sergulath's Emulation, Recording, Gauging & Unattended-Launch Automation Testing Harness**
+<p align="center"><strong>Capture SteamVR overlays and test them from the command line with a real or virtual headset.</strong></p>
 
-Tools for operating and checking SteamVR overlay apps on a real headset (first a Steam Frame) from a Windows or Linux PC: SteamVR state and settings, the VR view, overlay pixels, device tracking, and virtual devices (a headset and two controllers) for checks nobody wears.
+<p align="center">
+  <a href="https://github.com/kein5/sergulath/actions/workflows/tests.yml?query=branch%3Adevelop"><img src="docs/images/ci.svg" alt="CI · Tests on develop"></a>
+  <a href="LICENSE"><img src="docs/images/license.svg" alt="License · MIT"></a>
+  <a href="https://github.com/kein5/sergulath/releases/tag/v0.1.0"><img src="docs/images/release.svg" alt="Release · v0.1.0"></a>
+  <a href="#linux"><img src="docs/images/platform.svg" alt="CLI · Windows and Linux"></a>
+</p>
 
-[日本語](docs/README.ja.md)
+<div align="center">
 
-> Status: stage 2. Reading SteamVR, the overlays and the headset's image, pressing overlays with virtual controllers on a virtual headset, stand-in speech servers, and a suite runner for an app's end-to-end cases are here; see [Plan](#plan) for what each command has reached.
+[Features](#features) · [Quick start](#quick-start) · [Commands](#commands) · [Documentation](#documentation) · [日本語](docs/README.ja.md)
 
-![The virtual headset's window, both eyes: ASTAROT's one-line caption (in front of the head) and multi-line caption (on the virtual left hand), with nobody wearing a headset](docs/images/headset-view-virtual-hmd-astarot-captions.png)
+</div>
 
-*What the virtual headset shows, saved with `sergulath view save --headset`: ASTAROT's sample captions on the one-line overlay (in front of the head) and the multi-line overlay (on the virtual left controller). Nobody wore a headset. Windows 11, SteamVR 2.19.6, 2026-12-01.*
+![The virtual headset's window, both eyes: ASTAROT's one-line caption (in front of the head) and multi-line caption (on the virtual left hand), with nobody wearing a headset](docs/images/captures/headset-view-virtual-hmd-astarot-captions.png)
 
-![ASTAROT's multi-line caption overlay as raw pixels](docs/images/overlay-save-astarot1-multiline-caption.png)
+*Both eyes of the virtual headset, captured with `sergulath view save --headset`. ASTAROT places a single line in front of the head and multiple lines on the left controller. Nobody wore a headset. Windows 11 · SteamVR 2.19.6 · 2026-12-01.*
 
-*One overlay's own pixels, saved with `sergulath overlay --save` (ASTAROT1, the multi-line caption).*
+## Features
 
-## The command line comes first
+- **Inspect an overlay.** Check visibility, opacity and placement, then save its pixels or crop it from the headset view.
+- **Repeat a gesture.** Position two virtual controllers and press a wrist launcher with SteamVR’s virtual headset.
+- **Trace a session.** Record tracking and overlay changes as JSON Lines, then find gaps in tracking offline.
+- **Run end-to-end checks.** Feed scripted captions and tones to an app with stand-in speech servers, without downloading models.
 
-SERGULATH is a command-line tool. Every capability is a subcommand of `sergulath`, usable by hand and from scripts, CI or other agents, and commands combine through pipes and files. The Python package underneath (`sergulath.core`) prints nothing and serves the commands; it is not a separate interface.
+Development is at **stage 2**. The [command list](#commands) marks prototypes. The first physical headset tested was Steam Frame. See [Linux](#linux) for the limits of live SteamVR testing.
 
-Every command keeps these conventions:
+## Measured highlights
 
-- Data goes to stdout, messages go to stderr.
-- `--format text` (the default) is for people; `--format json` prints JSON Lines, one object per record, for `jq` and other commands.
-- No command prompts or waits for input.
-- Exit codes: `0` done, `1` ran but found nothing, `2` usage error, `3` SteamVR is not running, `4` failed. Read-only commands never start SteamVR; only the ones that say so (`steamvr start`, `--restart`, `hmd`, `view open`, `chaperone restore`) quit and start it, always through Steam.
-  - For `suite run`, a failed or errored case gives `1`. With `--strict-cleanup`, a failed reset or teardown gives `4` even if a case also failed. Without the flag, cleanup problems are reported but do not change the exit code.
-- Use `--csv` or `--save` to choose where to save results. `settings set`, `hmd on` and `view open` automatically save snapshots under `records/settings/` before applying new settings. `settings restore` marks the snapshot as restored without taking a new one.
+| Result | What was measured | Record |
+|---|---|---|
+| **12/12** | Each press of ASTAROT’s log button toggled the panel across two virtual-headset runs. | [Launcher · Nov 23](docs/reference-comparison.md#sergulath-の現状-2) |
+| **480×42 px** | The one-line caption was fully visible in the left eye at a window size of 1920 × 1080. | [Headset view · Nov 23](docs/checks/headset-view.md#measured-2026-11-23-this-windows-pc-steamvr-2194-astarot-060-beta2-with-its-own-settings) |
+| **21 passed** | Of 26 ASTAROT cases without `--slow`, 1 was unsupported, 1 manual and 3 skipped. No failures or errors. | [E2E · Nov 27](docs/checks/e2e-suite.md#the-settings-window-2026-11-27) |
 
-When a run gets stuck, see [docs/troubleshooting.md](docs/troubleshooting.md).
+These are individual Windows runs from 2026. The caption measurement comes from an earlier run than the image above.
 
-## Use
+## Quick start
+
+Use Python 3.11 or later on Windows or Linux. You can list profiles and preview cases without SteamVR. For live checks, see [Requirements](#requirements) and [Ground rules](#ground-rules).
 
 The first release, [v0.1.0](https://github.com/kein5/sergulath/releases/tag/v0.1.0) (2026-12-01), is source-only: install from its source archive, or from a clone of this repository, which follows `develop` (`git checkout v0.1.0` for the release). The virtual controller driver is built from source (`sergulath driver build`), and there is no PyPI package yet.
 
 ```sh
 git clone https://github.com/kein5/sergulath.git
 cd sergulath
-pip install .            # Python 3.11 or later, Windows or Linux (see [Linux](#linux))
-pip install .[audio]     # also `sergulath audio` on Windows (PyAudioWPatch; Linux needs no package)
+pip install .
+```
 
+For Windows audio capture, use `pip install ".[audio]"` instead (PyAudioWPatch). Linux audio uses [system tools](#linux).
+
+```sh
+sergulath profiles
+sergulath suite plan --cases suites/astarot-e2e.toml --only E16
+```
+
+Look for `planned     virtual    E16`. The plan lists setup and cleanup steps without running them. These examples follow `develop`.
+
+### Record a session
+
+Check SteamVR’s status first. Start SteamVR through Steam before sampling devices. For `--frame`, complete the [SSH setup](docs/frame-setup.md) first.
+
+```sh
 sergulath steamvr status                   # SteamVR running? status window? version, headset and controllers
-sergulath profiles                         # the bundled app profiles and their overlay keys
 
 # Headset and controllers once a minute for 20 minutes (21 samples): connection, pose, tracking result, headset activity
 sergulath watch --csv records/watch.csv
@@ -67,6 +91,20 @@ sergulath watch --count 120 --interval 1 --overlay ASTAROT3
 sergulath overlay --format json | jq -e 'select(.key == "ASTAROT1") | .visible'
 ```
 
+![ASTAROT's multi-line caption overlay as raw pixels](docs/images/captures/overlay-save-astarot1-multiline-caption.png)
+
+*One overlay's own pixels, saved with `sergulath overlay --save` (ASTAROT1, the multi-line caption).*
+
+### Interpret a watch summary
+
+Listing overlays with `overlay` is read-only. `overlay press` can send controller input. `watch`, `profiles` and `caption check` only read; `caption sample` presses the app's own sample button. Live `watch` and `overlay` connect to a running SteamVR as background OpenVR clients. `watch summary` reads only the saved JSON Lines file. It accepts UTF-8 and BOM-marked UTF-16, including redirected output from Windows PowerShell 5.1. CSV lacks the extra Frame and overlay rows.
+
+The summary lists consecutive HMD `pose_valid=false` samples with inclusive sample numbers and times. A missing HMD breaks a run. Missing samples count from 0 through the last number seen in any source. A completely absent tail cannot be inferred. When no devices are present, live `watch` labels auxiliary rows with sample 0 and an empty time, so repeated such rounds share one number. Standby and Frame probe failures (SSH, initialization or interface errors) count independently, once per sample number. A missing individual overlay does not count as a probe failure. Coincidence does not establish cause.
+
+With `--format json`, each `invalid_pose` row gives one run, followed by a single `summary` row. Exit codes are 0 for success, 1 for no HMD samples, 2 for malformed input (including a truncated JSON line) and 4 for a file error.
+
+Records can show a room, a desktop or file names; `records/` is ignored by git.
+
 ### Checking a caption without anyone at the PC
 
 The app must run and SteamVR must run. Nothing needs to be opened by hand, even when the app sits in the tray: then `caption sample start` brings the main window up by starting the executable in `SERGULATH_APP_EXE` (the app under check, installed or not). Without that variable it starts nothing and exits 2, because the profile's install path may be another build than the one running.
@@ -81,13 +119,21 @@ sergulath caption sample stop               # stop the sample and close the sett
 
 How it works: a second start of the app's executable hands over to the running app, which shows its main window (the app stays single). The buttons are then pressed through Windows UI Automation (on Linux, AT-SPI) by their accessible names, which the profile lists per UI language (`[ui.ja]` for ASTAROT). Each name is looked for in the main window first, then in the app's other windows (`[app.other_windows]`): from ASTAROT 0.7.0-beta.3 the settings open in a window of their own, "ASTAROTの設定", which `caption sample stop` and `app home` close with its "設定を閉じる" button. The sample is the app's own: it sends a caption once a second while the settings page stays open, and changes no setting. `caption check` reads the caption overlay: shown, not transparent (a caption fades out a few seconds after the last line) and drawn. The VR View shows the caption only while the headset tracks; a Steam Frame left on a desk loses tracking and the view turns one flat colour, which `--view` records as blank. To see a caption with nobody wearing a headset, cut it out of the virtual headset's image (see [Checks nobody wears](#checks-nobody-wears)).
 
-Listing overlays with `overlay` is read-only. `overlay press` can send controller input. `watch`, `profiles` and `caption check` only read; `caption sample` presses the app's own sample button. Live `watch` and `overlay` connect to a running SteamVR as background OpenVR clients. `watch summary` reads only the saved JSON Lines file. It accepts UTF-8 and BOM-marked UTF-16, including redirected output from Windows PowerShell 5.1. CSV lacks the extra Frame and overlay rows.
+## The command line comes first
 
-The summary lists consecutive HMD `pose_valid=false` samples with inclusive sample numbers and times. A missing HMD breaks a run. Missing samples count from 0 through the last number seen in any source. A completely absent tail cannot be inferred. When no devices are present, live `watch` labels auxiliary rows with sample 0 and an empty time, so repeated such rounds share one number. Standby and Frame probe failures (SSH, initialization or interface errors) count independently, once per sample number. A missing individual overlay does not count as a probe failure. Coincidence does not establish cause.
+SERGULATH is a command-line tool. Every capability is a subcommand of `sergulath`, usable by hand and from scripts, CI or other agents, and commands combine through pipes and files. The Python package underneath (`sergulath.core`) prints nothing and serves the commands; it is not a separate interface.
 
-With `--format json`, each `invalid_pose` row gives one run, followed by a single `summary` row. Exit codes are 0 for success, 1 for no HMD samples, 2 for malformed input (including a truncated JSON line) and 4 for a file error.
+Every command keeps these conventions:
 
-Records can show a room, a desktop or file names; `records/` is ignored by git.
+- Data goes to stdout, messages go to stderr.
+- `--format text` (the default) is for people; `--format json` prints JSON Lines, one object per record, for `jq` and other commands.
+- No command prompts or waits for input.
+- Exit codes are `0` for success, `1` for an unmet check or unavailable feature, `2` for usage errors, `3` when SteamVR is down and `4` for failure. `driver run` and `hmd run` pass through the child command’s exit code.
+  - For `suite run`, a failed or errored case gives `1`. With `--strict-cleanup`, a failed reset or teardown gives `4` even if a case also failed. Without the flag, cleanup problems are reported but do not change the exit code.
+- Read-only commands never start SteamVR. Operations that can start it through Steam include `steamvr start`, `--restart`, `hmd on/off/run`, `view open/close`, `chaperone restore` and suite steps that call them.
+- Use `--csv` or `--save` to choose where to save results. `settings set`, `hmd on` and `view open` automatically save snapshots under `records/settings/` before applying new settings. `settings restore` marks the snapshot as restored without taking a new one.
+
+When a run gets stuck, see [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ### Environment variables
 
@@ -157,21 +203,16 @@ sergulath suite run  --cases suites/astarot-e2e.toml --only E16
 
 What still needs a person: a worn, tracking headset (captions in the VR View, the headset waking from standby), lifting the headset (tracking coming back), and anything the standalone headset draws itself.
 
-## Why
+## Commands
 
-Checking an overlay app in VR needs someone in the headset. A Steam Frame on a desk loses its tracking, goes to standby after a few minutes and takes its controllers with it, and the VR view mirror turns one flat colour (black or grey). SERGULATH gathers the steps that make such checks repeatable and, where possible, unattended, so they do not live as one-off scripts in each app's repository.
-
-The first app it serves is [ASTAROT](https://github.com/kein5/astarot). App information (overlay keys, log paths, log lines to look for) lives in a profile, with ASTAROT-specific limits on settings isolation and upgrade. Write a profile for your own app with [docs/profiles.md](docs/profiles.md) and the starter template [examples/myapp-profile.toml](examples/myapp-profile.toml), and pass its file path as `--profile`.
-
-## Plan
-
-Each part is a subcommand of `sergulath`. Commands that change something have a read-only form and take an explicit action word for the change.
+Use `sergulath --help` to list commands and `sergulath overlay --help` for options. The stage column tracks the [development plan](#plan).
 
 | Command | What it does | Stage |
 |---|---|---|
 | `sergulath watch` | Samples headset and controller connection, pose validity, tracking result and the headset's activity level at a fixed interval | 0, done |
+| `sergulath watch summary` | Finds intervals of invalid headset poses in a saved JSON Lines session, offline | 0, done |
 | `sergulath overlay` | Lists an app's overlays and saves their pixels (`IVROverlay::GetOverlayImageData`); `--placement` reads what each follows and where it sits; `watch --overlay` samples them over time | 0, done |
-| `sergulath profiles` | Lists the bundled app profiles (per-app, per-version facts, starting with ASTAROT's) | 0, done |
+| `sergulath profiles` / `check` | Lists the bundled app profiles (per-app, per-version facts, starting with ASTAROT's) and checks a profile offline for a given command | 0, done |
 | `sergulath logs` | Builds one timeline from `vrserver.txt`, `vrcompositor.txt` and the app's log (local time with its offset) | 0, done |
 | `sergulath steamvr status` | Reports SteamVR: running or not, whether `vrmonitor` runs, its version, the headset's and controllers' state | 0, done |
 | `sergulath steamvr start` / `wait` / `stop` | Starts SteamVR through Steam, waits for the headset (connected or tracking), quits SteamVR | 0, done |
@@ -193,6 +234,8 @@ Each part is a subcommand of `sergulath`. Commands that change something have a 
 | `sergulath soak` | Watches a running app over time (default 30 min): process stays alive, process-tree memory stays bounded after warmup, and named overlays stay shown (read-only). See [docs/checks/soak-and-upgrade.md](docs/checks/soak-and-upgrade.md) | 2, done |
 | `sergulath upgrade channel` / `check` | **ASTAROT only, for now** (it assumes ASTAROT's packaging: the NSIS installer, `build-manifest.json`, and the profile's `[upgrade]` section). Checks the update channel manifest (read-only), or tests upgrading from an older version (0.6.0) to the beta channel or a local package in an isolated folder: settings and models survive and the updated app launches cleanly. See [docs/checks/soak-and-upgrade.md](docs/checks/soak-and-upgrade.md) | 2, done |
 | `sergulath app status` / `start` / `stop` / `press` / `type` / `home` | The app under check: start it with a settings folder of its own (`--settings-dir`, `--fresh`), stop it, press its buttons by accessible name, type text into a control, or return to the home view | 2, done |
+
+## Plan
 
 Stage 0 turned the scripts that already existed into commands. Stage 1 measured how far a real headset can be checked without a person: SteamVR answers no overlay hit and hands out no overlay pixels while a Steam Frame is in standby, and the VR View is empty while it does not track. Stage 2 follows from that: virtual devices for what needs a pose, the headset's image for what needs pixels, stand-in servers for what needs a model, and a suite runner that puts them together.
 
@@ -258,6 +301,22 @@ On a system that is neither, these parts say they are not available and exit wit
 Tried on 2026-11-29 (CachyOS, KDE Plasma 6.8.3 on Wayland, SteamVR 2.19.1 beta, Python 3.14.10): the unit tests (also on Python 3.11.18); building and staging the driver (it exports `HmdDriverFactory`) and registering it with `vrpathreg`, which left the rest of `openvrpaths.vrpath` unchanged; `steamvr status` reading vrmonitor inside the runtime and the version from its log, and SteamVR's processes ending after SIGTERM to vrmonitor; `audio devices` and `audio check` through PipeWire (a 2-second tone into a temporary null sink: 2020 ms of sound); `app start`/`stop`/`status`, `app press`, `caption sample start`/`stop` and `app home` through AT-SPI on a Linux build of ASTAROT 0.7.0-beta.2; `upgrade check` with tar.gz packages; Xlib window listing and capture on an XWayland. Not tried: anything with SteamVR running. Steam on that PC was not signed in, and SteamVR started on its own (`bin/vrstartup.sh`) stopped because its compositor could not start without Steam. So the OpenVR commands (`watch`, `overlay`, `view screenshot`, `chaperone`, `hmd`), the driver loaded by vrserver with `controller` and `overlay press`, and capturing SteamVR's own windows are not yet measured on Linux.
 
 Tried on 2026-12-01 with Steam running and signed in (same PC, SteamVR 2.19.6, KDE Plasma 6.8.3 on Wayland, NVIDIA GeForce RTX 4080 SUPER with driver 620.73.04, Python 3.14.10). No headset is attached to that PC, and SteamVR on its own stops at start (`vrstartup.txt`: `VR_Init error, exiting: Hmd Not Found (108)`), so the run with SteamVR used the virtual headset. `sergulath hmd on` set `steamvr.forcedDriver` and `driver_null.*` after its snapshot and added the null headset's play area, and vrserver loaded the null driver as the headset (`vrserver.txt`: `Active HMD set to null.Null Serial Number`, `Found universe 2 in chaperone file`). But vrcompositor did not start, with the same error at every try, and `hmd on` failed with `SteamVR did not start within 90 s (2 attempts)`. Its log (`vrcompositor.txt`) has `CHmdWindowSDL: Using Wayland`, `Tried to find direct display through Wayland: (nil)`, `CHmdWindowSDL: VR requires direct mode.` and `Failed to start compositor: VRInitError_Compositor_CannotDRMLeaseDisplay`, although vrcompositor-launcher.sh exports `SDL_VIDEODRIVER=x11`. `hmd off` put the settings and `chaperone_info.vrchap` back as they were before `hmd on` (the same keys and values; the same file); its restart of SteamVR then stopped at Hmd Not Found (108) and it exited with 4, and `steamvr stop` quit SteamVR with no process left. So nothing that needs a running compositor is measured on Linux yet: `watch`, `overlay` (the list and `--save`), `view save` and `view screenshot`, `chaperone show`, `apply` and `restore`, the driver loaded by vrserver with `controller` and `overlay press`, and capturing SteamVR's own windows (the status window, the VR View, the virtual headset's window).
+
+## Documentation
+
+- [Write an app profile](docs/profiles.md) · [Starter TOML](examples/myapp-profile.toml)
+- [Set up Steam Frame over SSH](docs/frame-setup.md) · [Troubleshooting](docs/troubleshooting.md)
+- [Choose a capture method](#what-the-pc-can-see) · [Read the headset image](docs/checks/headset-view.md)
+- [Run the ASTAROT suite](docs/checks/e2e-suite.md) · [Check cleanup and recovery](#ground-rules)
+- [Environment variables](#environment-variables) · [Release notes](CHANGELOG.md)
+
+## Why
+
+Checking an overlay app in VR needs someone in the headset. A Steam Frame on a desk loses its tracking, goes to standby after a few minutes and takes its controllers with it, and the VR view mirror turns one flat colour (black or grey). SERGULATH gathers the steps that make such checks repeatable and, where possible, unattended, so they do not live as one-off scripts in each app's repository.
+
+The first app it serves is [ASTAROT](https://github.com/kein5/astarot). App information (overlay keys, log paths, log lines to look for) lives in a profile, with ASTAROT-specific limits on settings isolation and upgrade. Write a profile for your own app with [docs/profiles.md](docs/profiles.md) and the starter template [examples/myapp-profile.toml](examples/myapp-profile.toml), and pass its file path as `--profile`.
+
+**Sergulath's Emulation, Recording, Gauging & Unattended-Launch Automation Testing Harness**
 
 ## Contributing
 

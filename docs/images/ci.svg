@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="88" height="24" viewBox="0 0 88 24">
+  <title>CI · Tests</title>
+  <rect width="100%" height="24" rx="5" fill="#2256bc"/>
+  <path d="M5 0H34V24H5Q0 24 0 19V5Q0 0 5 0" fill="#233451"/>
+  <g fill="white" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="12">
+    <text x="17" y="16">CI</text>
+    <text x="61" y="16">Tests</text>
+  </g>
+</svg>

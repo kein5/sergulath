@@ -1,14 +1,10 @@
-<h1 align="center"><img src="images/sergulath.svg" width="96" alt=""><br>SERGULATH</h1>
+<h1 align="center"><a name="sergulath"></a><picture><source media="(prefers-color-scheme: dark)" srcset="brand/logo-horizontal-dark.png"><img src="brand/logo-horizontal-light.png" width="600" alt="SERGULATH"></picture></h1>
 
 <p align="center"><strong>実機や仮想ヘッドセットでSteamVRのオーバーレイを撮影し、コマンドラインから検証できます。</strong></p>
 
+<p align="center"><strong><a href="#クイックスタート">クイックスタート</a></strong> &nbsp; · &nbsp; <a href="#特長">特長</a> &nbsp; · &nbsp; <a href="#コマンド一覧">コマンド一覧</a> &nbsp; · &nbsp; <a href="#ドキュメント">ドキュメント</a> &nbsp; · &nbsp; <a href="../README.md">English</a></p>
+
 <p align="center"><a href="https://github.com/kein5/sergulath/actions/workflows/tests.yml?query=branch%3Adevelop"><img src="images/ci.svg" alt="CI · Tests on develop"></a> <a href="../LICENSE"><img src="images/license.svg" alt="License · MIT"></a> <a href="https://github.com/kein5/sergulath/releases/tag/v0.1.0"><img src="images/release.svg" alt="Release · v0.1.0"></a> <a href="#linux"><img src="images/platform.svg" alt="CLI · Windows and Linux"></a></p>
-
-<div align="center">
-
-[クイックスタート](#クイックスタート) · [特長](#特長) · [コマンド一覧](#コマンド一覧) · [ドキュメント](#ドキュメント) · [English](../README.md)
-
-</div>
 
 | 仮想ヘッドセットの両眼映像 | 字幕単体の画素 · ASTAROT1 |
 |:---:|:---:|

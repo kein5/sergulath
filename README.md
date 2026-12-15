@@ -1,14 +1,10 @@
-<h1 align="center"><img src="docs/images/sergulath.svg" width="96" alt=""><br>SERGULATH</h1>
+<h1 align="center"><a name="sergulath"></a><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-horizontal-dark.png"><img src="docs/brand/logo-horizontal-light.png" width="600" alt="SERGULATH"></picture></h1>
 
 <p align="center"><strong>Capture and test SteamVR overlays from the command line with a real or virtual headset.</strong></p>
 
+<p align="center"><strong><a href="#quick-start">Quick start</a></strong> &nbsp; · &nbsp; <a href="#features">Features</a> &nbsp; · &nbsp; <a href="#commands">Commands</a> &nbsp; · &nbsp; <a href="#documentation">Documentation</a> &nbsp; · &nbsp; <a href="docs/README.ja.md">日本語</a></p>
+
 <p align="center"><a href="https://github.com/kein5/sergulath/actions/workflows/tests.yml?query=branch%3Adevelop"><img src="docs/images/ci.svg" alt="CI · Tests on develop"></a> <a href="LICENSE"><img src="docs/images/license.svg" alt="License · MIT"></a> <a href="https://github.com/kein5/sergulath/releases/tag/v0.1.0"><img src="docs/images/release.svg" alt="Release · v0.1.0"></a> <a href="#linux"><img src="docs/images/platform.svg" alt="CLI · Windows and Linux"></a></p>
-
-<div align="center">
-
-[Quick start](#quick-start) · [Features](#features) · [Commands](#commands) · [Documentation](#documentation) · [日本語](docs/README.ja.md)
-
-</div>
 
 | Both eyes · Virtual headset | Raw pixels · ASTAROT1 |
 |:---:|:---:|

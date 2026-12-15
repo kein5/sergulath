@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 824 545" role="img" aria-label="SERGULATH">
+  <path fill="#1b1b1b" fill-rule="evenodd" d="M122 139C161 54 261 0 412 0S663 54 702 139A143 143 0 0 1 824 280V402A143 143 0 0 1 681 545H542Q510 545 493 519L467 478A65 65 0 0 0 357 478L331 519Q314 545 282 545H143A143 143 0 0 1 0 402V280A143 143 0 0 1 122 139Z M177 138H647C600 79 520 46 412 46S224 79 177 138Z"/>
+  <path fill="none" stroke="#fff" stroke-width="58" stroke-linecap="round" stroke-linejoin="round" d="M261 224L358 298 258 374"/>
+  <rect x="411" y="338" width="196" height="56" rx="20" fill="#ff4800"/>
+</svg>

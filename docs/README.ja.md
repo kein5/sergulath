@@ -1,4 +1,10 @@
-<h1 align="center"><a name="sergulath"></a><picture><source media="(prefers-color-scheme: dark)" srcset="brand/logo-horizontal-dark.png"><img src="brand/logo-horizontal-light.png" width="600" alt="SERGULATH"></picture></h1>
+<h1 align="center">
+  <a name="sergulath"></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logo-horizontal-dark.png">
+    <img src="brand/logo-horizontal-light.png" width="600" alt="SERGULATH">
+  </picture>
+</h1>
 
 <p align="center"><strong>実機や仮想ヘッドセットでSteamVRのオーバーレイを撮影し、コマンドラインから検証できます。</strong></p>
 

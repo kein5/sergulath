@@ -1,4 +1,10 @@
-<h1 align="center"><a name="sergulath"></a><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-horizontal-dark.png"><img src="docs/brand/logo-horizontal-light.png" width="600" alt="SERGULATH"></picture></h1>
+<h1 align="center">
+  <a name="sergulath"></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-horizontal-dark.png">
+    <img src="docs/brand/logo-horizontal-light.png" width="600" alt="SERGULATH">
+  </picture>
+</h1>
 
 <p align="center"><strong>Capture and test SteamVR overlays from the command line with a real or virtual headset.</strong></p>
 

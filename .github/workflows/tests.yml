@@ -22,6 +22,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          version: 2026.11.14
+          install_args: rust python
+          cache_save: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
       - name: Unit tests (no SteamVR, no headset)
         run: python -m unittest discover -s tests -t . -v
       - name: Install the package and run the command line
@@ -55,16 +60,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install cargo-deny
-        env:
-          VERSION: '0.20.2'
-          SHA256: 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f
-        working-directory: ${{ runner.temp }}
-        run: |
-          package="cargo-deny-$VERSION-x86_64-unknown-linux-musl"
-          curl -fsSL -o deny.tar.gz \
-            "https://github.com/EmbarkStudios/cargo-deny/releases/download/$VERSION/$package.tar.gz"
-          echo "$SHA256  deny.tar.gz" | sha256sum --check -
-          tar -xzf deny.tar.gz "$package/cargo-deny"
-          echo "$RUNNER_TEMP/$package" >> "$GITHUB_PATH"
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          version: 2026.11.14
+          install_args: rust cargo-deny
+          cache_save: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
       - run: cargo deny --manifest-path driver/Cargo.toml --locked --config deny.toml check

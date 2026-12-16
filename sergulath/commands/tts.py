@@ -96,6 +96,9 @@ def run(args) -> int:
     if not args.wav and not math.isfinite(args.seconds):
         output.note("--seconds must be finite")
         return output.USAGE
+    if not math.isfinite(args.duration) or args.duration < 0:
+        output.note("--duration must be finite and 0 or more")
+        return output.USAGE
     pcm = read_wav(args.wav) if args.wav else tone(args.seconds)
     requests: list[dict] = []
     server = make_server(pcm, args.port, requests.append)

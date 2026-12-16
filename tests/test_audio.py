@@ -75,6 +75,18 @@ class FakeTtsTest(unittest.TestCase):
                 self.assertEqual((code, out), (output.USAGE, ""), err)
                 self.assertIn("--seconds", err)
 
+    def test_invalid_duration_is_rejected_before_audio_and_zero_is_not(self):
+        with tempfile.TemporaryDirectory() as folder:
+            serve = ["tts", "serve", "--wav", str(Path(folder) / "missing.wav")]
+            for duration in ("-1", "nan", "inf", "-inf", "1e999"):
+                with self.subTest(duration=duration):
+                    code, out, err = _run([*serve, f"--duration={duration}"])
+                    self.assertEqual((code, out), (output.USAGE, ""), err)
+                    self.assertIn("--duration", err)
+            code, _, err = _run([*serve, "--duration=0"])
+            self.assertEqual(code, output.FAILED)
+            self.assertIn("missing.wav", err)
+
 
 class AudioLevelTest(unittest.TestCase):
     device = audio.Device(1, "Cable", "output", 1, 1000)

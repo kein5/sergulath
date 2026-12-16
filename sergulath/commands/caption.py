@@ -98,6 +98,11 @@ def _check(args, profile) -> int:
 
 
 def run(args) -> int:
+    if args.action == "check":
+        for option, path in (("--save", args.save), ("--view", args.view)):
+            if path == "":
+                output.note(f"{option} requires a non-empty path")
+                return output.USAGE
     if args.action == "sample":
         uia.require_supported("caption sample")
     elif args.view:

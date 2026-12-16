@@ -74,9 +74,14 @@ def parse(lines, source: str) -> list[Line]:
                 continue
         m = UTC_TIME.match(raw)
         if m:
-            when = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S,%f").replace(tzinfo=timezone.utc).astimezone(local)
-            found.append(Line(when, source, raw[m.end():].strip()))
-            continue
+            try:
+                utc = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S,%f").replace(tzinfo=timezone.utc)
+                when = utc.astimezone(local)
+            except (ValueError, OverflowError):
+                pass
+            else:
+                found.append(Line(when, source, raw[m.end():].strip()))
+                continue
         if found and raw.strip():
             found[-1].text += " " + raw.strip()
     return found

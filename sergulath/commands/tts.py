@@ -93,6 +93,9 @@ def run(args) -> int:
     if not 0 <= args.port <= 65535:
         output.note("--port must be between 0 and 65535")
         return output.USAGE
+    if not args.wav and not math.isfinite(args.seconds):
+        output.note("--seconds must be finite")
+        return output.USAGE
     pcm = read_wav(args.wav) if args.wav else tone(args.seconds)
     requests: list[dict] = []
     server = make_server(pcm, args.port, requests.append)

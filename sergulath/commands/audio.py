@@ -22,6 +22,7 @@ its own name (such as vrct.managed.tts, ASTAROT's TTS input).
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 from .. import output
@@ -54,6 +55,9 @@ def run(args) -> int:
         for d in audio.devices():
             output.emit(d.to_dict(), f"{d.kind:<6} {d.rate} Hz {d.channels} ch  {d.name}", args.format)
         return output.OK
+    if not math.isfinite(args.seconds):
+        output.note("--seconds must be finite")
+        return output.USAGE
     try:
         device = audio.find(args.device, args.allow_input)
     except PermissionError as e:

@@ -18,6 +18,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- `overlay press --button ""` now lists the available buttons and exits 2 when the profile has no empty button name. Previously it reported a `TypeError` and exited 4.
+
 - `overlay press` now exits 2 before connecting to SteamVR if `--hold` or `--hover` is invalid. Both durations must be finite. Use a positive hold time and a hover time of zero or more.
 
 ## [0.1.0] - 2026-12-01

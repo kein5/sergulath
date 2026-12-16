@@ -173,6 +173,18 @@ class LogCommandTest(unittest.TestCase):
         self.assertEqual(record["source"], "vrserver")
         self.assertIn("Ready\ufffd", record["text"])
 
+    def test_grep_matches_unicode_case_variants_and_keeps_the_original_text(self):
+        (self.root / "vrserver.txt").write_text(
+            "Mon Nov 23 2026 08:05:08 Stra\u00dfe\n"
+            "Mon Nov 23 2026 08:05:09 STRASSE\n"
+            "Mon Nov 23 2026 08:05:10 ignored\n", encoding="utf-8")
+        for text in ("STRASSE", "stra\u00dfe"):
+            with self.subTest(grep=text):
+                code, out, _ = _run(["logs", "--source", "vrserver", "--minutes", "0",
+                                     "--grep", text, "--format", "json"])
+                self.assertEqual(code, 0)
+                self.assertEqual([json.loads(line)["text"] for line in out.splitlines()], ["Stra\u00dfe", "STRASSE"])
+
     def test_missing_primary_app_log_uses_legacy_path(self):
         profile = {"app": {"log": "new", "legacy_log": ["older", "legacy"]}}
         (self.root / "legacy").write_bytes(b"2026-11-22 23:05:09,000 UTC - process - INFO - started\n")

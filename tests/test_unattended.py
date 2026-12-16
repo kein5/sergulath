@@ -54,6 +54,14 @@ class LogsTest(unittest.TestCase):
         self.assertEqual(len(merged), 2)
         self.assertTrue(all(a.when <= b.when for a, b in zip(merged, merged[1:])))
 
+    def test_invalid_utc_date_stays_with_the_previous_app_entry(self):
+        lines = logs.parse([
+            "2026-02-28 23:59:59,000 UTC first",
+            "2026-02-30 00:00:00,000 UTC invalid day",
+            "2026-03-01 00:00:01,000 UTC last",
+        ], "app")
+        self.assertEqual([line.text for line in lines], ["first 2026-02-30 00:00:00,000 UTC invalid day", "last"])
+
     def test_steamvr_microsecond_and_whole_second_timestamps_parse(self):
         lines = logs.parse([
             "Thu Nov 26 2026 13:35:25.844112 [Info] - vrserver 2.18.2 startup with PID=2264, arch=linuxarm64",

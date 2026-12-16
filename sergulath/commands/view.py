@@ -21,6 +21,7 @@ Neither includes screens a standalone headset draws itself, such as a Steam Fram
 
 from __future__ import annotations
 
+import math
 import time
 from pathlib import Path
 
@@ -44,7 +45,8 @@ BLANK_VR_VIEW = (BLANK_TRACKING + ", or, under the virtual headset on SteamVR 2.
 def add_arguments(parser) -> None:
     sub = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
     opener = sub.add_parser("open", help="open the VR View (snapshot, showMirrorView=true, restart SteamVR)")
-    opener.add_argument("--timeout", type=float, default=60.0, help="seconds to wait for the window (default 60)")
+    opener.add_argument("--timeout", type=float, default=60.0,
+                        help="seconds to wait for the window (finite, non-negative, default 60)")
     output.add_format(opener)
     closer = sub.add_parser("close", help="undo `view open` (restore its snapshot, restart SteamVR)")
     output.add_format(closer)
@@ -219,6 +221,9 @@ def _screenshot(args) -> int:
 
 
 def run(args) -> int:
+    if args.action == "open" and (not math.isfinite(args.timeout) or args.timeout < 0):
+        output.note("--timeout must be finite and non-negative")
+        return output.USAGE
     if args.action != "screenshot":  # before anything changes: open restarts SteamVR, then looks for the window
         window_capture.require_supported(f"view {args.action}")
     return {"open": _open, "close": _close, "save": _save, "screenshot": _screenshot}[args.action](args)

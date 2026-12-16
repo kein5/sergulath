@@ -45,6 +45,15 @@ class VrViewBlankTest(unittest.TestCase):
 
 @mock.patch.object(host, "WINDOWS", True)  # the VR View is found through Win32; mocked here
 class ViewOpenTest(unittest.TestCase):
+    def test_invalid_timeout_is_a_usage_error_even_when_already_open(self):
+        with mock.patch.object(view, "_find_vr_view", return_value=_window()):
+            for value in ("-1", "nan", "inf", "-inf", "1e999"):
+                with self.subTest(timeout=value):
+                    code, out, err = _run(["view", "open", f"--timeout={value}"])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+                    self.assertIn("--timeout", err)
+
     def test_an_open_window_changes_nothing(self):
         with mock.patch.object(view, "_find_vr_view", lambda *a: _window()), \
                 mock.patch.object(settings, "apply", side_effect=AssertionError("no change expected")):

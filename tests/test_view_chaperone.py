@@ -118,7 +118,7 @@ class ViewSaveBlankTest(unittest.TestCase):
 class ViewSaveOverlayTest(unittest.TestCase):
     def test_an_empty_key_is_a_usage_error_that_keeps_the_output_file(self):
         scene = (100, 100, bytes(range(250)) * 160)
-        for windows in (True, False):  # a usage error comes first on a system without window capture too
+        for windows in (True, False):
             for options in (["--headset", "--overlay", ""], ["--overlay="]):
                 with self.subTest(windows=windows, options=options), tempfile.TemporaryDirectory() as root, \
                         mock.patch.object(host, "WINDOWS", windows), mock.patch.object(host, "LINUX", False), \
@@ -128,7 +128,9 @@ class ViewSaveOverlayTest(unittest.TestCase):
                     file = Path(root) / "view.png"
                     file.write_bytes(b"original")
                     code, out, err = _run(["view", "save", "--out", str(file), *options])
-                    self.assertEqual((file.read_bytes()[:8], code, out), (b"original", output.USAGE, ""))
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+                    self.assertEqual(file.read_bytes(), b"original")
                     self.assertIn("--overlay requires a non-empty key", err)
 
 

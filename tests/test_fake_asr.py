@@ -115,6 +115,14 @@ class ScriptTest(unittest.TestCase):
         model, = script.models()["data"]
         self.assertEqual((model["id"], model["speech"]["languages"]), ("custom", ["en"]))
 
+    def test_serve_rejects_invalid_duration(self):
+        for duration in ["-1", "nan", "inf", "-inf", "1e999"]:
+            with self.subTest(duration=duration), mock.patch.object(asr.time, "sleep", side_effect=KeyboardInterrupt):
+                code, out, err = _run(["asr", "serve", f"--duration={duration}"])
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn("--duration", err)
+
     def test_timed_server_reports_new_utterances_once_then_stops(self):
         with mock.patch.object(asr, "FakeSpeechServer") as server, mock.patch.object(asr, "threading"), \
                 mock.patch.object(asr, "time") as clock:

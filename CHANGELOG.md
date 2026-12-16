@@ -10,6 +10,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- `settings set` now exits 2 before stopping SteamVR or writing settings if a key is invalid or lacks `=`. Use `section.name=` to set an empty string.
+
 - `app press` now exits 2 before opening the window if `--timeout` is negative or non-finite. Use `--timeout 0` to look for each control once.
 
 - `frame overlays` now exits 3 for headset OpenVR initialization errors and 4 for interface errors. Exit 1 still means no overlay was found. Custom suite steps that matched these errors with `unsupported_when` now fail by default. See [troubleshooting](docs/troubleshooting.md#frame-overlays-cannot-reach-the-headset).

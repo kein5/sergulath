@@ -85,6 +85,17 @@ def _guard_running(restart: bool) -> bool:
     return True
 
 
+def _parse_pairs(pairs) -> dict:
+    changes = {}
+    for pair in pairs:
+        key, equals, value = pair.partition("=")
+        if not equals:
+            raise ValueError(f"a setting is KEY=VALUE, not {pair!r}")
+        settings.split(key)
+        changes[key] = settings.parse_value(value)
+    return changes
+
+
 def _emit_changes(changes, fmt, snapshot=None) -> None:
     for change in changes:
         record = {**change.to_dict(), "snapshot": str(snapshot) if snapshot else None}
@@ -150,16 +161,15 @@ def run(args) -> int:
             raise RuntimeError(f"restore failed for {snapshot}: {exc}") from exc
         _emit_changes(undone, args.format, snapshot)
         return output.OK
-    if not _guard_running(args.restart):
-        return output.FAILED
     if args.action == "set":
         try:
-            changes = {pair.partition("=")[0]: settings.parse_value(pair.partition("=")[2]) for pair in args.pairs}
-            for key in changes:
-                settings.split(key)
+            changes = _parse_pairs(args.pairs)
         except ValueError as e:
             output.note(str(e))
             return output.USAGE
+    if not _guard_running(args.restart):
+        return output.FAILED
+    if args.action == "set":
         done, snapshot = settings.apply(changes, settings.settings_file(), reserve=True)
         _emit_changes(done, args.format, snapshot)
     else:

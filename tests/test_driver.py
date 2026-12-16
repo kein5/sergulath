@@ -376,8 +376,9 @@ class CommandsTest(unittest.TestCase):
         self.assertIn("does not hit", out)
 
     @mock.patch.object(host, "WINDOWS", True)
-    def test_press_rejects_invalid_timing_before_steamvr(self):
-        cases = [("--hold", value) for value in ("0", "-1", "nan", "inf", "-inf", "1e999")]
+    def test_press_rejects_invalid_distance_or_timing_before_steamvr(self):
+        cases = [(option, value) for option in ("--distance", "--hold")
+                 for value in ("0", "-1", "nan", "inf", "-inf", "1e999")]
         cases += [("--hover", value) for value in ("-1", "nan", "inf", "-inf", "1e999")]
         for option, value in cases:
             for extra in ([], ["--dry-run"]):

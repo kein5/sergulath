@@ -98,6 +98,14 @@ class AudioCommandTest(unittest.TestCase):
             self.assertIn(reason, err)
         self.check.assert_not_called()
 
+    def test_nonfinite_seconds_are_rejected_before_device_lookup(self):
+        self.devices.side_effect = RuntimeError("device lookup reached")
+        for seconds in ("nan", "inf", "-inf"):
+            with self.subTest(seconds=seconds):
+                code, out, err = _run(["audio", "check", "--device", "Cable", f"--seconds={seconds}"])
+                self.assertEqual((code, out), (output.USAGE, ""), err)
+                self.assertIn("--seconds", err)
+
     def test_during_command_is_deferred_until_recording_and_uses_the_same_python(self):
         self.check.return_value = audio.level_of(self.device, b"", 1, -50, 300, None)
         with mock.patch.object(subprocess, "run") as run:

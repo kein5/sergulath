@@ -61,7 +61,7 @@ def run(args) -> int:
     if args.action == "check":
         return _check(args)
     for name in profiles.names():
-        profile = profiles.load(name)
+        profile = profiles.load_bundled(name)
         keys = profiles.overlay_keys(profile)
         legacy = profiles.overlay_keys(profile, legacy=True)
         record = {"profile": name, "app": profile.get("name", name), "overlays": keys, "legacy_overlays": legacy}

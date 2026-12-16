@@ -112,6 +112,14 @@ def run(args) -> int:
     if args.action == "start":
         return _start(args)
     profile = profiles.load(args.profile)
+    if args.action == "status":
+        info = profile.get("app")
+        if not isinstance(info, dict) or not _valid_names([info.get("process")]):
+            output.note("app status requires app.process to be a non-empty string")
+            return output.USAGE
+        if not _valid_names(info.get("legacy_process", [])):
+            output.note("app.legacy_process must be a list of non-empty strings")
+            return output.USAGE
     info = profile["app"]
     names = app_core.process_names(info)
     process = info["process"]

@@ -114,6 +114,9 @@ def run(args) -> int:
     if not math.isfinite(args.interval) or args.interval < 0:
         output.note("--interval must be finite and non-negative")
         return output.USAGE
+    if args.frame and not args.frame_host.strip():
+        output.note("--frame-host requires a non-empty address")
+        return output.USAGE
     if args.csv == "":
         output.note("--csv requires a non-empty path")
         return output.USAGE

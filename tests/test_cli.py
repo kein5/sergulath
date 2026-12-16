@@ -538,6 +538,18 @@ class ExitCodeTest(unittest.TestCase):
                     self.assertEqual((code, out), (output.USAGE, ""))
                     self.assertIn("--interval", err)
 
+    def test_watch_rejects_an_empty_csv_path_before_connecting(self):
+        from sergulath.core import watch
+
+        for option in (["--csv", ""], ["--csv="]):
+            with self.subTest(option=option), \
+                    mock.patch.object(steamvr, "background_client") as client, \
+                    mock.patch.object(watch, "sample_devices", return_value=[]):
+                code, out, err = _run(["watch", "--count", "1", *option])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("--csv", err)
+                client.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

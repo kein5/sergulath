@@ -94,6 +94,21 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(_run(["controller", "dashboard", "status", "--require-input"])[0], 2)
         steamvr.background_client.assert_not_called()
 
+    def test_invalid_click_hold_never_reaches_the_driver(self):
+        for hold in ("-1", "nan", "inf", "-inf", "1e999"):
+            with self.subTest(hold=hold):
+                code, out, err = _run(["controller", "button", "--hand", "left", "--button", "trigger",
+                                       f"--hold={hold}"])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("--hold", err)
+                self.assertEqual(self.driver.mock_calls, [])
+
+    def test_zero_hold_still_clicks(self):
+        self.driver.state.return_value = {"left": {"buttons": {"trigger": False}}}
+        code, _, _ = _run(["controller", "button", "--hand", "left", "--button", "trigger", "--hold=0"])
+        self.assertEqual(code, output.OK)
+        self.driver.click.assert_called_once_with("left", "trigger", 0)
+
     def test_down_and_up_are_single_transitions(self):
         for state in ("down", "up"):
             code, _, _ = _run(["controller", "button", "--hand", "right", "--button", "menu", "--state", state])

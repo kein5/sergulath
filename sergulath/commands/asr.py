@@ -40,6 +40,9 @@ def add_arguments(parser) -> None:
 
 
 def run(args) -> int:
+    if not 0 <= args.port <= 65535:
+        output.note("--port must be between 0 and 65535")
+        return output.USAGE
     script = Script(
         texts=args.text or ["今日はいい天気ですね。", "このあと一緒にワールドを回りましょう。"],
         speakers=[] if args.no_diarization else (args.speaker or ["A", "B"]),

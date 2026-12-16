@@ -135,6 +135,14 @@ class ScriptTest(unittest.TestCase):
             self.assertEqual(message, sent)
             server.return_value.stop.assert_called_once_with()
 
+    def test_serve_rejects_a_port_out_of_range(self):
+        for port in ["-1", "65536"]:
+            with self.subTest(port=port):
+                code, out, err = _run(["asr", "serve", "--port", port, "--duration", "0.1"])
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn("--port", err)
+
 
 if __name__ == "__main__":
     unittest.main()

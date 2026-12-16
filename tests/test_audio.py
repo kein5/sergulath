@@ -87,6 +87,24 @@ class FakeTtsTest(unittest.TestCase):
             self.assertEqual(code, output.FAILED)
             self.assertIn("missing.wav", err)
 
+    def test_truncated_wav_is_rejected_before_serving_and_a_complete_one_serves(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "speech.wav"
+            with wave.open(str(path), "wb") as wav:
+                wav.setparams((1, 2, 48000, 0, "NONE", "NONE"))
+                wav.writeframes(bytes(960))
+            complete = path.read_bytes()
+            serve = ["tts", "serve", "--duration", "0.1", "--wav", str(path)]
+            for missing in (1, 2, 960):
+                with self.subTest(missing=missing):
+                    path.write_bytes(complete[:-missing])
+                    code, out, err = _run(serve)
+                    self.assertEqual((code, out), (output.FAILED, ""), err)
+            path.write_bytes(complete)
+            code, out, err = _run(serve)
+            self.assertEqual(code, output.OK, err)
+            self.assertIn("serving http://127.0.0.1:", out)
+
 
 class AudioLevelTest(unittest.TestCase):
     device = audio.Device(1, "Cable", "output", 1, 1000)

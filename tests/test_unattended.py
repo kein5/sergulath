@@ -47,7 +47,6 @@ class SettingsTest(unittest.TestCase):
 
 class SettingsSetCommandTest(unittest.TestCase):
     def _set(self, *pairs):
-        """Run `settings set PAIR ... --restart` with SteamVR running, against a temporary settings file."""
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "steamvr.vrsettings"
             path.write_text("{}")

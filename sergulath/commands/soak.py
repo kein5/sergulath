@@ -18,6 +18,7 @@ running (when --overlay is used), 4 failed.
 from __future__ import annotations
 
 import contextlib
+import math
 from pathlib import Path
 
 from .. import output, profiles
@@ -77,14 +78,14 @@ def _format_summary(summary: soak_core.SoakSummary) -> str:
 
 
 def run(args) -> int:
-    if args.duration < 0:
-        output.note("--duration must be 0 or more")
+    if not math.isfinite(args.duration) or args.duration < 0:
+        output.note("--duration must be finite and 0 or more")
         return output.USAGE
-    if args.interval <= 0:
-        output.note("--interval must be greater than 0")
+    if not math.isfinite(args.interval) or args.interval <= 0:
+        output.note("--interval must be finite and greater than 0")
         return output.USAGE
-    if args.warmup < 0:
-        output.note("--warmup must be 0 or more")
+    if not math.isfinite(args.warmup) or args.warmup < 0:
+        output.note("--warmup must be finite and 0 or more")
         return output.USAGE
     if args.max_growth_mb < 0 or args.max_slope_mb_per_hour < 0:
         output.note("memory limits must be 0 or more")

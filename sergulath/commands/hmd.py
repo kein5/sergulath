@@ -11,7 +11,7 @@
       chaperone_info.vrchap (after a snapshot), and `hmd off` takes it out again.
   hmd off       Restore the snapshots, remove our own registration, restart SteamVR.
   hmd status    Which headset SteamVR uses, and whether a virtual-headset snapshot is pending.
-  hmd run [--with-driver] -- CMD ...
+  hmd run [--with-driver] [--window X Y W H] [--strict-restore] -- CMD ...
       hmd on, run CMD, hmd off, also when CMD fails. Interrupted runs leave registration for manual review.
 
 While the virtual headset is on, the real headset is not SteamVR's headset: a Steam Frame shows
@@ -40,7 +40,7 @@ def add_arguments(parser) -> None:
         p = sub.add_parser(name, help=text)
         p.add_argument("--with-driver", action="store_true", help="also register the virtual controllers")
         p.add_argument("--window", nargs=4, type=int, default=[0, 0, 480, 270], metavar=("X", "Y", "W", "H"),
-                       help="the null driver's desktop window (default 0 0 480 270)")
+                       help="the null driver's desktop window (default 0 0 480 270). W and H must be positive")
         if name == "run":
             p.add_argument("--strict-restore", action="store_true", help="return 4 if recovery fails")
             p.add_argument("command", nargs="+", help="the command to run, after --")
@@ -187,6 +187,9 @@ def _headset() -> dict:
 
 
 def run(args) -> int:
+    if args.action in ("on", "run") and min(args.window[2:]) <= 0:
+        output.note("--window width and height must be positive")
+        return output.USAGE
     if args.action == "status":
         record = _headset()
         virtual = record["headset"] == "null"

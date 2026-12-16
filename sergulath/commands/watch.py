@@ -116,6 +116,9 @@ def run(args) -> int:
         return output.USAGE
     source = None
     keys = args.overlay
+    if keys and any(not key.strip() for key in keys):
+        output.note("--overlay requires a non-empty key")
+        return output.USAGE
     if args.profile is not None:
         try:
             profile, source = profiles.load_with_source(args.profile)
@@ -131,9 +134,6 @@ def run(args) -> int:
             return output.USAGE
         keys = profiles.overlay_keys(profile)
         if args.overlay:
-            if any(not key.strip() for key in args.overlay):
-                output.note("--overlay requires a non-empty key")
-                return output.USAGE
             selected = set(args.overlay)
             keys = [key for key in keys if key in selected]
         if not keys:

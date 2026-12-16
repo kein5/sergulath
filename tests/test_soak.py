@@ -171,6 +171,14 @@ class SoakCommandTest(unittest.TestCase):
                     self.assertEqual(out, "")
                     self.assertIn(option, err)
 
+    def test_empty_csv_rejected_before_sampling(self):
+        mem = soak.ProcessMemory(42, True, 3, 120.0, 130.0, 250.0, 260.0)
+        with mock.patch.object(soak, "sample_process_tree", return_value=mem) as sample:
+            code, out, err = _run(["soak", "--pid", "42", "--duration", "0", "--csv", ""])
+            self.assertEqual((code, out), (output.USAGE, ""))
+            self.assertIn("--csv", err)
+            sample.assert_not_called()
+
     def test_nonpositive_pid_rejected_before_csv_creation(self):
         with tempfile.TemporaryDirectory() as root, \
                 mock.patch.object(soak, "sample_process_tree", lambda pid: None):

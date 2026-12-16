@@ -10,6 +10,7 @@ them in order. SteamVR writes local time; ASTAROT's process.log writes UTC. Line
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -109,7 +110,14 @@ def add_arguments(parser) -> None:
 
 
 def run(args) -> int:
-    since = datetime.now().astimezone() - timedelta(minutes=args.minutes) if args.minutes > 0 else None
+    if not math.isfinite(args.minutes) or args.minutes < 0:
+        output.note("--minutes must be finite and 0 or more")
+        return output.USAGE
+    try:
+        since = datetime.now().astimezone() - timedelta(minutes=args.minutes) if args.minutes > 0 else None
+    except OverflowError:
+        output.note("--minutes is too large")
+        return output.USAGE
     sources = set(args.source or ("vrserver", "vrcompositor", "app"))
     folder = steamvr_status.steam_logs_folder()
     logs = []

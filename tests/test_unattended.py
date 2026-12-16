@@ -103,6 +103,15 @@ class LogCommandTest(unittest.TestCase):
         self.enterContext(mock.patch.object(logs.steamvr_status, "steam_logs_folder", return_value=self.root))
         self.profile = self.enterContext(mock.patch.object(logs.profiles, "load", return_value={}))
 
+    def test_invalid_minutes_report_usage_without_printing_logs(self):
+        (self.root / "vrserver.txt").write_bytes(b"Mon Nov 23 2026 08:05:08 [Info] - Ready\n")
+        for value in ("-1", "nan", "inf", "1e20"):
+            with self.subTest(minutes=value):
+                code, out, err = _run(["logs", "--minutes", value])
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn("--minutes", err)
+
     def test_grep_filters_merged_records_without_case_sensitivity(self):
         (self.root / "vrserver.txt").write_bytes(b"Mon Nov 23 2026 08:05:08 [Info] - Ready\xff\n")
         (self.root / "vrcompositor.txt").write_bytes(b"Mon Nov 23 2026 08:05:09 [Info] - ignored\n")

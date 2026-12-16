@@ -119,9 +119,9 @@ def run(args) -> int:
                 logs.append(_read(folder / f"{name}.txt", since, name))
     elif sources & {"vrserver", "vrcompositor"}:
         output.note("Steam's logs folder was not found")
-    app_info = profiles.load(args.profile).get("app", {})
+    app_info = profiles.load(args.profile).get("app", {}) if "app" in sources else {}
     app_log = app_info.get("log")
-    if "app" in sources and app_log:
+    if app_log:
         log_path = host.expand_path(app_log)
         if not log_path.is_file():
             for raw in app_info.get("legacy_log", []):

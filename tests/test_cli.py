@@ -495,6 +495,18 @@ class ExitCodeTest(unittest.TestCase):
         self.assertEqual(code, output.USAGE)
         self.assertIn("--count", err)
 
+    def test_watch_rejects_invalid_intervals_before_overwriting_csv(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(
+                steamvr, "background_client", side_effect=steamvr.SteamVRNotRunning("stopped")):
+            csv = Path(folder) / "watch.csv"
+            for interval in ("-1", "nan", "inf"):
+                with self.subTest(interval=interval):
+                    csv.write_text("previous recording")
+                    code, out, err = _run(["watch", "--interval", interval, "--csv", str(csv)])
+                    self.assertEqual(csv.read_text(), "previous recording")
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("--interval", err)
+
 
 if __name__ == "__main__":
     unittest.main()

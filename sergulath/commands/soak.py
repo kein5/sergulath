@@ -87,8 +87,11 @@ def run(args) -> int:
     if not math.isfinite(args.warmup) or args.warmup < 0:
         output.note("--warmup must be finite and 0 or more")
         return output.USAGE
-    if args.max_growth_mb < 0 or args.max_slope_mb_per_hour < 0:
-        output.note("memory limits must be 0 or more")
+    if not math.isfinite(args.max_growth_mb) or args.max_growth_mb < 0:
+        output.note("--max-growth-mb must be finite and 0 or more")
+        return output.USAGE
+    if not math.isfinite(args.max_slope_mb_per_hour) or args.max_slope_mb_per_hour < 0:
+        output.note("--max-slope-mb-per-hour must be finite and 0 or more")
         return output.USAGE
     if not (0.0 <= args.min_alpha <= 1.0):
         output.note("--min-alpha must be between 0 and 1")

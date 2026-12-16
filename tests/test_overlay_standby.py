@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from sergulath import cli, output
-from sergulath.core import overlay, steamvr
+from sergulath.core import host, overlay, steamvr, window_capture
 
 STALE = bytes((212, 161, 98, 255))
 STANDBY, IDLE = 3, 0
@@ -127,6 +127,24 @@ class OverlayStandbyTest(unittest.TestCase):
         record = json.loads(out)
         self.assertFalse(record["rendered"])
         self.assertEqual(record["headset"], "standby")
+
+    def test_caption_check_rejects_an_empty_output_path_before_anything_else(self):
+        missing, view = str(self.root / "missing.toml"), str(self.root / "view.png")
+        unsupported = host.NotSupportedHere("capture", "no desktop")
+        for option, argv in (
+            ("--save", ["check", "--save", ""]),
+            ("--view", ["check", "--view="]),
+            ("--view", ["check", "--save", str(self.root), "--view", ""]),
+            ("--save", ["--profile", missing, "check", "--save=", "--view", view]),
+            ("--view", ["--profile", missing, "check", "--view", ""]),
+        ):
+            with self.subTest(argv=argv), \
+                    mock.patch.object(window_capture, "require_supported", side_effect=unsupported):
+                openvr, fake = _openvr([IDLE])
+                code, out, err = _run(["caption", *argv], openvr)
+                self.assertEqual((code, out, fake.reads), (output.USAGE, "", 0), err)
+                self.assertIn(option, err)
+                self.assertEqual(list(self.root.iterdir()), [])
 
     def test_a_png_that_cannot_be_written_is_reported_on_its_overlay_only(self):
         from sergulath.core import png

@@ -186,6 +186,14 @@ class AudioCommandTest(unittest.TestCase):
         self.assertEqual(code, output.OK, err)
         self.assertIn(": sound;", out)
 
+    def test_empty_save_path_is_rejected_before_device_lookup(self):
+        self.check.return_value = audio.level_of(self.device, b"", 1, -50, 300, None)
+        code, out, err = _run(["audio", "check", "--device", "Cable", "--save", "", "--expect", "silence"])
+        self.assertEqual((code, out), (output.USAGE, ""), err)
+        self.assertIn("--save", err)
+        self.devices.assert_not_called()
+        self.check.assert_not_called()
+
     def test_during_command_is_deferred_until_recording_and_uses_the_same_python(self):
         self.check.return_value = audio.level_of(self.device, b"", 1, -50, 300, None)
         with mock.patch.object(subprocess, "run") as run:

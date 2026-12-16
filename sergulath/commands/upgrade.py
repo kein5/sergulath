@@ -110,6 +110,10 @@ def _run_check(args, profile: dict) -> int:
         return output.USAGE
     up_info = profile.get("upgrade", {})
     from_ver = args.from_version or up_info.get("base_version", "0.6.0")
+    for option, value in (("--from", args.from_path), ("--to", args.to_path)):
+        if value == "":
+            output.note(f"{option} must not be empty")
+            return output.USAGE
     from_env = os.environ.get("SERGULATH_UPGRADE_FROM", "").strip()
     to_env = os.environ.get("SERGULATH_UPGRADE_TO", "").strip()
     from_path = Path(args.from_path or from_env) if (args.from_path or from_env) else None

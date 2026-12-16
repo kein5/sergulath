@@ -102,6 +102,9 @@ def _run_check(args, profile: dict) -> int:
     if not host.WINDOWS and args.method == "installer":
         output.note("--method installer is the Windows installer (setup.exe); on Linux the update is the tar.gz")
         return output.USAGE
+    if not args.work_dir:  # Path("") is the current folder, whose install/ would be deleted
+        output.note("--work-dir must not be empty")
+        return output.USAGE
     if not math.isfinite(args.boot_wait) or args.boot_wait < 0:
         output.note("--boot-wait must be finite and >= 0")
         return output.USAGE

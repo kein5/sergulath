@@ -99,6 +99,9 @@ def run(args) -> int:
     if not (0.0 <= args.min_alpha <= 1.0):
         output.note("--min-alpha must be between 0 and 1")
         return output.USAGE
+    if args.csv == "":
+        output.note("--csv requires a non-empty path")
+        return output.USAGE
 
     profile = profiles.load(args.profile)
     app_info = profile["app"]

@@ -55,6 +55,19 @@ class FakeTtsTest(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_port_out_of_range_is_rejected_before_audio_and_zero_serves(self):
+        serve = ["tts", "serve", "--duration", "0.1", "--seconds", "0.01", "--port"]
+        with tempfile.TemporaryDirectory() as folder:
+            missing = str(Path(folder) / "missing.wav")
+            for port in ("-1", "65536"):
+                with self.subTest(port=port):
+                    code, out, err = _run([*serve, port, "--wav", missing])
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("--port", err)
+        code, out, _ = _run([*serve, "0"])
+        self.assertEqual(code, output.OK)
+        self.assertIn("serving http://127.0.0.1:", out)
+
 
 class AudioLevelTest(unittest.TestCase):
     device = audio.Device(1, "Cable", "output", 1, 1000)

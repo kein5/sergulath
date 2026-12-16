@@ -78,6 +78,9 @@ def _status_text(record: dict) -> str:
 
 def run(args) -> int:
     if args.action == "build":
+        if args.target_dir == "":
+            output.note("--target-dir must not be empty")
+            return output.USAGE
         folder = driver.build(args.cargo, args.toolchain, args.target_dir)
         output.emit({"folder": str(folder)}, f"staged {folder}", args.format)
         return output.OK

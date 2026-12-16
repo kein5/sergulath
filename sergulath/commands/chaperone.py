@@ -20,6 +20,7 @@ checked. On the virtual headset (`sergulath hmd on`) only the virtual headset's 
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 
@@ -36,7 +37,7 @@ def add_arguments(parser) -> None:
     output.add_format(show)
     change = sub.add_parser("apply", help="snapshot, then set a play area")
     change.add_argument("--size", nargs=2, type=float, required=True, metavar=("WIDTH", "DEPTH"),
-                        help="play area in metres (x, z)")
+                        help="play area in metres (x, z), each finite and greater than 0")
     change.add_argument("--walls", action="store_true", help="also set four walls around it")
     change.add_argument("--real-headset", action="store_true",
                         help="allow it while a real headset is SteamVR's headset (unchecked on a Steam Frame)")
@@ -70,6 +71,9 @@ def _show(args) -> int:
 
 
 def _apply(args) -> int:
+    if not all(math.isfinite(metres) and metres > 0 for metres in args.size):
+        output.note("--size WIDTH and DEPTH must be finite and greater than 0")
+        return output.USAGE
     if chaperone.pending():
         output.note("a chaperone snapshot is still pending; run `sergulath chaperone restore` first")
         return output.FAILED

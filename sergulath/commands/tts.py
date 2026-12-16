@@ -31,7 +31,7 @@ def add_arguments(parser) -> None:
     sub = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
     serve = sub.add_parser("serve", help="serve speech requests")
     serve.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free one)")
-    serve.add_argument("--seconds", type=float, default=3.0, help="length of the tone (default 3)")
+    serve.add_argument("--seconds", type=float, default=3.0, help="length of the tone, 0 or more (default 3)")
     serve.add_argument("--wav", metavar="FILE", help="answer with this WAV (16-bit mono 48 kHz) instead of a tone")
     serve.add_argument("--duration", type=float, default=0.0, help="stop after this many seconds (default: never)")
     output.add_format(serve)
@@ -93,8 +93,8 @@ def run(args) -> int:
     if not 0 <= args.port <= 65535:
         output.note("--port must be between 0 and 65535")
         return output.USAGE
-    if not args.wav and not math.isfinite(args.seconds):
-        output.note("--seconds must be finite")
+    if not args.wav and (not math.isfinite(args.seconds) or args.seconds < 0):
+        output.note("--seconds must be finite and 0 or more")
         return output.USAGE
     if not math.isfinite(args.duration) or args.duration < 0:
         output.note("--duration must be finite and 0 or more")

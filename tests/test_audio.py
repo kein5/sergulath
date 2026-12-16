@@ -68,8 +68,8 @@ class FakeTtsTest(unittest.TestCase):
         self.assertEqual(code, output.OK)
         self.assertIn("serving http://127.0.0.1:", out)
 
-    def test_nonfinite_tone_seconds_are_rejected(self):
-        for seconds in ("nan", "inf", "-inf"):
+    def test_nonfinite_or_negative_tone_seconds_are_rejected(self):
+        for seconds in ("nan", "inf", "-inf", "-1", "-0.01"):
             with self.subTest(seconds=seconds):
                 code, out, err = _run(["tts", "serve", "--duration", "0.1", f"--seconds={seconds}"])
                 self.assertEqual((code, out), (output.USAGE, ""), err)

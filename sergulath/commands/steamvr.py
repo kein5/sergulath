@@ -15,6 +15,7 @@ settings snapshot was never restored (`sergulath settings pending`).
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import asdict
 
@@ -33,7 +34,7 @@ def add_arguments(parser) -> None:
     status.add_argument("--no-devices", action="store_true", help="do not connect to read the headset and controllers")
     output.add_format(status)
     start = sub.add_parser("start", help="start SteamVR through Steam")
-    start.add_argument("--timeout", type=float, default=90.0, help="seconds to wait for it (default 90)")
+    start.add_argument("--timeout", type=float, default=90.0, help="seconds to wait for it, finite and 0 or more (default 90)")
     output.add_format(start)
     wait = sub.add_parser("wait", help="wait for the headset")
     wait.add_argument("--until", choices=("connected", "tracking"), default="connected")
@@ -88,6 +89,9 @@ def run(args) -> int:
         output.emit({"running": False}, "SteamVR stopped", args.format)
         return output.OK
     # start
+    if not math.isfinite(args.timeout) or args.timeout < 0:
+        output.note("--timeout must be finite and 0 or more")
+        return output.USAGE
     for snapshot in settings.pending():
         output.note(f"settings snapshot not restored: {snapshot} (`sergulath settings restore`)")
     if not steamvr_core.missing_processes():

@@ -70,7 +70,7 @@ def _press(args) -> int:
     if not math.isfinite(args.hover) or args.hover < 0:
         output.note("--hover must be finite and non-negative")
         return output.USAGE
-    if args.button:
+    if args.button is not None:
         spots = profile.get("buttons", {}).get(args.overlay, {})
         if args.button not in spots:
             output.note(f"no button {args.button!r} for {args.overlay} in profile {args.profile} "

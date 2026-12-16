@@ -108,6 +108,9 @@ def _run_check(args, profile: dict) -> int:
     if not math.isfinite(args.boot_timeout) or args.boot_timeout <= 0:
         output.note("--boot-timeout must be finite and > 0")
         return output.USAGE
+    if args.check_overlay is not None and not args.check_overlay.strip():
+        output.note("--check-overlay must not be blank")
+        return output.USAGE
     up_info = profile.get("upgrade", {})
     from_ver = args.from_version or up_info.get("base_version", "0.6.0")
     from_env = os.environ.get("SERGULATH_UPGRADE_FROM", "").strip()

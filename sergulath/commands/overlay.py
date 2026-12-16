@@ -64,6 +64,9 @@ def _press(args) -> int:
     if args.dry_run and (args.expect_visible or args.expect_hidden):
         output.note("a dry run cannot verify a visibility change")
         return output.USAGE
+    if not args.overlay.strip():
+        output.note("--overlay must not be blank")
+        return output.USAGE
     if not math.isfinite(args.distance) or args.distance <= 0:
         output.note("--distance must be finite and positive")
         return output.USAGE

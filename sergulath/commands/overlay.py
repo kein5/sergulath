@@ -45,7 +45,7 @@ def add_arguments(parser) -> None:
     where.add_argument("--at", nargs=2, type=float, metavar=("U", "V"), help="0..1 from the left and the top")
     where.add_argument("--button", metavar="NAME", help="a spot named in the profile's [buttons.KEY]")
     p.add_argument("--hand", choices=("left", "right"), default="right", help="the controller that presses (default right)")
-    p.add_argument("--distance", type=float, default=0.12, help="metres between controller and overlay (default 0.12)")
+    p.add_argument("--distance", type=float, default=0.12, help="finite, positive distance in metres in front of the overlay (default 0.12)")
     p.add_argument("--hold", type=float, default=0.3, help="finite, positive seconds to hold the trigger (default 0.3: ASTAROT missed 0.15 s, and 0.6 s is its long press)")
     p.add_argument("--hover", type=float, default=1.5,
                    help="finite seconds to hover before pressing, 0 or more (default 1.5; the app needs to see it first)")
@@ -63,6 +63,9 @@ def _press(args) -> int:
         return output.USAGE
     if args.dry_run and (args.expect_visible or args.expect_hidden):
         output.note("a dry run cannot verify a visibility change")
+        return output.USAGE
+    if not math.isfinite(args.distance) or args.distance <= 0:
+        output.note("--distance must be finite and positive")
         return output.USAGE
     if not math.isfinite(args.hold) or args.hold <= 0:
         output.note("--hold must be finite and positive")

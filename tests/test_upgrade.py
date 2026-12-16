@@ -370,16 +370,17 @@ class LinuxPackageTest(unittest.TestCase):
 
 class UpgradeCommandTest(unittest.TestCase):
     def test_empty_work_dir_preserves_current_install(self):
-        with tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
-            marker = Path("install/keep")
-            marker.parent.mkdir()
-            marker.write_bytes(b"original")
-            Path("target").mkdir()
-            code, out, err = _run(["upgrade", "check", "--work-dir", "", "--from", "missing", "--to", "target"])
-            self.assertEqual(code, output.USAGE)
-            self.assertEqual(out, "")
-            self.assertIn("--work-dir", err)
-            self.assertEqual(marker.read_bytes(), b"original")
+        for value in (("", " ") if host.WINDOWS else ("",)):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
+                marker = Path("install/keep")
+                marker.parent.mkdir()
+                marker.write_bytes(b"original")
+                Path("target").mkdir()
+                code, out, err = _run(["upgrade", "check", "--work-dir", value, "--from", "missing", "--to", "target"])
+                self.assertEqual(code, output.USAGE)
+                self.assertEqual(out, "")
+                self.assertIn("--work-dir", err)
+                self.assertEqual(marker.read_bytes(), b"original")
 
     def test_check_rejects_nonfinite_boot_times_before_package_lookup(self):
         with tempfile.TemporaryDirectory() as root, mock.patch.object(host, "WINDOWS", True):

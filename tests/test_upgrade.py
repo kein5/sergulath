@@ -369,6 +369,17 @@ class LinuxPackageTest(unittest.TestCase):
 
 
 class UpgradeCommandTest(unittest.TestCase):
+    def test_check_rejects_nonfinite_boot_times_before_package_lookup(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(host, "WINDOWS", True):
+            args = ["upgrade", "check", "--work-dir", root, "--to", str(Path(root) / "missing.zip")]
+            for option in ("--boot-wait", "--boot-timeout"):
+                for value in ("nan", "inf", "1e999"):
+                    with self.subTest(option=option, value=value):
+                        code, out, err = _run([*args, f"{option}={value}"])
+                        self.assertEqual(code, output.USAGE)
+                        self.assertEqual(out, "")
+                        self.assertIn(option, err)
+
     def test_channel_command_exit_codes(self):
         same = {"version": "0.6.0", "platforms": {"windows-x86_64": {"url": "https://example.invalid/s.exe"}}}
         newer = {"version": "0.6.1-beta.1", "platforms": {"windows-x86_64": {"url": "https://example.invalid/s.exe"}}}

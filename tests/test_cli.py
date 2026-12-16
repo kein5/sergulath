@@ -550,6 +550,22 @@ class ExitCodeTest(unittest.TestCase):
                 self.assertIn("--csv", err)
                 client.assert_not_called()
 
+    def test_watch_rejects_a_blank_frame_host_before_connecting(self):
+        from sergulath.core import frame, watch
+
+        for host in ("", "  "):
+            with self.subTest(host=host), tempfile.TemporaryDirectory() as folder, \
+                    mock.patch.object(steamvr, "background_client") as client, \
+                    mock.patch.object(watch, "sample_devices", return_value=[]), \
+                    mock.patch.object(frame, "overlay_states", return_value=[]):
+                csv = Path(folder) / "watch.csv"
+                csv.write_text("previous recording")
+                code, out, err = _run(["watch", "--count", "1", "--csv", str(csv), "--frame", "--frame-host", host])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("--frame-host", err)
+                self.assertEqual(csv.read_text(), "previous recording")
+                client.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

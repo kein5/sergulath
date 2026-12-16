@@ -295,6 +295,20 @@ class StartFailureHintTest(unittest.TestCase):
         self.assertEqual(len(launched), 2)
         self.assertIn("logs folder was not found", str(raised.exception))
 
+    def test_steamvr_start_rejects_invalid_timeout_before_launch(self):
+        with (mock.patch.object(lock, "steamvr", return_value=contextlib.nullcontext()),
+              mock.patch("sergulath.core.settings.pending", return_value=[]),
+              mock.patch.object(steamvr, "missing_processes", return_value=["vrserver.exe"]),
+              mock.patch.object(driver, "start_steamvr") as start):
+            for timeout in ("-1", "nan", "inf", "-inf", "1e999"):
+                with self.subTest(timeout=timeout):
+                    code, out, err = _run(["steamvr", "start", f"--timeout={timeout}"])
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("--timeout", err)
+                    start.assert_not_called()
+            self.assertEqual(_run(["steamvr", "start", "--timeout=0"])[0], output.OK)
+            start.assert_called_once_with(0.0)
+
     def test_steamvr_start_exits_4_with_the_cause_on_stderr(self):
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root)

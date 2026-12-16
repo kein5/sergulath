@@ -506,7 +506,9 @@ class ProfilesCommandTest(unittest.TestCase):
                 self.assertEqual(_run(argv + [str(path)])[0], output.FAILED)
 
     def test_lists_astarot_without_steamvr(self):
-        code, out, _ = _run(["profiles", "--format", "json"])
+        with tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
+            Path("astarot").write_text('[overlays]\nLOCAL = "local"', encoding="utf-8")
+            code, out, _ = _run(["profiles", "--format", "json"])
         self.assertEqual(code, output.OK)
         record = json.loads(out.splitlines()[0])
         self.assertEqual(record["profile"], "astarot")

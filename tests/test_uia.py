@@ -48,7 +48,7 @@ class HomeStepsTest(unittest.TestCase):
         self.assertTrue(all(step.optional for step in app_command.home_steps(labels)[:-1]))
 
 
-class AppPressTimeoutTest(unittest.TestCase):
+class AppPressTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(mock.patch.object(uia, "require_supported"))
         self.show = self.enterContext(mock.patch.object(app_command.app_core, "show_main_window", return_value=42))
@@ -57,8 +57,21 @@ class AppPressTimeoutTest(unittest.TestCase):
     def _run(self, *options):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = cli.main(["app", "press", "Start", "--format", "json", *options])
+            code = cli.main(["app", "press", "Start", *options, "--format", "json"])
         return code, out.getvalue(), err.getvalue()
+
+    def test_empty_prefix_prevents_the_whole_sequence(self):
+        code, out, err = self._run("", "--prefix")
+        self.assertEqual((code, out), (output.USAGE, ""), err)
+        self.assertIn("--prefix", err)
+        self.show.assert_not_called()
+        self.press.assert_not_called()
+
+    def test_nonempty_prefix_reaches_the_press(self):
+        code, _, err = self._run("--prefix")
+        self.assertEqual(code, output.OK, err)
+        step, = self.press.call_args.args[2]
+        self.assertEqual((step.name, step.prefix), ("Start", True))
 
     def test_invalid_timeout_is_a_usage_error_before_the_app_is_touched(self):
         for timeout in ("-1", "nan", "inf", "-inf", "1e999"):

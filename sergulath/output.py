@@ -22,6 +22,16 @@ FAILED = 4
 FORMATS = ("text", "json")
 
 
+def help_text(text: str, fallback: str) -> str:
+    encoding = getattr(sys.stdout, "encoding", None)
+    if encoding:
+        try:
+            text.encode(encoding)
+        except UnicodeEncodeError:
+            return fallback
+    return text
+
+
 def add_format(parser, *, default="text") -> None:
     parser.add_argument("--format", choices=FORMATS, default=default,
                         help="text for people (default) or json (JSON Lines, one object per record)")

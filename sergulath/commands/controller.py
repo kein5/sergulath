@@ -60,10 +60,11 @@ def add_arguments(parser) -> None:
     dash = sub.add_parser("dashboard", help="SteamVR's dashboard: while it is open, apps get no buttons")
     dash.add_argument("dashboard_action", choices=("status", "close"), help="status (read-only) or close it")
     dash.add_argument("--hand", choices=("left", "right"), default="right", help="the controller whose system button closes it")
+    require_input = ("close only: require a closed dashboard and input for apps together within 3 seconds "
+                     "(exit 1 on timeout). By default, closure alone is enough.")
+    japanese = "close 専用。3 秒以内に閉鎖と入力可を同時に確認できなければ終了コード 1。既定は閉鎖のみ。"
     dash.add_argument("--require-input", action="store_true",
-                      help="close only: require a closed dashboard and input for apps together within 3 seconds "
-                           "(exit 1 on timeout). By default, closure alone is enough. "
-                           "close 専用。3 秒以内に閉鎖と入力可を同時に確認できなければ終了コード 1。既定は閉鎖のみ。")
+                      help=output.help_text(f"{require_input} {japanese}", require_input))
     output.add_format(dash)
     state = sub.add_parser("state", help="what the driver holds")
     output.add_format(state)

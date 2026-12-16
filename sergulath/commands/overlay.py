@@ -79,6 +79,9 @@ def _press(args) -> int:
         u, v = spots[args.button]
     else:
         u, v = args.at
+        if not (0 <= u <= 1 and 0 <= v <= 1):
+            output.note("--at coordinates must be between 0 and 1 inclusive")
+            return output.USAGE
     pitch = float(profile.get("laser", {}).get("pitch_up_deg", 0.0))
     with steamvr.background_client() as openvr:
         result = press.press(openvr, args.overlay, u, v, hand=args.hand, distance_m=args.distance,

@@ -208,6 +208,8 @@ def devices() -> list[Device]:
 def find(name: str, allow_input: bool = False, found: list[Device] | None = None) -> Device:
     """The device whose name (or, on Linux, its own id such as vrct.managed.tts) contains `name`
     (case-insensitive); an exact name wins."""
+    if not name:
+        raise ValueError("audio device name must not be empty")
     want = name.lower()
     found = devices() if found is None else found
     candidates = [d for d in found if want in d.name.lower() or (d.id and want in d.id.lower())]

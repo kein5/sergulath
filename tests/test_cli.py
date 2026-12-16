@@ -461,6 +461,22 @@ class SteamVRStatusCommandTest(unittest.TestCase):
         self.assertNotIn("devices", record)
 
 
+class SteamVRWaitCommandTest(unittest.TestCase):
+    def test_rejects_invalid_timeout_before_polling(self):
+        for timeout in ("-1", "nan", "inf", "-inf", "1e999"):
+            with self.subTest(timeout=timeout), mock.patch.object(
+                    steamvr, "missing_processes", side_effect=AssertionError("must not poll")):
+                code, out, err = _run(["steamvr", "wait", f"--timeout={timeout}"])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("--timeout", err)
+
+    def test_zero_timeout_is_not_a_usage_error(self):
+        with mock.patch.object(steamvr, "missing_processes", return_value=["vrserver"]):
+            code, out, _ = _run(["steamvr", "wait", "--timeout=0", "--format", "json"])
+        self.assertEqual(code, output.NOT_MET)
+        self.assertFalse(json.loads(out)["ready"])
+
+
 class ProfilesCommandTest(unittest.TestCase):
     def test_check_bundled_profile_and_same_named_file(self):
         argv = ["profiles", "check", "--profile", "astarot", "--for", "overlay"]

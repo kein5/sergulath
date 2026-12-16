@@ -82,6 +82,14 @@ class SuiteTest(unittest.TestCase):
         self.assertTrue((self.root / "teardown.txt").exists(), "teardown runs")
         self.assertTrue(any((self.root / "logs").iterdir()), "outputs recorded")
 
+    def test_empty_record_directory_stops_before_setup(self):
+        with mock.patch("subprocess.run", wraps=subprocess.run) as run:
+            code, out, err = _run(["suite", "run", "--cases", str(self.file), "--only", "A-01", "--record", ""])
+        self.assertEqual(code, output.USAGE)
+        self.assertEqual(out, "")
+        self.assertIn("--record", err)
+        run.assert_not_called()
+
     def test_only_and_a_clean_run_exits_0(self):
         code, out, _ = _run(["suite", "run", "--cases", str(self.file), "--only", "A-01", "--only", "B-01"])
         self.assertEqual(code, output.OK)

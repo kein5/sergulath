@@ -180,6 +180,9 @@ def run(args) -> int:
 
     if args.action == "plan":
         return _plan(suite, args)
+    if args.record == "":
+        output.note("--record requires a non-empty directory")
+        return output.USAGE
 
     def show(result: core.CaseResult) -> None:
         text = f"{MARK[result.status]:<11} {result.id:<6} {result.title}"

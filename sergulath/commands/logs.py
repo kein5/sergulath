@@ -137,7 +137,11 @@ def run(args) -> int:
     if app_log:
         log_path = host.expand_path(app_log)
         if not log_path.is_file():
-            for raw in app_info.get("legacy_log", []):
+            legacy = app_info.get("legacy_log", [])
+            if not isinstance(legacy, list) or not all(isinstance(raw, str) for raw in legacy):
+                output.note("app.legacy_log must be a list of strings")
+                return output.USAGE
+            for raw in legacy:
                 candidate = host.expand_path(raw)
                 if candidate.is_file():
                     log_path = candidate

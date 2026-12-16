@@ -359,6 +359,35 @@ class CommandsTest(unittest.TestCase):
         self.assertEqual(code, output.NOT_MET)
         self.assertIn("does not hit", out)
 
+    @mock.patch.object(host, "WINDOWS", True)
+    def test_press_rejects_invalid_timing_before_steamvr(self):
+        cases = [("--hold", value) for value in ("0", "-1", "nan", "inf", "-inf", "1e999")]
+        cases += [("--hover", value) for value in ("-1", "nan", "inf", "-inf", "1e999")]
+        for option, value in cases:
+            for extra in ([], ["--dry-run"]):
+                with self.subTest(option=option, value=value, extra=extra), \
+                        mock.patch.object(steamvr, "background_client",
+                                          return_value=contextlib.nullcontext(object())) as client:
+                    code, out, err = _run(["overlay", "press", "--overlay", "ASTAROT3", "--at", "0.5", "0.5",
+                                           f"{option}={value}", *extra])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+                    self.assertIn(option, err)
+                    client.assert_not_called()
+
+    @mock.patch.object(host, "WINDOWS", True)
+    def test_press_accepts_the_shortest_timing(self):
+        from sergulath.core import press
+
+        result = press.PressResult("ASTAROT3", "right", [0.5, 0.5], hit=True, pressed=True)
+        with mock.patch.object(steamvr, "background_client", return_value=contextlib.nullcontext(object())) as client, \
+                mock.patch.object(press, "press", return_value=result) as pressed:
+            code, _, _ = _run(["overlay", "press", "--overlay", "ASTAROT3", "--at", "0.5", "0.5",
+                               "--hold", "0.001", "--hover", "0"])
+        self.assertEqual(code, output.OK)
+        client.assert_called_once()
+        self.assertEqual((pressed.call_args.kwargs["hold_s"], pressed.call_args.kwargs["hover_s"]), (0.001, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

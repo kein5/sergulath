@@ -115,6 +115,14 @@ class ScriptTest(unittest.TestCase):
         model, = script.models()["data"]
         self.assertEqual((model["id"], model["speech"]["languages"]), ("custom", ["en"]))
 
+    def test_serve_rejects_invalid_utterance_interval(self):
+        for every in ["-1", "nan", "inf", "-inf", "1e999"]:
+            with self.subTest(every=every):
+                code, out, err = _run(["asr", "serve", f"--every={every}", "--duration", "0.1"])
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn("--every", err)
+
     def test_serve_rejects_invalid_duration(self):
         for duration in ["-1", "nan", "inf", "-inf", "1e999"]:
             with self.subTest(duration=duration), mock.patch.object(asr.time, "sleep", side_effect=KeyboardInterrupt):

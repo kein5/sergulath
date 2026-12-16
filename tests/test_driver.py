@@ -403,6 +403,19 @@ class CommandsTest(unittest.TestCase):
                 client.assert_not_called()
 
     @mock.patch.object(host, "WINDOWS", True)
+    def test_press_rejects_a_blank_overlay_key_before_steamvr(self):
+        for key in ("", "  ", "\t"):
+            for extra in ([], ["--dry-run"]):
+                with self.subTest(key=key, extra=extra), \
+                        mock.patch.object(steamvr, "background_client",
+                                          side_effect=RuntimeError("connected")) as client:
+                    code, out, err = _run(["overlay", "press", "--overlay", key, "--at", "0.5", "0.5", *extra])
+                    self.assertEqual(code, output.USAGE, err)
+                    self.assertEqual(out, "")
+                    self.assertIn("--overlay", err)
+                    client.assert_not_called()
+
+    @mock.patch.object(host, "WINDOWS", True)
     def test_press_accepts_zero_hover_and_positive_hold(self):
         from sergulath.core import press
 

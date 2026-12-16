@@ -133,6 +133,21 @@ class ChaperoneTest(unittest.TestCase):
         self.client = self.enterContext(mock.patch.object(steamvr, "background_client",
                                                           return_value=contextlib.nullcontext(self.vr)))
 
+    def test_invalid_size_is_rejected_before_openvr_and_snapshot(self):
+        self.core.read.return_value = State("OK", (2, 3))
+        for value in ("nan", "inf", "0", "-1"):
+            for size in ((value, "3"), ("2", value)):
+                with self.subTest(size=size):
+                    self.core.reset_mock()
+                    self.client.reset_mock()
+                    self.hold.reset_mock()
+                    code, out, err = _run(["chaperone", "apply", "--size", *size, "--walls"])
+                    self.assertEqual((code, out), (output.USAGE, ""), err)
+                    self.assertIn("--size", err)
+                    self.client.assert_not_called()
+                    self.hold.assert_not_called()
+                    self.assertEqual(self.core.mock_calls, [])
+
     def test_pending_snapshot_blocks_apply_before_openvr(self):
         self.core.pending.return_value = [Path("old.json")]
         self.assertEqual(_run(self.apply)[0], output.FAILED)

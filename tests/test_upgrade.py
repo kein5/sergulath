@@ -380,6 +380,36 @@ class UpgradeCommandTest(unittest.TestCase):
                         self.assertEqual(out, "")
                         self.assertIn(option, err)
 
+    def test_empty_package_path_is_rejected_before_the_sandbox_install_is_cleared(self):
+        for option in ("--from", "--to"):
+            with self.subTest(option=option), tempfile.TemporaryDirectory() as root, \
+                    mock.patch.object(host, "WINDOWS", True):
+                root = Path(root)
+                marker = root / "work" / "install" / "keep"
+                marker.parent.mkdir(parents=True)
+                marker.write_bytes(b"original")
+                (root / "target").mkdir()
+                env = {"SERGULATH_UPGRADE_FROM": str(root / "missing"), "SERGULATH_UPGRADE_TO": str(root / "target")}
+                with mock.patch.dict(os.environ, env):
+                    code, out, err = _run(["upgrade", "check", "--work-dir", str(root / "work"), option, ""])
+                self.assertEqual(code, output.USAGE, out)
+                self.assertEqual(out, "")
+                self.assertIn(option, err)
+                self.assertEqual(marker.read_bytes(), b"original")
+
+    def test_environment_package_paths_apply_only_when_the_option_is_omitted(self):
+        for option, missing in ((None, "env-old"), ("--from", "cli-old"), ("--to", "cli-new")):
+            with self.subTest(option=option), tempfile.TemporaryDirectory() as root, \
+                    mock.patch.object(host, "WINDOWS", True):
+                root = Path(root)
+                (root / "target").mkdir()
+                env = {"SERGULATH_UPGRADE_FROM": str(root / "env-old"), "SERGULATH_UPGRADE_TO": str(root / "target")}
+                options = [option, str(root / missing)] if option else []
+                with mock.patch.dict(os.environ, env):
+                    code, out, err = _run(["upgrade", "check", "--work-dir", str(root / "work"), *options])
+                self.assertEqual(code, output.NOT_MET, err)
+                self.assertIn(f"package does not exist: {(root / missing).resolve()}", out)
+
     def test_channel_command_exit_codes(self):
         same = {"version": "0.6.0", "platforms": {"windows-x86_64": {"url": "https://example.invalid/s.exe"}}}
         newer = {"version": "0.6.1-beta.1", "platforms": {"windows-x86_64": {"url": "https://example.invalid/s.exe"}}}

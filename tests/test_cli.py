@@ -257,6 +257,18 @@ class WatchOverlayTest(unittest.TestCase):
                 else:
                     capture.assert_not_called()
 
+    def test_blank_overlay_without_profile_preserves_csv(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(steamvr, "background_client"):
+            csv = Path(root) / "devices.csv"
+            for options in (["--overlay", ""], ["--overlay", "A", "--overlay", "   "]):
+                with self.subTest(options=options):
+                    csv.write_bytes(b"previous samples")
+                    code, out, err = _run(["watch", "--count", "1", "--csv", str(csv), *options])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+                    self.assertIn("--overlay", err)
+                    self.assertEqual(csv.read_bytes(), b"previous samples")
+
     def test_empty_or_invalid_profile_stops_before_csv_and_steamvr(self):
         with tempfile.TemporaryDirectory() as root, mock.patch.object(steamvr, "background_client") as client:
             path = Path(root) / "myapp.toml"

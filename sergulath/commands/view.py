@@ -50,7 +50,8 @@ def add_arguments(parser) -> None:
     output.add_format(closer)
     save = sub.add_parser("save", help="save the VR View window as PNG (needs the window open, not minimized)")
     save.add_argument("--out", required=True, help="PNG file to write")
-    save.add_argument("--title", action="append", help="VR View window title to look for (default: VR View, VRビュー)")
+    titles = output.help_text("VR View, VRビュー", "VR View and its Japanese title")
+    save.add_argument("--title", action="append", help=f"VR View window title to look for (default: {titles})")
     save.add_argument("--headset", action="store_true",
                       help="save the virtual headset's own window instead (`sergulath hmd on`): what the compositor sends "
                            "to the null headset, both eyes, at the window size `hmd on --window` set; opens by itself")

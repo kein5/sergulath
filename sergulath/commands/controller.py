@@ -152,6 +152,9 @@ def _dashboard(args) -> int:
 
 
 def run(args) -> int:
+    if args.action == "pose" and args.show == "":
+        output.note("--show requires a non-empty overlay key")
+        return output.USAGE
     if not (args.action == "dashboard" and args.dashboard_action == "status"):
         driver.require_supported()
     if args.action == "dashboard":

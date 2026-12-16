@@ -376,6 +376,16 @@ class CommandsTest(unittest.TestCase):
                     client.assert_not_called()
 
     @mock.patch.object(host, "WINDOWS", True)
+    def test_press_rejects_invalid_coordinates_before_steamvr(self):
+        for u, v in (("-0.1", "0"), ("0", "1.1"), ("nan", "0"), ("0", "inf")):
+            with self.subTest(u=u, v=v), mock.patch.object(steamvr, "background_client") as client:
+                code, out, err = _run(["overlay", "press", "--overlay", "ASTAROT3", "--at", u, v])
+                self.assertEqual(code, output.USAGE)
+                self.assertEqual(out, "")
+                self.assertIn("--at", err)
+                client.assert_not_called()
+
+    @mock.patch.object(host, "WINDOWS", True)
     def test_press_accepts_zero_hover_and_positive_hold(self):
         from sergulath.core import press
 

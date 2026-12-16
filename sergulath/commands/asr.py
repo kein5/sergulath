@@ -44,6 +44,9 @@ def run(args) -> int:
     if not 0 <= args.port <= 65535:
         output.note("--port must be between 0 and 65535")
         return output.USAGE
+    if not math.isfinite(args.every) or args.every < 0:
+        output.note("--every must be finite and non-negative")
+        return output.USAGE
     script = Script(
         texts=args.text or ["今日はいい天気ですね。", "このあと一緒にワールドを回りましょう。"],
         speakers=[] if args.no_diarization else (args.speaker or ["A", "B"]),

@@ -29,6 +29,7 @@ Exit codes: 0 passed / newer available, 1 check failed or beta not yet published
 
 from __future__ import annotations
 
+import math
 import os
 from pathlib import Path
 
@@ -67,9 +68,9 @@ def add_arguments(parser) -> None:
     ck.add_argument("--allow-same-version", action="store_true",
                     help="do not fail when the updated executable has the same version string as the old one")
     ck.add_argument("--boot-wait", type=float, default=10.0,
-                    help="seconds to keep the launched app running to confirm startup (default 10)")
+                    help="seconds to keep the app running after launch (finite, >= 0, default 10)")
     ck.add_argument("--boot-timeout", type=float, default=30.0,
-                    help="seconds to wait for the main window on startup (default 30)")
+                    help="seconds to wait for the main window (finite, > 0, default 30)")
     ck.add_argument("--no-window-check", action="store_true", help="skip checking for the main window on launch")
     ck.add_argument("--check-overlay", metavar="KEY",
                     help="also verify this OpenVR overlay appears after the updated version launches")
@@ -101,8 +102,11 @@ def _run_check(args, profile: dict) -> int:
     if not host.WINDOWS and args.method == "installer":
         output.note("--method installer is the Windows installer (setup.exe); on Linux the update is the tar.gz")
         return output.USAGE
-    if args.boot_wait < 0 or args.boot_timeout <= 0:
-        output.note("--boot-wait must be >= 0 and --boot-timeout must be > 0")
+    if not math.isfinite(args.boot_wait) or args.boot_wait < 0:
+        output.note("--boot-wait must be finite and >= 0")
+        return output.USAGE
+    if not math.isfinite(args.boot_timeout) or args.boot_timeout <= 0:
+        output.note("--boot-timeout must be finite and > 0")
         return output.USAGE
     up_info = profile.get("upgrade", {})
     from_ver = args.from_version or up_info.get("base_version", "0.6.0")

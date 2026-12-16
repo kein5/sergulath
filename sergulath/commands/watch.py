@@ -114,6 +114,9 @@ def run(args) -> int:
     if not math.isfinite(args.interval) or args.interval < 0:
         output.note("--interval must be finite and non-negative")
         return output.USAGE
+    if args.csv == "":
+        output.note("--csv requires a non-empty path")
+        return output.USAGE
     source = None
     keys = args.overlay
     if keys and any(not key.strip() for key in keys):

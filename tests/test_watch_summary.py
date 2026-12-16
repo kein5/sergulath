@@ -110,3 +110,15 @@ class WatchSummaryTest(unittest.TestCase):
 
     def test_missing_file(self):
         self.assertEqual(_run(self.args)[0], output.FAILED)
+
+    def test_empty_input_is_a_usage_error(self):
+        for option in (["--input", ""], ["--input="]):
+            with self.subTest(option=option):
+                with self.assertRaises(SystemExit) as error:
+                    _run(["watch", "summary", *option])
+                self.assertEqual(error.exception.code, output.USAGE)
+
+    def test_dot_and_space_still_name_a_path_to_open(self):
+        for path in (".", " "):
+            with self.subTest(path=path):
+                self.assertEqual(_run(["watch", "summary", "--input", path])[0], output.FAILED)

@@ -41,6 +41,9 @@ def add_arguments(parser) -> None:
 
 
 def run(args) -> int:
+    if args.save == "":
+        output.note("--save requires a non-empty folder")
+        return output.USAGE
     target = frame.Target(args.host, args.user, Path(args.identity))
     records = frame.overlay_states(target, args.key or SYSTEM_OVERLAYS, Path(args.save) if args.save else None)
     for rec in records:

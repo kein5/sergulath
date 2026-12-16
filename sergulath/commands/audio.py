@@ -38,7 +38,7 @@ def add_arguments(parser) -> None:
     output.add_format(listing)
     check = sub.add_parser("check", help="listen to a device and measure it")
     check.add_argument("--device", required=True, help="device name, or a part of it (on Linux also the sink's or source's own name)")
-    check.add_argument("--seconds", type=float, default=5.0, help="how long to listen (default 5)")
+    check.add_argument("--seconds", type=float, default=5.0, help="finite non-negative seconds to listen (default 5)")
     check.add_argument("--threshold", type=float, default=-50.0, help="dBFS a 20 ms frame must exceed (default -50)")
     check.add_argument("--min-active", type=int, default=300, help="ms above the threshold that count as sound (0 or more, default 300)")
     check.add_argument("--expect", choices=("sound", "silence"), default="sound", help="what passes (default sound)")
@@ -55,8 +55,8 @@ def run(args) -> int:
         for d in audio.devices():
             output.emit(d.to_dict(), f"{d.kind:<6} {d.rate} Hz {d.channels} ch  {d.name}", args.format)
         return output.OK
-    if not math.isfinite(args.seconds):
-        output.note("--seconds must be finite")
+    if not math.isfinite(args.seconds) or args.seconds < 0:
+        output.note("--seconds must be finite and non-negative")
         return output.USAGE
     if not math.isfinite(args.threshold):
         output.note("--threshold must be finite")

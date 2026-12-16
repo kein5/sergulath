@@ -71,7 +71,8 @@ def add_arguments(parser) -> None:
     press = sub.add_parser("press", help="press buttons or check boxes by accessible name")
     press.add_argument("names", nargs="+", metavar="NAME")
     press.add_argument("--prefix", action="store_true", help="match names that start with each NAME")
-    press.add_argument("--timeout", type=float, default=8.0, help="seconds to wait for each control (default 8)")
+    press.add_argument("--timeout", type=float, default=8.0,
+                       help="finite non-negative seconds per control (default 8, 0 to look once)")
     output.add_format(press)
     home = sub.add_parser("home", help="bring the app back to its main page (a suite's reset between cases)")
     home.add_argument("--lang", default="ja", help="the app's UI language in the profile (default ja)")
@@ -133,6 +134,9 @@ def run(args) -> int:
         output.emit({"stopped": before, "running": left}, f"stopped {len(before)}" + (f"; still running {left}" if left else ""),
                     args.format)
         return output.FAILED if left else output.OK
+    if args.action == "press" and (not math.isfinite(args.timeout) or args.timeout < 0):
+        output.note("--timeout must be finite and 0 or more")
+        return output.USAGE
     if args.action in ("press", "type", "home"):
         uia.require_supported(f"app {args.action}")
     if args.action == "home":

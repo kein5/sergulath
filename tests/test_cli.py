@@ -55,6 +55,25 @@ def _run(argv):
     return code, out.getvalue(), err.getvalue()
 
 
+class HelpTest(unittest.TestCase):
+    def test_redirected_help(self):
+        for command, option, japanese in (
+            ("view save", "--title", "VRビュー"),
+            ("controller dashboard", "--require-input", "専用"),
+        ):
+            for encoding in ("cp1252", "utf-8"):
+                with self.subTest(command=command, encoding=encoding):
+                    with io.TextIOWrapper(io.BytesIO(), encoding=encoding) as out:
+                        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as exit_status:
+                            cli.main([*command.split(), "--help"])
+                        self.assertEqual(exit_status.exception.code, 0)
+                        out.seek(0)
+                        text = out.read()
+                        self.assertIn(option, text)
+                        if encoding == "utf-8":
+                            self.assertIn(japanese, text)
+
+
 class OverlayCommandTest(unittest.TestCase):
     def test_platform_key_label_is_escaped_in_text_and_preserved_in_json(self):
         with tempfile.TemporaryDirectory() as root, mock.patch.object(steamvr, "background_client", _fake_client), \

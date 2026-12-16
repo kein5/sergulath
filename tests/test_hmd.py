@@ -42,6 +42,19 @@ class HmdCommandTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(mock.patch.object(driver, "is_registered", return_value=False))
 
+    def test_invalid_window_size_does_not_stop_steamvr(self):
+        for action, command in (("on", []), ("run", ["--", "unused"])):
+            for width, height in (("0", "270"), ("480", "-1")):
+                with (self.subTest(action=action, width=width, height=height),
+                      mock.patch.object(settings, "latest_snapshot", return_value=None),
+                      mock.patch.object(settings, "read", return_value={}),
+                      mock.patch.object(hmd.steamvr, "running_processes", return_value=set()),
+                      mock.patch.object(driver, "quit_steamvr", side_effect=RuntimeError("stop")) as stop):
+                    code, _, err = _run(["hmd", action, "--window", "0", "0", width, height, *command])
+                    stop.assert_not_called()
+                    self.assertEqual(code, output.USAGE)
+                    self.assertIn("--window", err)
+
     def test_snapshot_failure_restarts_only_a_running_server(self):
         for running in (set(), {"vrserver.exe"}):
             with (mock.patch.object(settings, "latest_snapshot", return_value=None),

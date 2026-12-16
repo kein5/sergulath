@@ -44,7 +44,8 @@ def add_arguments(parser) -> None:
     pose = sub.add_parser("pose", help="place a controller (standing universe)")
     _hand(pose)
     where = pose.add_mutually_exclusive_group(required=True)
-    where.add_argument("--position", nargs=3, type=float, metavar=("X", "Y", "Z"))
+    where.add_argument("--position", nargs=3, type=float, metavar=("X", "Y", "Z"),
+                       help="finite coordinates in metres in the standing universe")
     where.add_argument("--show", metavar="KEY",
                        help="hold the controller so the overlay that follows it (such as a wrist launcher) sits "
                             "in front of the headset, facing it")
@@ -188,6 +189,9 @@ def run(args) -> int:
                     f"{args.hand} {args.button} {args.state}", args.format)
         return output.OK
     # pose
+    if args.position is not None and not all(math.isfinite(x) for x in args.position):
+        output.note("--position coordinates must be finite")
+        return output.USAGE
     with steamvr.background_client() as openvr:
         if args.show:
             standing = _holding_to_show(openvr, args.show, args.distance, args.below)

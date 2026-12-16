@@ -58,6 +58,9 @@ def run(args) -> int:
     if not math.isfinite(args.seconds):
         output.note("--seconds must be finite")
         return output.USAGE
+    if not math.isfinite(args.threshold):
+        output.note("--threshold must be finite")
+        return output.USAGE
     try:
         device = audio.find(args.device, args.allow_input)
     except PermissionError as e:

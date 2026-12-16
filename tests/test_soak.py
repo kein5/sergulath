@@ -162,6 +162,15 @@ class SoakCommandTest(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertIn("SteamVR is not running", err)
 
+    def test_nonfinite_times_rejected_before_profile_lookup(self):
+        for option in ("--duration", "--interval", "--warmup"):
+            for value in ("nan", "inf"):
+                with self.subTest(option=option, value=value):
+                    code, out, err = _run(["soak", option, value, "--profile", "missing.toml"])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+                    self.assertIn(option, err)
+
     def test_bad_arguments_exit_2(self):
         code, _, err = _run(["soak", "--interval", "0"])
         self.assertEqual(code, output.USAGE)

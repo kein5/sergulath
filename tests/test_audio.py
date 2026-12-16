@@ -139,6 +139,20 @@ class AudioCommandTest(unittest.TestCase):
                     self.assertEqual((code, out), (output.USAGE, ""), err)
                     self.assertIn(option, err)
 
+    def test_negative_min_active_is_rejected_before_device_lookup_and_zero_is_not(self):
+        self.check.side_effect = lambda device, seconds, threshold, min_active, *_: audio.level_of(
+            device, b"", seconds, threshold, min_active, None)
+        check = ["audio", "check", "--device", "Cable"]
+        for value in ("-1", "-300"):
+            with self.subTest(value=value):
+                code, out, err = _run([*check, f"--min-active={value}"])
+                self.assertEqual((code, out), (output.USAGE, ""), err)
+                self.assertIn("--min-active", err)
+                self.devices.assert_not_called()
+        code, out, err = _run([*check, "--min-active=0"])
+        self.assertEqual(code, output.OK, err)
+        self.assertIn(": sound;", out)
+
     def test_during_command_is_deferred_until_recording_and_uses_the_same_python(self):
         self.check.return_value = audio.level_of(self.device, b"", 1, -50, 300, None)
         with mock.patch.object(subprocess, "run") as run:

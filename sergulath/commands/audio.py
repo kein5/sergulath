@@ -40,7 +40,7 @@ def add_arguments(parser) -> None:
     check.add_argument("--device", required=True, help="device name, or a part of it (on Linux also the sink's or source's own name)")
     check.add_argument("--seconds", type=float, default=5.0, help="how long to listen (default 5)")
     check.add_argument("--threshold", type=float, default=-50.0, help="dBFS a 20 ms frame must exceed (default -50)")
-    check.add_argument("--min-active", type=int, default=300, help="ms above the threshold that count as sound (default 300)")
+    check.add_argument("--min-active", type=int, default=300, help="ms above the threshold that count as sound (0 or more, default 300)")
     check.add_argument("--expect", choices=("sound", "silence"), default="sound", help="what passes (default sound)")
     check.add_argument("--save", metavar="FILE", help="also write what was heard as a WAV file")
     check.add_argument("--allow-input", action="store_true",
@@ -60,6 +60,9 @@ def run(args) -> int:
         return output.USAGE
     if not math.isfinite(args.threshold):
         output.note("--threshold must be finite")
+        return output.USAGE
+    if args.min_active < 0:
+        output.note("--min-active must be 0 or more")
         return output.USAGE
     try:
         device = audio.find(args.device, args.allow_input)

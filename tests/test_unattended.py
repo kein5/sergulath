@@ -3,12 +3,14 @@
 import json
 import tempfile
 import unittest
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+from sergulath import output
 from sergulath.commands import logs
-from sergulath.core import settings
+from sergulath.core import driver, lock, settings, steamvr
 from tests.test_cli import _run
 
 
@@ -41,6 +43,42 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(settings.parse_value("null-driver"), "null-driver")
         with self.assertRaises(ValueError):
             settings.split("nosection")
+
+
+class SettingsSetCommandTest(unittest.TestCase):
+    def _set(self, *pairs):
+        """Run `settings set PAIR ... --restart` with SteamVR running, against a temporary settings file."""
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "steamvr.vrsettings"
+            path.write_text("{}")
+            with mock.patch.object(lock, "steamvr", return_value=nullcontext()), \
+                    mock.patch.object(lock, "reserving", return_value=nullcontext()), \
+                    mock.patch.object(steamvr, "running_processes", return_value=["vrserver.exe"]), \
+                    mock.patch.object(settings, "settings_file", return_value=path), \
+                    mock.patch.object(settings, "SNAPSHOTS", Path(root) / "snapshots"), \
+                    mock.patch.object(driver, "quit_steamvr") as stop, \
+                    mock.patch.object(driver, "start_steamvr") as start:
+                code, out, err = _run(["settings", "set", *pairs, "--restart", "--format", "json"])
+            return code, out, err, stop.call_count, start.call_count, json.loads(path.read_text())
+
+    def test_malformed_pairs_are_a_usage_error_before_steamvr_is_stopped(self):
+        for pairs, named in (
+            (["demo.key"], "demo.key"),
+            (["demo.a=1", "demo.key"], "demo.key"),
+            (["demo.key", "demo.a=1"], "demo.key"),
+            (["bad=1"], "bad"),
+            (["demo.a=1", "bad=1"], "bad"),
+        ):
+            with self.subTest(pairs=pairs):
+                code, out, err, stops, starts, data = self._set(*pairs)
+                self.assertEqual((code, out, stops, starts, data), (output.USAGE, "", 0, 0, {}), err)
+                self.assertIn(repr(named), err)
+
+    def test_the_value_is_everything_after_the_first_equals_sign(self):
+        for pair, value in (("demo.key=", ""), ("demo.key=a=b", "a=b"), ("demo.key=300", 300)):
+            with self.subTest(pair=pair):
+                code, _, err, stops, starts, data = self._set(pair)
+                self.assertEqual((code, stops, starts, data), (output.OK, 1, 1, {"demo": {"key": value}}), err)
 
 
 class LogsTest(unittest.TestCase):

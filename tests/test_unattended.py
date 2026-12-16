@@ -101,21 +101,29 @@ class LogCommandTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(mock.patch.object(logs.steamvr_status, "steam_logs_folder", return_value=self.root))
-        self.profile = self.enterContext(mock.patch.object(logs.profiles, "load", return_value={}))
+
+    def test_steamvr_only_logs_ignore_missing_app_profile(self):
+        (self.root / "vrserver.txt").write_bytes(b"Mon Nov 23 2026 08:05:08 [Info] - Ready\n")
+        code, out, err = _run(["logs", "--source", "vrserver", "--minutes", "0",
+                               "--profile", str(self.root / "missing.toml")])
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Ready", out)
 
     def test_grep_filters_merged_records_without_case_sensitivity(self):
         (self.root / "vrserver.txt").write_bytes(b"Mon Nov 23 2026 08:05:08 [Info] - Ready\xff\n")
         (self.root / "vrcompositor.txt").write_bytes(b"Mon Nov 23 2026 08:05:09 [Info] - ignored\n")
-        code, out, _ = _run(["logs", "--minutes", "0", "--grep", "READY", "--format", "json"])
+        with mock.patch.object(logs.profiles, "load", return_value={}):
+            code, out, _ = _run(["logs", "--minutes", "0", "--grep", "READY", "--format", "json"])
         self.assertEqual(code, 0)
         record = json.loads(out)
         self.assertEqual(record["source"], "vrserver")
         self.assertIn("Ready\ufffd", record["text"])
 
     def test_missing_primary_app_log_uses_legacy_path(self):
-        self.profile.return_value = {"app": {"log": "new", "legacy_log": ["older", "legacy"]}}
+        profile = {"app": {"log": "new", "legacy_log": ["older", "legacy"]}}
         (self.root / "legacy").write_bytes(b"2026-11-22 23:05:09,000 UTC - process - INFO - started\n")
-        with mock.patch.object(logs.host, "expand_path", side_effect=lambda name: self.root / name):
+        with mock.patch.object(logs.profiles, "load", return_value=profile), \
+                mock.patch.object(logs.host, "expand_path", side_effect=lambda name: self.root / name):
             code, out, _ = _run(["logs", "--source", "app", "--minutes", "0"])
         self.assertEqual(code, 0)
         self.assertIn("started", out)

@@ -1,13 +1,15 @@
 """What the UI Automation script looks for and how it presses (the script itself runs on Windows)."""
 
 import base64
+import contextlib
+import io
 import json
 import os
 import subprocess
 import unittest
 from unittest import mock
 
-from sergulath import profiles
+from sergulath import cli, output, profiles
 from sergulath.commands import app as app_command
 from sergulath.core import uia
 
@@ -44,6 +46,36 @@ class HomeStepsTest(unittest.TestCase):
         self.assertLess(names.index("設定を閉じる"), names.index("設定を開く"))
         self.assertIn("戻る", names)  # still there for 0.7.0-beta.2 and earlier
         self.assertTrue(all(step.optional for step in app_command.home_steps(labels)[:-1]))
+
+
+class AppPressTimeoutTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.object(uia, "require_supported"))
+        self.show = self.enterContext(mock.patch.object(app_command.app_core, "show_main_window", return_value=42))
+        self.press = self.enterContext(mock.patch.object(uia, "press", return_value={"ok": True}))
+
+    def _run(self, *options):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["app", "press", "Start", "--format", "json", *options])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_invalid_timeout_is_a_usage_error_before_the_app_is_touched(self):
+        for timeout in ("-1", "nan", "inf", "-inf", "1e999"):
+            with self.subTest(timeout=timeout):
+                code, out, err = self._run(f"--timeout={timeout}")
+                self.assertEqual((code, out), (output.USAGE, ""), err)
+                self.assertIn("--timeout", err)
+                self.show.assert_not_called()
+                self.press.assert_not_called()
+
+    def test_zero_positive_and_default_timeouts_reach_the_press(self):
+        for options, seconds in ((["--timeout=0"], 0), (["--timeout=0.25"], 0.25), ([], 8)):
+            with self.subTest(options=options):
+                code, out, err = self._run(*options)
+                self.assertEqual((code, json.loads(out)), (output.OK, {"ok": True}), err)
+                step, = self.press.call_args.args[2]
+                self.assertEqual((step.name, step.timeout), ("Start", seconds))
 
 
 class AccessibilityProcessTest(unittest.TestCase):

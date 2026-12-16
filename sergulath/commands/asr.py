@@ -47,6 +47,9 @@ def run(args) -> int:
     if not math.isfinite(args.every) or args.every < 0:
         output.note("--every must be finite and non-negative")
         return output.USAGE
+    if not args.model:
+        output.note("--model must not be empty")
+        return output.USAGE
     script = Script(
         texts=args.text or ["今日はいい天気ですね。", "このあと一緒にワールドを回りましょう。"],
         speakers=[] if args.no_diarization else (args.speaker or ["A", "B"]),

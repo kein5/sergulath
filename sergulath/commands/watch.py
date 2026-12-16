@@ -12,6 +12,7 @@ launcher on the wrist ever attaches to the hand and fades in while the headset i
 from __future__ import annotations
 
 import argparse
+import math
 import re
 import tomllib
 from dataclasses import asdict
@@ -109,6 +110,9 @@ def run(args) -> int:
         return _summary(args)
     if args.count < 1:
         output.note("--count must be 1 or more")
+        return output.USAGE
+    if not math.isfinite(args.interval) or args.interval < 0:
+        output.note("--interval must be finite and non-negative")
         return output.USAGE
     source = None
     keys = args.overlay

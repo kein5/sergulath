@@ -115,6 +115,23 @@ class ViewSaveBlankTest(unittest.TestCase):
         self.assertNotIn("null driver", out)
 
 
+class ViewSaveOverlayTest(unittest.TestCase):
+    def test_an_empty_key_is_a_usage_error_that_keeps_the_output_file(self):
+        scene = (100, 100, bytes(range(250)) * 160)
+        for windows in (True, False):  # a usage error comes first on a system without window capture too
+            for options in (["--headset", "--overlay", ""], ["--overlay="]):
+                with self.subTest(windows=windows, options=options), tempfile.TemporaryDirectory() as root, \
+                        mock.patch.object(host, "WINDOWS", windows), mock.patch.object(host, "LINUX", False), \
+                        mock.patch.object(view, "_find_vr_view", lambda *a: _window()), \
+                        mock.patch.object(view, "_find_headset_window", _window), \
+                        mock.patch.object(window_capture, "capture_client", lambda hwnd: scene):
+                    file = Path(root) / "view.png"
+                    file.write_bytes(b"original")
+                    code, out, err = _run(["view", "save", "--out", str(file), *options])
+                    self.assertEqual((file.read_bytes()[:8], code, out), (b"original", output.USAGE, ""))
+                    self.assertIn("--overlay requires a non-empty key", err)
+
+
 class ViewScreenshotTest(unittest.TestCase):
     def test_no_file_written_is_said_on_stderr(self):
         with tempfile.TemporaryDirectory() as root, \

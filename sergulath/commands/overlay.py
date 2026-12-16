@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 from .. import output, profiles
@@ -45,9 +46,9 @@ def add_arguments(parser) -> None:
     where.add_argument("--button", metavar="NAME", help="a spot named in the profile's [buttons.KEY]")
     p.add_argument("--hand", choices=("left", "right"), default="right", help="the controller that presses (default right)")
     p.add_argument("--distance", type=float, default=0.12, help="metres between controller and overlay (default 0.12)")
-    p.add_argument("--hold", type=float, default=0.3, help="seconds the trigger stays down (default 0.3: ASTAROT missed 0.15 s, and 0.6 s is its long press)")
+    p.add_argument("--hold", type=float, default=0.3, help="finite, positive seconds to hold the trigger (default 0.3: ASTAROT missed 0.15 s, and 0.6 s is its long press)")
     p.add_argument("--hover", type=float, default=1.5,
-                   help="seconds the laser rests on the spot before the trigger (default 1.5; the app needs to see it first)")
+                   help="finite seconds to hover before pressing, 0 or more (default 1.5; the app needs to see it first)")
     p.add_argument("--dry-run", action="store_true", help="aim and report the hit, but do not press")
     effect = p.add_mutually_exclusive_group()
     effect.add_argument("--expect-visible", metavar="KEY", help="require KEY to transition from hidden to visible")
@@ -62,6 +63,12 @@ def _press(args) -> int:
         return output.USAGE
     if args.dry_run and (args.expect_visible or args.expect_hidden):
         output.note("a dry run cannot verify a visibility change")
+        return output.USAGE
+    if not math.isfinite(args.hold) or args.hold <= 0:
+        output.note("--hold must be finite and positive")
+        return output.USAGE
+    if not math.isfinite(args.hover) or args.hover < 0:
+        output.note("--hover must be finite and non-negative")
         return output.USAGE
     if args.button:
         spots = profile.get("buttons", {}).get(args.overlay, {})

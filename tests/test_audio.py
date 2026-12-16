@@ -130,6 +130,16 @@ class AudioCommandTest(unittest.TestCase):
             self.assertIn(reason, err)
         self.check.assert_not_called()
 
+    def test_negative_seconds_are_rejected_before_device_lookup(self):
+        check = ["audio", "check", "--device", "Cable", "--expect", "silence"]
+        self.check.return_value = audio.level_of(self.device, b"", 0, -50, 300, None)
+        code, out, err = _run([*check, "--seconds=-0.01"])
+        self.assertEqual((code, out), (output.USAGE, ""), err)
+        self.assertIn("--seconds", err)
+        self.devices.assert_not_called()
+        code, _, err = _run([*check, "--seconds=0"])
+        self.assertEqual(code, output.OK, err)
+
     def test_nonfinite_options_are_rejected_before_device_lookup(self):
         self.devices.side_effect = RuntimeError("device lookup reached")
         for option in ("--seconds", "--threshold"):

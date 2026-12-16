@@ -376,7 +376,7 @@ class CommandsTest(unittest.TestCase):
                     client.assert_not_called()
 
     @mock.patch.object(host, "WINDOWS", True)
-    def test_press_accepts_the_shortest_timing(self):
+    def test_press_accepts_zero_hover_and_positive_hold(self):
         from sergulath.core import press
 
         result = press.PressResult("ASTAROT3", "right", [0.5, 0.5], hit=True, pressed=True)

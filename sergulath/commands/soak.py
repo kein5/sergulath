@@ -32,7 +32,7 @@ HELP = "check a running app over time: process stays alive, memory stays bounded
 
 def add_arguments(parser) -> None:
     parser.add_argument("--profile", default="astarot", help="app profile: a bundled name or a TOML file path (default astarot; see docs/profiles.md)")
-    parser.add_argument("--pid", type=int, help="process id to watch instead of looking up the profile's process")
+    parser.add_argument("--pid", type=int, help="process id to watch, 1 or more, instead of looking up the profile's process")
     parser.add_argument("--duration", type=float, default=1800.0, help="total seconds to run (default 1800: 30 minutes)")
     parser.add_argument("--interval", type=float, default=60.0, help="seconds between samples (default 60)")
     parser.add_argument("--warmup", type=float, default=120.0,
@@ -78,6 +78,9 @@ def _format_summary(summary: soak_core.SoakSummary) -> str:
 
 
 def run(args) -> int:
+    if args.pid is not None and args.pid <= 0:
+        output.note("--pid must be 1 or more")
+        return output.USAGE
     if not math.isfinite(args.duration) or args.duration < 0:
         output.note("--duration must be finite and 0 or more")
         return output.USAGE

@@ -171,6 +171,23 @@ class SoakCommandTest(unittest.TestCase):
                     self.assertEqual(out, "")
                     self.assertIn(option, err)
 
+    def test_nonpositive_pid_rejected_before_csv_creation(self):
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(soak, "sample_process_tree", lambda pid: None):
+            for value in ("0", "-1"):
+                with self.subTest(value=value):
+                    csv_path = Path(root) / f"soak{value}.csv"
+                    code, out, err = _run(["soak", "--pid", value, "--duration", "0", "--csv", str(csv_path)])
+                    self.assertEqual((code, out, csv_path.exists()), (output.USAGE, "", False))
+                    self.assertIn("--pid", err)
+
+    def test_smallest_positive_pid_is_sampled(self):
+        mem = soak.ProcessMemory(1, True, 1, 100.0, 110.0, 100.0, 110.0)
+        with mock.patch.object(soak, "sample_process_tree", lambda pid: mem if pid == 1 else None):
+            code, out, _ = _run(["soak", "--pid", "1", "--duration", "0", "--format", "json"])
+        self.assertEqual(code, output.OK)
+        self.assertEqual(json.loads(out.splitlines()[-1])["pid"], 1)
+
     def test_bad_arguments_exit_2(self):
         code, _, err = _run(["soak", "--interval", "0"])
         self.assertEqual(code, output.USAGE)

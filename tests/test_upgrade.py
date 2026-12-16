@@ -393,6 +393,24 @@ class UpgradeCommandTest(unittest.TestCase):
         self.assertEqual(code, output.OK)
         self.assertTrue(json.loads(out)["newer"])
 
+    def test_empty_cache_dir_is_rejected_before_the_sandbox_install_is_cleared(self):
+        for option in (["--cache-dir", ""], ["--cache-dir="]):
+            with self.subTest(option=option), tempfile.TemporaryDirectory() as root, \
+                    mock.patch.object(host, "WINDOWS", True):
+                root = Path(root)
+                marker = root / "work" / "install" / "keep"
+                marker.parent.mkdir(parents=True)
+                marker.write_bytes(b"original")
+                (root / "target").mkdir()
+                code, out, err = _run([
+                    "upgrade", "check", "--work-dir", str(root / "work"), "--from", str(root / "missing"),
+                    "--to", str(root / "target"), *option,
+                ])
+                self.assertEqual(code, output.USAGE, out)
+                self.assertEqual(out, "")
+                self.assertIn("--cache-dir", err)
+                self.assertEqual(marker.read_bytes(), b"original")
+
     def test_env_var_fallback_and_steamvr_guard(self):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)

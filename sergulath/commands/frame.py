@@ -15,6 +15,7 @@ headset; temporary images are removed after they are copied back.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from .. import output
@@ -44,7 +45,7 @@ def run(args) -> int:
     if not args.host.strip():
         output.note("--host requires a non-empty address")
         return output.USAGE
-    if args.save == "":
+    if args.save == "" or (os.name == "nt" and args.save is not None and not args.save.strip(" ")):
         output.note("--save requires a non-empty folder")
         return output.USAGE
     target = frame.Target(args.host, args.user, Path(args.identity))

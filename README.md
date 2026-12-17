@@ -113,7 +113,7 @@ sergulath overlay --profile astarot --save records/overlays
 
 Listing overlays with `overlay` is read-only. `overlay press` can send controller input. `watch`, `profiles` and `caption check` are read-only. Running `caption sample` presses the app's own sample button. During a live check, `watch` and `overlay` connect to a running SteamVR instance as background OpenVR clients.
 
-`watch summary` reads only the saved JSON Lines file. It accepts UTF-8 and UTF-16 with a byte order mark, including output redirected from Windows PowerShell 5.1. CSV omits the extra Frame and overlay rows.
+`watch summary` reads only the saved JSON Lines file. UTF-8 works with or without a byte order mark (BOM). UTF-16 requires a BOM, which Windows PowerShell 5.1 adds when you redirect output. CSV omits the extra Frame and overlay rows.
 
 For each run of consecutive HMD samples with `pose_valid=false`, the summary shows the first and last sample numbers and times. It checks every number from 0 through the highest number recorded by any source. A number with no HMD row counts as a missing sample and ends the run. The summary cannot tell how many samples are missing at the end if all their rows are absent.
 

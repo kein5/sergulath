@@ -180,6 +180,15 @@ steps = [{run = ["next"]}]
                 self.assertEqual(errors[0]["phase"], "demo")
                 self.assertEqual(calls, ["prepare", "check", "leave"] + (["next"] if second else []) + ["restore"])
 
+    def test_non_string_case_ids_are_usage_errors(self):
+        for value in ("123", "true"):
+            self.file.write_text(f'[[case]]\nid = {value}\ntitle = "demo"\nmanual = "check"\n', encoding="utf-8")
+            for command in ("list", "run"):
+                with self.subTest(value=value, command=command):
+                    code, out, _ = _run(["suite", command, "--cases", str(self.file)])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+
     def test_strict_cleanup_keeps_setup_and_teardown_problems(self):
         code, rows, calls = self.run_cleanup({"prepare": 1, "restore": 1})
         self.assertEqual(calls, ["prepare", "restore"])

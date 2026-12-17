@@ -141,6 +141,8 @@ def load(path: Path) -> Suite:
     if not isinstance(raw_cases, list):
         raise CaseFileError("expected case to be an array of tables")
     for raw in raw_cases:
+        if "id" in raw and not isinstance(raw["id"], str):
+            raise CaseFileError(f"a case id must be a string, not {type(raw['id']).__name__}")
         if "id" not in raw or "title" not in raw:
             raise CaseFileError(f"a case needs an id and a title: {raw}")
         if not isinstance(raw.get("group", ""), str):

@@ -45,6 +45,8 @@ def _row(line: str) -> dict:
             and (not isinstance(row["role"], str) or not row["role"].strip())):
         raise ValueError("expected nonblank role for the headset or controller")
     number, when = row.get("sample"), row.get("time")
+    if row["source"] == "frame" and "key" in row and not isinstance(row.get("found", False), bool):
+        raise ValueError("expected boolean found for a Frame overlay")
     if type(number) is not int or number < 0:
         raise ValueError("expected a non-negative integer sample")
     if (row["source"] == "steamvr" and row.get("device_class") == "controller"

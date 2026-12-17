@@ -155,6 +155,23 @@ class LogCommandTest(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("Ready", out)
 
+    def test_non_table_app_reports_usage_only_when_the_app_log_is_requested(self):
+        (self.root / "vrserver.txt").write_bytes(b"Mon Nov 23 2026 08:05:08 [Info] - Ready\n")
+        profile = self.root / "profile.toml"
+        for text, source, expected in (
+            ("app = 3", "app", 2),
+            ("app = []", "app", 2),
+            ("app = false", "app", 2),
+            ("[other]", "app", 1),
+            ("app = 3", "vrserver", 0),
+        ):
+            with self.subTest(profile=text, source=source):
+                profile.write_text(text)
+                code, out, err = _run(["logs", "--profile", str(profile), "--source", source, "--minutes", "0"])
+                self.assertEqual(code, expected, err)
+                self.assertEqual("Ready" in out, source == "vrserver")
+                self.assertEqual("[app]" in err, expected == 2)
+
     def test_invalid_minutes_report_usage_without_printing_logs(self):
         (self.root / "vrserver.txt").write_bytes(b"Mon Nov 23 2026 08:05:08 [Info] - Ready\n")
         for value in ("-1", "nan", "inf", "1e20"):

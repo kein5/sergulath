@@ -90,6 +90,13 @@ class SuiteTest(unittest.TestCase):
         self.assertIn("--record", err)
         run.assert_not_called()
 
+    def test_empty_cases_file_is_a_usage_error(self):
+        for action in ("list", "plan", "run"):
+            with self.subTest(action=action):
+                code, out, err = _run(["suite", action, "--cases", ""])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("--cases", err)
+
     def test_only_and_a_clean_run_exits_0(self):
         code, out, _ = _run(["suite", "run", "--cases", str(self.file), "--only", "A-01", "--only", "B-01"])
         self.assertEqual(code, output.OK)

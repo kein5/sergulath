@@ -152,6 +152,9 @@ def _plan(suite: core.Suite, args) -> int:
 
 
 def run(args) -> int:
+    if args.cases == "":
+        output.note("--cases requires a non-empty file path")
+        return output.USAGE
     try:
         suite = core.load(Path(args.cases))
         if args.action == "plan":

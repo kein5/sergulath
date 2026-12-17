@@ -175,5 +175,37 @@ class AccessibilityProcessTest(unittest.TestCase):
                     self.assertEqual(uia.press(42, "App", []), {"ok": False, "error": error})
 
 
+class AppTypeThenTest(unittest.TestCase):
+    def setUp(self):
+        self.supported = self.enterContext(mock.patch.object(uia, "require_supported"))
+        self.show = self.enterContext(mock.patch.object(app_command.app_core, "show_main_window", return_value=42))
+        self.press = self.enterContext(mock.patch.object(uia, "press", return_value={"ok": True}))
+
+    def _run(self, text, *then):
+        out, err = io.StringIO(), io.StringIO()
+        options = [option for name in then for option in ("--then", name)]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["app", "type", "--field", "Message", "--text", text, *options, "--format", "json"])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_an_empty_then_anywhere_prevents_the_whole_sequence(self):
+        for then in ([""], ["", "OK"], ["OK", ""], ["OK", "", "Next"]):
+            with self.subTest(then=then):
+                code, out, err = self._run("test", *then)
+                self.assertEqual((code, out), (output.USAGE, ""), err)
+                self.assertIn("--then", err)
+                self.supported.assert_not_called()
+                self.show.assert_not_called()
+                self.press.assert_not_called()
+
+    def test_whitespace_then_and_empty_text_are_kept(self):
+        for text, then in (("", []), ("", ["OK"]), ("test", [" "]), ("test", [" OK ", "Next"])):
+            with self.subTest(text=text, then=then):
+                code, _, err = self._run(text, *then)
+                self.assertEqual(code, output.OK, err)
+                self.assertEqual([(step.name, step.value) for step in self.press.call_args.args[2]],
+                                 [("Message", text), *((name, None) for name in then)])
+
+
 if __name__ == "__main__":
     unittest.main()

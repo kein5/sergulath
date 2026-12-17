@@ -246,6 +246,12 @@ class MatchTest(unittest.TestCase):
         out = json.dumps({"drawn_px": 5, "placement": {"device": "hmd", "offset_distance_m": 0.27}, "version": None})
         self.assertTrue(suite.json_matches(out, {"drawn_px": {"gt": 0}, "placement.device": "hmd"}))
         self.assertTrue(suite.json_matches(out, {"placement.offset_distance_m": {"lt": 0.3}}))
+        flags = json.dumps({"on": True, "off": False, "one": 1, "zero": 0, "name": "hmd"})
+        for key, want in (("on", {"gt": 0}), ("off", {"lt": 0.3}), ("one", {"ge": True}), ("zero", {"le": False})):
+            with self.subTest(key=key, want=want):
+                self.assertFalse(suite.json_matches(flags, {key: want}), "a boolean is not ordered against a number")
+        self.assertTrue(suite.json_matches(flags, {"on": {"gt": False}, "one": {"gt": 0}, "off": {"eq": False}}))
+        self.assertTrue(suite.json_matches(flags, {"on": True, "zero": {"ne": 1}, "name": {"gt": "a"}}))
         self.assertFalse(suite.json_matches(out, {"drawn_px": {"gt": 5}}))
         self.assertFalse(suite.json_matches(out, {"version": {"present": True}}), "null is not present")
         self.assertTrue(suite.json_matches(out, {"missing": {"present": False}}))

@@ -218,8 +218,14 @@ def lookup(record: dict, key: str):
     return value
 
 
-OPS = {"gt": lambda a, b: a > b, "ge": lambda a, b: a >= b, "lt": lambda a, b: a < b,
-       "le": lambda a, b: a <= b, "ne": lambda a, b: a != b, "eq": lambda a, b: a == b}
+def _ordered(compare):
+    # Python orders `true > 0`; a suite comparing a boolean with a number is a mistake, not a match.
+    return lambda a, b: isinstance(a, bool) == isinstance(b, bool) and compare(a, b)
+
+
+OPS = {"gt": _ordered(lambda a, b: a > b), "ge": _ordered(lambda a, b: a >= b),
+       "lt": _ordered(lambda a, b: a < b), "le": _ordered(lambda a, b: a <= b),
+       "ne": lambda a, b: a != b, "eq": lambda a, b: a == b}
 
 
 def matches(value, want) -> bool:

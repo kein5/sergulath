@@ -151,7 +151,10 @@ def load(path: Path) -> Suite:
             raise CaseFileError(f"case id {raw['id']} appears twice")
         if not isinstance(raw["title"], str):
             raise CaseFileError(f"case {raw['id']} needs a string title")
-        timeouts = (s["timeout"] for s in raw.get("steps", []) if isinstance(s, dict) and "timeout" in s)
+        raw_steps = raw.get("steps", [])
+        if not isinstance(raw_steps, list):
+            raise CaseFileError(f"case {raw['id']} steps must be an array")
+        timeouts = (s["timeout"] for s in raw_steps if isinstance(s, dict) and "timeout" in s)
         if not all(type(t) in (int, float) and 0 < t < TIMEOUT_LIMIT_SECONDS for t in timeouts):
             raise CaseFileError(f"case {raw['id']} expects step timeout above 0 and below {TIMEOUT_LIMIT_SECONDS} seconds")
         seen.add(raw["id"])
@@ -159,7 +162,7 @@ def load(path: Path) -> Suite:
             raise CaseFileError(f"case {raw['id']} needs true or false for stop_on_failure")
         if not isinstance(raw.get("manual", ""), str):
             raise CaseFileError(f"case {raw['id']} needs a string reason for manual")
-        steps = [Step(**step) for step in raw.get("steps", [])]
+        steps = [Step(**step) for step in raw_steps]
         for step in steps:
             if not isinstance(step.exit, list) or not all(type(code) is int for code in step.exit):
                 raise CaseFileError(f"case {raw['id']} expects a list of integer exit codes")

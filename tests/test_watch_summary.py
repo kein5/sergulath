@@ -82,6 +82,14 @@ class WatchSummaryTest(unittest.TestCase):
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("line 2", err)
 
+    def test_blank_times_give_no_partial_summary(self):
+        for row in [dict(_hmd(1), time=" "), dict(_row(0, "overlay", key="app"), time="   ")]:
+            with self.subTest(row=row):
+                self.record(_hmd(0), row)
+                code, out, err = _run(self.args)
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("line 2", err)
+
     def test_unsafe_times_cannot_change_terminal_output(self):
         for unsafe in ["t0\nfake result", "t0\r", "\x1b[2J", "t0\u2028fake result", "\u009b2J"]:
             with self.subTest(time=unsafe):

@@ -135,6 +135,16 @@ class ViewSaveOverlayTest(unittest.TestCase):
 
 
 class ViewScreenshotTest(unittest.TestCase):
+    def test_an_empty_folder_is_a_usage_error_before_connecting(self):
+        for options in (["--dir", ""], ["--dir="]):
+            with self.subTest(options=options), \
+                    mock.patch.object(steamvr, "background_client") as client, \
+                    mock.patch.object(screenshots, "take_stereo", lambda openvr, folder, name: [folder / "x_vr.png"]):
+                code, out, err = _run(["view", "screenshot", *options])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("--dir", err)
+                client.assert_not_called()
+
     def test_no_file_written_is_said_on_stderr(self):
         with tempfile.TemporaryDirectory() as root, \
                 mock.patch.object(steamvr, "background_client", _client), \

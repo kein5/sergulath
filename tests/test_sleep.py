@@ -422,6 +422,13 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(invoke(["sleep", "wait", "--timeout", "1"])[0], 3)
         self.stop.assert_not_called()
 
+    def test_wait_times_out_with_only_an_active_controller(self):
+        sample = watch.DeviceSample("t", 0, 1, "controller", "left", True, True, "running_ok", "user_interaction")
+        with mock.patch.object(watch, "sample_devices", return_value=[sample]):
+            code, rows, _ = invoke(["sleep", "wait", "--timeout", "0.001"])
+        self.assertEqual(code, 1)
+        self.assertEqual(rows[-1]["status"], "waiting")
+
     def test_usage(self):
         for flags in (["--restart", "--keep-rendering"], ["--duration", "1", "--keep-rendering"],
                       ["--restart", "--duration", "nan"], ["--restart", "--duration", "0"],

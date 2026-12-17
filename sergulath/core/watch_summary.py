@@ -52,6 +52,8 @@ def _row(line: str) -> dict:
     if not when.isprintable():
         raise ValueError("non-printable character in sample time")
     if row["source"] == "steamvr":
+        if "connected" in row and not isinstance(row["connected"], bool):
+            raise ValueError("expected boolean connected")
         if row.get("device_class") not in ("controller", "hmd"):
             raise ValueError("expected a headset or controller")
         if row["device_class"] == "controller" and "pose_valid" in row and not isinstance(row["pose_valid"], bool):

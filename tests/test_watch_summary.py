@@ -65,6 +65,15 @@ class WatchSummaryTest(unittest.TestCase):
         self.assertIn("samples 2..3 (t2 .. t3)", out)
         self.assertIn("missing=2", out)
 
+    def test_non_boolean_visible_gives_no_partial_summary(self):
+        for source in ("overlay", "frame"):
+            for visible in ("false", 0, None):
+                with self.subTest(source=source, visible=visible):
+                    self.record(_hmd(0), _row(9, source, key="app", visible=visible))
+                    code, out, err = _run(self.args)
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("line 2", err)
+
     def test_empty_device_round_uses_watch_placeholder(self):
         self.record(dict(source="frame", sample=0, time="", error="unreachable"),
                     dict(source="overlay", sample=0, time="", key="app"))

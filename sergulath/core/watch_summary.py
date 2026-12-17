@@ -71,6 +71,8 @@ def _row(line: str) -> dict:
             raise ValueError("expected a Frame overlay or probe error")
     elif not isinstance(row.get("key"), str) or not row["key"].strip() or "\0" in row["key"]:
         raise ValueError("expected an overlay key")
+    elif "visible" in row and not isinstance(row["visible"], bool):
+        raise ValueError("expected boolean overlay visible")
     return row
 
 

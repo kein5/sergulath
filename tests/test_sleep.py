@@ -416,6 +416,13 @@ class SleepTest(unittest.TestCase):
         self.stop.assert_not_called()
         self.start.assert_not_called()
 
+    def test_wait_times_out_for_disconnected_hmd(self):
+        sample = watch.DeviceSample("t", 0, 0, "hmd", "-", False, True, "running_ok", "user_interaction")
+        with mock.patch.object(watch, "sample_devices", return_value=[sample]):
+            code, rows, _ = invoke(["sleep", "wait", "--timeout", "0.001"])
+        self.assertEqual(code, 1)
+        self.assertEqual(rows[-1]["status"], "waiting")
+
     def test_not_running(self):
         self.client.side_effect = steamvr.SteamVRNotRunning("stopped")
         self.assertEqual(invoke(RUN)[0], 3)

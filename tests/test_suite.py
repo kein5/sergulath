@@ -595,6 +595,22 @@ reset = [["sergulath", "app", "private"], ["sergulath", "private"], ["sergulath"
                     self.assertIn("app stop", out)
                     self.assertIn("app start", out)
 
+    def test_plan_rejects_invalid_step_wait(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "case.toml"
+            for wait in ("-1", "inf", "nan", "1e20", "false", '"0"'):
+                with self.subTest(wait=wait):
+                    path.write_text(f'''[[case]]
+id = "A"
+title = "example"
+[[case.steps]]
+run = ["tool"]
+wait = {wait}
+''', encoding="utf-8")
+                    code, out, _ = _run(["suite", "plan", "--cases", str(path)])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+
     def test_arguments_are_private_and_slow_takes_precedence(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "demo.toml"

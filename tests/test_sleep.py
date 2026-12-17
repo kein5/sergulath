@@ -44,6 +44,7 @@ class SleepTest(unittest.TestCase):
     def test_status_is_read_only(self):
         code, rows, _ = invoke(["sleep", "status"])
         self.assertEqual(code, 0)
+        self.assertEqual(rows[0]["settings"][sleep.SCREEN], 300)
         self.assertEqual(rows[0]["settings"][sleep.PAUSE], settings.MISSING)
         self.assertEqual(rows[0]["pending"], [])
         self.assertFalse(lock.lease_file().exists())

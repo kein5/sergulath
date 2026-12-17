@@ -506,6 +506,22 @@ setup = [['bin/tools\check', 'private']]
             self.assertEqual(json.loads(out.splitlines()[0])["command"], expected)
             self.assertNotIn("private", out)
 
+    def test_plan_requires_a_list_of_integer_exit_codes(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "case.toml"
+            for value in ("[false]", "[0, true]", "[0.0]", "0"):
+                with self.subTest(value=value):
+                    path.write_text(f'''[[case]]
+id = "A"
+title = "example"
+[[case.steps]]
+run = ["tool"]
+exit = {value}
+''', encoding="utf-8")
+                    code, out, _ = _run(["suite", "plan", "--cases", str(path)])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+
     def test_text_plan_escapes_control_characters(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "controls.toml"

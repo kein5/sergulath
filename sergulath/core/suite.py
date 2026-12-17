@@ -138,6 +138,9 @@ def load(path: Path) -> Suite:
             raise CaseFileError(f"case id {raw['id']} appears twice")
         seen.add(raw["id"])
         steps = [Step(**step) for step in raw.get("steps", [])]
+        for step in steps:
+            if not isinstance(step.exit, list) or not all(type(code) is int for code in step.exit):
+                raise CaseFileError(f"case {raw['id']} expects a list of integer exit codes")
         if not steps and not raw.get("unsupported") and not raw.get("manual"):
             raise CaseFileError(f"case {raw['id']} has no steps and is not marked unsupported or manual")
         slow = raw.get("slow", False)

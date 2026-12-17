@@ -558,6 +558,22 @@ manual = "手動\u2028check"
             self.assertTrue(suite.json_matches(out, {"source": "setup", "command": "tool\x85a\u2028b\u2029c"}))
             self.assertTrue(suite.json_matches(out, {"source": "case", "reason": "手動\u2028check"}))
 
+    def test_plan_requires_a_table_for_step_json(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "case.toml"
+            for value in ("false", '["ok"]'):
+                with self.subTest(value=value):
+                    path.write_text(f'''[[case]]
+id = "A"
+title = "example"
+[[case.steps]]
+run = ["tool"]
+json = {value}
+''', encoding="utf-8")
+                    code, out, _ = _run(["suite", "plan", "--cases", str(path)])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+
     def test_operation_names_follow_parent_options_and_hide_unknown_values(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "operations.toml"

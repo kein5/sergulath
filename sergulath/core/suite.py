@@ -153,6 +153,8 @@ def load(path: Path) -> Suite:
     phases = {name: Phase(setup=p.get("setup", []), teardown=p.get("teardown", []))
               for name, p in data.get("phase", {}).items()}
     for case in cases:
+        if any(not isinstance(step.json, dict) for step in case.steps):
+            raise CaseFileError(f"case {case.id} expects a table for step json")
         if case.phase and case.phase not in phases:
             raise CaseFileError(f"case {case.id} names an unknown phase {case.phase!r}")
     return Suite(name=head.get("name", path.stem), cases=cases,

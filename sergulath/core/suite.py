@@ -193,6 +193,9 @@ def load(path: Path) -> Suite:
     for where, commands in lists.items():
         if not isinstance(commands, list):
             raise CaseFileError(f"{where} must be an array of commands")
+        for argv in commands:
+            if isinstance(argv, list) and any(isinstance(arg, str) and "\0" in arg for arg in argv):
+                raise CaseFileError("a command name or argument contains a NUL character")
     for case in cases:
         if any(not isinstance(step.json, dict) for step in case.steps):
             raise CaseFileError(f"case {case.id} expects a table for step json")

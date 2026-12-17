@@ -8,7 +8,8 @@ A case file:
     # interrupted (teardown always). Each entry is one command line.
     setup = [["sergulath", "hmd", "on", "--with-driver"]]
     teardown = [["sergulath", "hmd", "off"]]
-    # Run after every case that failed or errored, to put the app back in a known state.
+    # Run only after a case with status "fail" to restore a known state.
+    # If setup fails, the case gets status "error" and the runner skips reset.
     reset = [["sergulath", "app", "home"]]
 
     [[case]]
@@ -99,7 +100,7 @@ class Suite:
     setup: list[list[str]] = field(default_factory=list)
     teardown: list[list[str]] = field(default_factory=list)
     phases: dict[str, Phase] = field(default_factory=dict)
-    reset: list[list[str]] = field(default_factory=list)  # after a case that failed or errored
+    reset: list[list[str]] = field(default_factory=list)
 
 
 @dataclass

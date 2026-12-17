@@ -35,7 +35,7 @@
 
 [suite]
 name = "astarot-e2e"
-# After a case that failed or errored: back to the main page (stop a caption sample still
+# Only after a case with status "fail", return to the main page (stop a caption sample still
 # sending, close the settings window or leave the settings page), so the next cases do not fail
 # one after another.
 reset = [["sergulath", "app", "home"]]

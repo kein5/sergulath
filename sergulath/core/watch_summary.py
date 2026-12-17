@@ -47,6 +47,9 @@ def _row(line: str) -> dict:
     number, when = row.get("sample"), row.get("time")
     if type(number) is not int or number < 0:
         raise ValueError("expected a non-negative integer sample")
+    if (row["source"] == "steamvr" and row.get("device_class") == "controller"
+            and "activity" in row and not isinstance(row["activity"], str)):
+        raise ValueError("expected string activity for the controller")
     # With no devices, watch emits auxiliary rows with sample 0 and an empty time.
     if (not isinstance(when, str) or when.isspace()
             or (not when and (number or row["source"] == "steamvr"))):

@@ -19,7 +19,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .. import output, profiles
-from ..core import app, overlay, png, steamvr, uia, window_capture
+from ..core import app, host, overlay, png, steamvr, uia, window_capture
 
 NAME = "caption"
 HELP = "send the app's sample caption, and check that the caption overlay renders"
@@ -108,7 +108,7 @@ def _check(args, profile) -> int:
 def run(args) -> int:
     if args.action == "check":
         for option, path in (("--save", args.save), ("--view", args.view)):
-            if path == "":
+            if path == "" or (host.WINDOWS and path and not path.strip(" ")):
                 output.note(f"{option} requires a non-empty path")
                 return output.USAGE
     if args.action == "sample":

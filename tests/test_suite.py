@@ -463,6 +463,17 @@ class MatchTest(unittest.TestCase):
         self.assertEqual(suite.json_find('{"ok": true, "x": NaN}\n{"ok": true}', {"ok": True}), {"ok": True})
         self.assertEqual(suite.json_find('{"ok": true, "x": "NaN"}', {"ok": True}), {"ok": True, "x": "NaN"})
 
+    def test_a_boolean_never_equals_a_number(self):
+        out = json.dumps({"on": True, "off": False, "one": 1, "zero": 0, "text": "1", "pair": [1, "a"], "nest": {"k": 1}})
+        for key, want in (("on", 1), ("zero", False), ("off", {"eq": 0.0}), ("one", {"ne": 1.0}),
+                          ("on", {"ne": True}), ("text", 1), ("missing", {"ne": True})):
+            with self.subTest(key=key, want=want):
+                self.assertFalse(suite.json_matches(out, {key: want}))
+        for key, want in (("one", {"ne": True}), ("zero", {"ne": False}), ("on", {"eq": True, "ne": 1}),
+                          ("one", 1.0), ("zero", {"eq": 0.0}), ("on", True), ("pair", [1, "a"]), ("nest", {"k": 1.0})):
+            with self.subTest(key=key, want=want):
+                self.assertTrue(suite.json_matches(out, {key: want}))
+
 
 class PhaseTest(unittest.TestCase):
     def test_a_phase_wraps_its_cases_once_and_tears_down_after_a_failure(self):

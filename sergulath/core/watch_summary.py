@@ -30,8 +30,15 @@ def _invalid_constant(value: str):
     raise ValueError(f"invalid JSON constant {value}")
 
 
+def _unique_object(pairs: list[tuple[str, object]]) -> dict:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate JSON object name")
+    return obj
+
+
 def _row(line: str) -> dict:
-    row = json.loads(line, parse_constant=_invalid_constant)
+    row = json.loads(line, parse_constant=_invalid_constant, object_pairs_hook=_unique_object)
     if not isinstance(row, dict) or row.get("source") not in ("steamvr", "overlay", "frame"):
         raise ValueError("expected a watch record with source steamvr, overlay or frame")
     number, when = row.get("sample"), row.get("time")

@@ -146,6 +146,46 @@ class OverlayStandbyTest(unittest.TestCase):
                 self.assertIn(option, err)
                 self.assertEqual(list(self.root.iterdir()), [])
 
+    def test_caption_check_rejects_a_space_only_output_path_on_windows(self):
+        missing = str(self.root / "missing.toml")
+        for option, argv in (
+            ("--save", ["check", "--save", " "]),
+            ("--save", ["--profile", missing, "check", "--save=   "]),
+            ("--view", ["check", "--view", " "]),
+            ("--view", ["--profile", missing, "check", "--save", str(self.root), "--view=   "]),
+        ):
+            with self.subTest(argv=argv), contextlib.chdir(self.root), mock.patch.object(host, "WINDOWS", True), \
+                    mock.patch.object(window_capture, "windows", return_value=[]):
+                openvr, fake = _openvr([IDLE])
+                code, out, err = _run(["caption", *argv], openvr)
+                self.assertEqual((code, out, fake.reads), (output.USAGE, "", 0), err)
+                self.assertIn(option, err)
+                self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_caption_check_saves_to_names_with_a_leading_or_fullwidth_space_on_windows(self):
+        view = SimpleNamespace(visible=True, minimized=False, title="VR View", hwnd=1)
+        for option in ("--save", "--view"):
+            for name in (" leading", "\u3000"):
+                with self.subTest(option=option, name=name), tempfile.TemporaryDirectory() as root, \
+                        contextlib.chdir(root), mock.patch.object(host, "WINDOWS", True), \
+                        mock.patch.object(window_capture, "windows", return_value=[view]), \
+                        mock.patch.object(window_capture, "capture_client", return_value=(1, 1, STALE)):
+                    openvr, _ = _openvr([IDLE])
+                    code, _, err = _run(["caption", "check", option, name], openvr)
+                    self.assertEqual(code, output.OK, err)
+                    saved = Path(root, name, "ASTAROT0.png") if option == "--save" else Path(root, name)
+                    self.assertTrue(saved.is_file())
+
+    def test_caption_check_takes_a_space_as_an_output_path_on_posix(self):
+        missing = str(self.root / "missing.toml")
+        for option in ("--save", "--view"):
+            with self.subTest(option=option), mock.patch.object(host, "WINDOWS", False), \
+                    mock.patch.object(window_capture, "require_supported"):
+                openvr, _ = _openvr([IDLE])
+                code, _, err = _run(["caption", "--profile", missing, "check", option, " "], openvr)
+                self.assertEqual(code, output.FAILED)
+                self.assertIn("missing.toml", err)
+
     def test_a_png_that_cannot_be_written_is_reported_on_its_overlay_only(self):
         from sergulath.core import png
 

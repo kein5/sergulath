@@ -185,6 +185,17 @@ class WatchSummaryTest(unittest.TestCase):
         self.assertNotIn("\x1b", err)
         self.assertIn("bad record", err)
 
+    def test_bad_role_gives_no_partial_summary(self):
+        for device in (_hmd(9), _row(9, device_class="controller")):
+            for role in (" \t", None, 200):
+                with self.subTest(device=device["device_class"], role=role):
+                    self.record(_hmd(0), dict(device, role=role))
+                    code, out, err = _run(self.args)
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("line 2", err)
+        self.record(dict(_hmd(0), role="-"), _row(0, device_class="controller", role="treadmill"))
+        self.assertEqual(_run(self.args)[0], output.OK)
+
     def test_missing_file(self):
         self.assertEqual(_run(self.args)[0], output.FAILED)
 

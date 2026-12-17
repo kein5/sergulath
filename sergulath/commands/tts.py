@@ -50,7 +50,10 @@ def read_wav(path: str) -> bytes:
     with wave.open(path, "rb") as source:
         if (source.getsampwidth(), source.getnchannels(), source.getframerate()) != (2, 1, 48000):
             raise ValueError("the WAV must be 16-bit mono at 48 kHz")
-        return source.readframes(source.getnframes())
+        pcm = source.readframes(source.getnframes())
+        if len(pcm) < source.getnframes() * 2:
+            raise ValueError("the WAV is truncated: it holds less audio than its header declares")
+        return pcm
 
 
 def make_server(pcm: bytes, port: int, on_request) -> ThreadingHTTPServer:

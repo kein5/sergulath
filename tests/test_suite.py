@@ -102,6 +102,15 @@ class SuiteTest(unittest.TestCase):
         self.assertEqual(code, output.OK)
         self.assertIn("1 passed, 0 failed", out)
 
+    def test_case_must_be_an_array(self):
+        for value in ("{}", '""'):
+            self.file.write_text(f"case = {value}", encoding="utf-8")
+            for action in ("list", "plan", "run"):
+                with self.subTest(value=value, action=action):
+                    code, out, err = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("bad case file", err)
+
     def test_a_failed_setup_marks_every_case_and_still_tears_down(self):
         bad = CASES.replace("print('setup')", "raise SystemExit(5)").replace("TEARDOWN", str(self.root / "t.txt").replace("\\", "\\\\"))
         self.file.write_text(bad, encoding="utf-8")

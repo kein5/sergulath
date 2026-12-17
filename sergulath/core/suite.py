@@ -137,6 +137,8 @@ def load(path: Path) -> Suite:
         if raw["id"] in seen:
             raise CaseFileError(f"case id {raw['id']} appears twice")
         seen.add(raw["id"])
+        if not isinstance(raw.get("stop_on_failure", False), bool):
+            raise CaseFileError(f"case {raw['id']} needs true or false for stop_on_failure")
         steps = [Step(**step) for step in raw.get("steps", [])]
         if not steps and not raw.get("unsupported") and not raw.get("manual"):
             raise CaseFileError(f"case {raw['id']} has no steps and is not marked unsupported or manual")

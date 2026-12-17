@@ -415,17 +415,8 @@ steps = [{{run = ["", "arg"]}}]
         self.assertEqual(code, output.USAGE)
         self.assertIn("no steps", err)
 
-    def test_case_must_be_an_array(self):
-        for value in ("{}", '""'):
-            self.file.write_text(f"case = {value}", encoding="utf-8")
-            for action in ("list", "plan", "run"):
-                with self.subTest(value=value, action=action):
-                    code, out, err = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
-                    self.assertEqual((code, out), (output.USAGE, ""))
-                    self.assertIn("bad case file", err)
-
-    def test_case_members_must_be_tables(self):
-        for value in ('["id title"]', "[1]", "[[]]"):
+    def test_case_must_be_an_array_of_tables(self):
+        for value in ("{}", '""', '["id title"]', "[1]", '[["id", "title"]]'):
             self.file.write_text(f"case = {value}", encoding="utf-8")
             for action in ("list", "plan", "run"):
                 with self.subTest(value=value, action=action):

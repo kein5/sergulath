@@ -854,20 +854,25 @@ def run_upgrade_check(
             raise steamvr.SteamVRNotRunning("SteamVR is not running (missing: " + ", ".join(missing) + ")")
 
     # 2. Resolve and stage the old version (0.6.0) into a fresh sandbox folder.
+    source_old = from_path.resolve() if from_path is not None else None
+    if source_old is not None:
+        problem = ""
+        if not source_old.exists():
+            problem = f"old package does not exist: {source_old}"
+        elif source_old.is_relative_to(install_dir):
+            problem = f"old package is inside the install folder that this check clears: {source_old}"
+        if problem:
+            return UpgradeResult(
+                status="fail", ok=False, from_version=from_version, delivery=delivery, channel=channel,
+                work_dir=str(work_dir), reason=problem,
+            )
+
     if install_dir.exists():
         shutil.rmtree(install_dir)
     install_dir.mkdir(parents=True, exist_ok=True)
 
-    if from_path is not None:
-        source_old = from_path.resolve()
-        if not source_old.exists():
-            return UpgradeResult(
-                status="fail", ok=False, from_version=from_version, delivery=delivery, channel=channel,
-                work_dir=str(work_dir), reason=f"old package does not exist: {source_old}",
-            )
-    else:
+    if source_old is None:
         # The asset is named after the app at that version, so try the current name, then older ones.
-        source_old = None
         download_error: Exception | None = None
         for asset in asset_names(package_templates, from_version):
             old_url = _github_release_asset_url(repository, from_version, asset)

@@ -80,6 +80,8 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(code, 4)
         self.assertTrue(rows[-1]["restored"])
         self.assertEqual(len(rows[0]["changes"]), 1)
+        self.assertEqual(rows[0]["changes"][0]["key"], sleep.PAUSE)
+        self.assertIs(rows[0]["changes"][0]["after"], False)
         self.assertEqual(settings.read(), self.original)
         self.assertEqual(self.start.call_count, 2)
 

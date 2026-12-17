@@ -195,6 +195,14 @@ class LogCommandTest(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertEqual([json.loads(line)["text"] for line in out.splitlines()], ["Stra\u00dfe", "STRASSE"])
 
+    def test_leading_utf8_bom_keeps_the_first_record(self):
+        (self.root / "vrserver.txt").write_text(
+            "Mon Nov 23 2026 08:05:08 first\n"
+            "Mon Nov 23 2026 08:05:09 second\n", encoding="utf-8-sig")
+        code, out, _ = _run(["logs", "--source", "vrserver", "--minutes", "0", "--format", "json"])
+        self.assertEqual(code, 0)
+        self.assertEqual([json.loads(line)["text"] for line in out.splitlines()], ["first", "second"])
+
     def test_missing_primary_app_log_uses_legacy_path(self):
         profile = {"app": {"log": "new", "legacy_log": ["older", "legacy"]}}
         (self.root / "legacy").write_bytes(b"2026-11-22 23:05:09,000 UTC - process - INFO - started\n")

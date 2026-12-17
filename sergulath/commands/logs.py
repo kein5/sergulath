@@ -100,7 +100,7 @@ def _read(path: Path, since: datetime | None, source: str) -> list[Line]:
         f.seek(0, os.SEEK_END)
         size = f.tell()
         f.seek(max(0, size - 8 * 1024 * 1024))
-        text = f.read().decode("utf-8", "replace")
+        text = f.read().decode("utf-8-sig", "replace")
     lines = parse(text.splitlines(), source)
     return [line for line in lines if since is None or line.when >= since]
 

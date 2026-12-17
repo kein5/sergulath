@@ -162,6 +162,8 @@ def validate_plan(suite: Suite) -> None:
         for argv in commands:
             if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv) or not argv[0]:
                 raise CaseFileError("expected a command with a nonempty name and string arguments")
+            if any("\0" in arg for arg in argv):
+                raise CaseFileError("a command name or argument contains a NUL character")
 
     for scope in (suite, *suite.phases.values()):
         check_commands(scope.setup)

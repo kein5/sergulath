@@ -194,7 +194,7 @@ def matches(value, want) -> bool:
     """`want` is a value to equal, or a table of tests: {gt = 0}, {present = true}, {ne = "x"}."""
     if isinstance(want, dict) and want and set(want) <= set(OPS) | {"present"}:
         if "present" in want:
-            if (value is not KeyError and value is not None) != bool(want["present"]):
+            if (value is not KeyError and value is not None) is not want["present"]:
                 return False
         for op, operand in want.items():
             if op == "present":

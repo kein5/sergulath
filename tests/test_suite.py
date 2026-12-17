@@ -155,6 +155,21 @@ class SuiteTest(unittest.TestCase):
                 self.assertEqual(code, output.USAGE)
                 self.assertEqual(out, "")
 
+    def test_empty_step_executable_stops_before_setup(self):
+        self.file.write_text(f"""[suite]
+setup = [["{PY}", "-c", "pass"]]
+[[case]]
+id = "A"
+title = "empty executable"
+steps = [{{run = ["", "arg"]}}]
+""", encoding="utf-8")
+        for action in ("list", "run"):
+            with self.subTest(action=action), mock.patch("subprocess.run", wraps=subprocess.run) as run:
+                code, out, err = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("bad case file", err)
+                run.assert_not_called()
+
     def test_a_failed_setup_marks_every_case_and_still_tears_down(self):
         bad = CASES.replace("print('setup')", "raise SystemExit(5)").replace("TEARDOWN", str(self.root / "t.txt").replace("\\", "\\\\"))
         self.file.write_text(bad, encoding="utf-8")

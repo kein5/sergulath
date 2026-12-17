@@ -147,6 +147,8 @@ def load(path: Path) -> Suite:
             raise CaseFileError(f"a case needs an id and a title: {raw}")
         if not isinstance(raw.get("group", ""), str):
             raise CaseFileError(f"case {raw['id']} needs a string for group")
+        if not isinstance(raw["title"], str):
+            raise CaseFileError(f"case {raw['id']} needs a string title")
         if raw["id"] in seen:
             raise CaseFileError(f"case id {raw['id']} appears twice")
         timeouts = (s["timeout"] for s in raw.get("steps", []) if isinstance(s, dict) and "timeout" in s)

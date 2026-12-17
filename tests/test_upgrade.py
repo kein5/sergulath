@@ -421,6 +421,34 @@ class UpgradeCommandTest(unittest.TestCase):
         self.assertEqual(code, output.STEAMVR_NOT_RUNNING)
         self.assertIn("SteamVR is not running", err)
 
+    def test_blank_check_overlay_is_rejected_before_the_sandbox_install_is_cleared(self):
+        for key in ("", "  ", "\t"):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as root, \
+                    mock.patch.object(host, "WINDOWS", True), \
+                    mock.patch.object(steamvr, "missing_processes", lambda running=None: ["vrserver.exe"]):
+                root = Path(root)
+                marker = root / "work" / "install" / "keep"
+                marker.parent.mkdir(parents=True)
+                marker.write_bytes(b"original")
+                (root / "target").mkdir()
+                code, out, err = _run([
+                    "upgrade", "check", "--work-dir", str(root / "work"), "--from", str(root / "missing"),
+                    "--to", str(root / "target"), "--check-overlay", key,
+                ])
+                self.assertEqual(code, output.USAGE, err)
+                self.assertEqual(out, "")
+                self.assertIn("--check-overlay", err)
+                self.assertEqual(marker.read_bytes(), b"original")
+
+    def test_omitted_and_nonblank_check_overlay_reach_the_check_unchanged(self):
+        passed = upgrade.UpgradeResult(status="pass", ok=True)
+        for options, expected in (([], None), (["--check-overlay", " ASTAROT0 "], " ASTAROT0 ")):
+            with self.subTest(options=options), mock.patch.object(host, "WINDOWS", True), \
+                    mock.patch.object(upgrade, "run_upgrade_check", return_value=passed) as check:
+                code, _, err = _run(["upgrade", "check", "--work-dir", "work", *options])
+                self.assertEqual(code, output.OK, err)
+                self.assertEqual(check.call_args.kwargs["overlay_key"], expected)
+
     def test_suite_maps_unpublished_upgrade_to_unsupported_not_fail(self):
         py = __import__("sys").executable.replace("\\", "\\\\")
         with tempfile.TemporaryDirectory() as root:

@@ -140,6 +140,17 @@ class SuiteTest(unittest.TestCase):
                     self.assertNotIn("private", err)
                     run.assert_not_called()
 
+    def test_non_list_step_run_stops_before_setup(self):
+        cases = self.file.read_text(encoding="utf-8")
+        for run in ('"not-a-command"', "7", "{}"):
+            case = f'\n[[case]]\nid = "C"\ntitle = "bad command"\nsteps = [{{ run = {run} }}]\n'
+            self.file.write_text(cases + case, encoding="utf-8")
+            for args in (["list"], ["run"], ["run", "--only", "A-01"]):
+                with self.subTest(run=run, args=args), mock.patch("subprocess.run", side_effect=AssertionError) as launched:
+                    code, out, _ = _run(["suite", *args, "--cases", str(self.file)])
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    launched.assert_not_called()
+
     def test_empty_cases_file_is_a_usage_error(self):
         for action in ("list", "plan", "run"):
             with self.subTest(action=action):

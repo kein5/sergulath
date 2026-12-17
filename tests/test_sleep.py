@@ -404,6 +404,13 @@ class SleepTest(unittest.TestCase):
             self.assertEqual(invoke(["settings", "restore"])[0], 4)
         self.stop.assert_not_called()
 
+    def test_wait_times_out_when_hmd_tracking_is_out_of_range(self):
+        sample = watch.DeviceSample("t", 0, 0, "hmd", "-", True, True, "running_out_of_range", "user_interaction")
+        with mock.patch.object(watch, "sample_devices", return_value=[sample]):
+            code, rows, _ = invoke(["sleep", "wait", "--timeout", "0.001"])
+        self.assertEqual(code, 1)
+        self.assertEqual(rows[-1]["status"], "waiting")
+
     def test_wait_observes_tracking_only(self):
         sample = watch.DeviceSample("t", 0, 0, "hmd", "-", True, True, "running_ok", "standby")
         with mock.patch.object(watch, "sample_devices", return_value=[sample]):

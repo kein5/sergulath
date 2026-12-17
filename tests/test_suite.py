@@ -517,6 +517,27 @@ steps = [{{ run = {say("C")} }}]
                 with self.assertRaises(suite.CaseFileError):
                     suite.load(path)
 
+    def test_an_empty_hook_command_stops_every_action_before_any_command(self):
+        ok = f'["{PY}", "-c", "pass", ""]'
+        case = f'\n[[case]]\nid = "X"\ntitle = "x"\nsteps = [{{ run = {ok} }}]\n'
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "cases.toml"
+            for table, key in (("suite", "setup"), ("suite", "teardown"), ("suite", "reset"),
+                               ("phase.p", "setup"), ("phase.p", "teardown")):
+                path.write_text(f"[{table}]\n{key} = [{ok}, []]\n{case}", encoding="utf-8")
+                for action in ("run", "list", "plan"):
+                    with self.subTest(table=table, key=key, action=action), \
+                            mock.patch("subprocess.run", wraps=subprocess.run) as run, \
+                            mock.patch("subprocess.Popen", wraps=subprocess.Popen) as popen:
+                        code, out, err = _run(["suite", action, "--cases", str(path)])
+                        self.assertEqual((code, out), (output.USAGE, ""))
+                        self.assertIn("bad case file", err)
+                        run.assert_not_called()
+                        popen.assert_not_called()
+            path.write_text(f"[suite]\nsetup = []\nteardown = [{ok}]\nreset = []\n\n[phase.p]\nsetup = []\n{case}",
+                            encoding="utf-8")
+            self.assertEqual(suite.load(path).teardown, [[sys.executable, "-c", "pass", ""]])
+
 
 class AppStartTest(unittest.TestCase):
     def test_fresh_writes_the_check_settings_and_never_without_a_settings_dir(self):

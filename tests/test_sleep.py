@@ -71,6 +71,8 @@ class SleepTest(unittest.TestCase):
         self.assertEqual([r["status"] for r in rows], ["applied", "restored"])
         self.assertEqual(rows[0]["snapshot"], rows[1]["snapshot"])
         self.assertEqual(rows[0]["target_hmd"], "Test HMD")
+        restored = {c["key"]: c["after"] for c in rows[1]["changes"]}
+        self.assertEqual(restored[sleep.SCREEN], 300)
         self.assertEqual(settings.pending(), [])
         self.assertIsNone(lock.read())
 

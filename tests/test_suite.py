@@ -168,10 +168,11 @@ class SuiteTest(unittest.TestCase):
 
     def test_empty_cases_file_is_a_usage_error(self):
         for action in ("list", "plan", "run"):
-            with self.subTest(action=action):
-                code, out, err = _run(["suite", action, "--cases", ""])
-                self.assertEqual((code, out), (output.USAGE, ""))
-                self.assertIn("--cases", err)
+            for value in (("", " ", "   ") if host.WINDOWS else ("",)):
+                with self.subTest(action=action, value=value):
+                    code, out, err = _run(["suite", action, "--cases", value])
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("--cases requires a non-empty file path", err)
 
     def test_suite_name_must_be_a_string(self):
         self.file.write_text('[suite]\nname = 2026-12-17\n[[case]]\nid = "a"\ntitle = "A"\nmanual = "check"\n',

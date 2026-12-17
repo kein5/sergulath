@@ -31,7 +31,8 @@ class WatchSummaryTest(unittest.TestCase):
 
     def test_multiple_sources_duplicates_gaps_and_missing_final_headset(self):
         self.record(
-            _hmd(0), _row(0, device_class="controller", pose_valid=False, activity=""),
+            _hmd(0, activity="standby"),
+            _row(0, device_class="controller", pose_valid=False, activity=""),
             _row(0, "overlay", key="app"), _row(0, "frame", key="screen", error=10),
             _hmd(1, activity="standby"), _row(1, "frame", error="unreachable"),
             _row(1, "frame", error="unreachable"), _hmd(1, activity="standby"),
@@ -47,7 +48,7 @@ class WatchSummaryTest(unittest.TestCase):
             for a, b in [(0, 1), (3, 3), (5, 5), (7, 7)]
         ])
         self.assertEqual(totals, dict(source="summary", hmd_samples=6, missing_hmd=3,
-                                      standby=2, frame_errors=1, invalid_runs=4))
+                                      standby=3, frame_errors=1, invalid_runs=4))
 
     def test_leading_gap_and_invalid_run_at_eof_without_newline(self):
         self.record(_hmd(2), _hmd(3))

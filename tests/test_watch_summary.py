@@ -148,6 +148,17 @@ class WatchSummaryTest(unittest.TestCase):
         self.assertEqual(code, output.OK)
         self.assertIn("HMD samples=1", out)
 
+    def test_bad_device_index_gives_no_partial_summary(self):
+        for device in (_hmd(9), _row(9, device_class="controller", pose_valid=True)):
+            for value in (-1, True, 1.0, "1", None):
+                with self.subTest(device=device["device_class"], value=value):
+                    self.record(_hmd(0), dict(device, index=value))
+                    code, out, err = _run(self.args)
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("line 2", err)
+        self.record(dict(_hmd(0), index=0), _row(0, device_class="controller", index=1))
+        self.assertEqual(_run(self.args)[0], output.OK)
+
     def test_unsafe_filename_in_diagnostic(self):
         with mock.patch("sergulath.core.watch_summary.summarize", side_effect=ValueError("bad record")):
             code, out, err = _run(["watch", "summary", "--input", "watch\n\x1b[2J.jsonl"])

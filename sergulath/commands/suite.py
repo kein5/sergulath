@@ -28,6 +28,7 @@ import re
 from pathlib import Path
 
 from .. import output
+from ..core import host
 from ..core import suite as core
 
 NAME = "suite"
@@ -180,7 +181,7 @@ def run(args) -> int:
 
     if args.action == "plan":
         return _plan(suite, args)
-    if args.record == "":
+    if args.record == "" or (host.WINDOWS and args.record and not args.record.strip(" ")):
         output.note("--record requires a non-empty directory")
         return output.USAGE
 

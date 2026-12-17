@@ -164,11 +164,13 @@ def load(path: Path) -> Suite:
             raise CaseFileError(f"case {raw['id']} needs a string reason for manual")
         steps = [Step(**step) for step in raw_steps]
         for step in steps:
+            if not isinstance(step.run, list):
+                raise CaseFileError(f"case {raw['id']} expects a list for step run")
             if not isinstance(step.exit, list) or not all(type(code) is int for code in step.exit):
                 raise CaseFileError(f"case {raw['id']} expects a list of integer exit codes")
-            if isinstance(step.run, list) and not all(isinstance(arg, str) for arg in step.run):
+            if not all(isinstance(arg, str) for arg in step.run):
                 raise CaseFileError(f"case {raw['id']} expects strings for the step command and its arguments")
-            if isinstance(step.run, list) and any(isinstance(arg, str) and "\0" in arg for arg in step.run):
+            if any("\0" in arg for arg in step.run):
                 raise CaseFileError(f"case {raw['id']} has a NUL character in a step command")
         if not isinstance(raw.get("unsupported", ""), str):
             raise CaseFileError(f"case {raw['id']} needs a string reason for unsupported")
@@ -209,7 +211,7 @@ def load(path: Path) -> Suite:
             raise CaseFileError(f"case {case.id} expects a table for step json")
         if not isinstance(case.phase, str):
             raise CaseFileError(f"case {case.id} has a phase that is not a string")
-        if any(isinstance(step.run, list) and step.run and step.run[0] == "" for step in case.steps):
+        if any(step.run and step.run[0] == "" for step in case.steps):
             raise CaseFileError(f"case {case.id} has a step with an empty command name")
         if case.phase and case.phase not in phases:
             raise CaseFileError(f"case {case.id} names an unknown phase {case.phase!r}")

@@ -47,7 +47,7 @@ def run(args) -> int:
     if not math.isfinite(args.every) or args.every < 0:
         output.note("--every must be finite and non-negative")
         return output.USAGE
-    if not args.model:
+    if not args.model.strip():
         output.note("--model must not be empty")
         return output.USAGE
     script = Script(

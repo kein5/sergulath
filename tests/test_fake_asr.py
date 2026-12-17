@@ -132,7 +132,7 @@ class ScriptTest(unittest.TestCase):
                 self.assertIn("--duration", err)
 
     def test_serve_rejects_an_empty_model(self):
-        for model in [["--model", ""], ["--model="]]:
+        for model in [["--model", ""], ["--model="], ["--model", "   "], ["--model", "\t"], ["--model", "\u3000"]]:
             with self.subTest(model=model):
                 code, out, err = _run(["asr", "serve", *model, "--duration", "0.1"])
                 self.assertEqual(code, 2)

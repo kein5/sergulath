@@ -207,6 +207,11 @@ class MatchTest(unittest.TestCase):
         self.assertTrue(suite.json_matches(out, {"missing": {"present": False}}))
         self.assertFalse(suite.json_matches(out, {"missing.key": 1}))
 
+    def test_unicode_line_separators_stay_inside_a_crlf_json_line(self):
+        out = 'noise\r\n{"text": "a\u2028b\u2029c\x85d", "ok": true}\r\n'
+        self.assertTrue(suite.json_matches(out, {"text": "a\u2028b\u2029c\x85d", "ok": True}))
+        self.assertFalse(suite.json_matches(out, {"ok": False}))
+
 
 class PhaseTest(unittest.TestCase):
     def test_a_phase_wraps_its_cases_once_and_tears_down_after_a_failure(self):

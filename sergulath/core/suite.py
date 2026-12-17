@@ -291,10 +291,17 @@ def matches(value, want) -> bool:
     return value == want
 
 
+def _unique_keys(pairs: list) -> dict:
+    record = dict(pairs)
+    if len(record) != len(pairs):
+        raise ValueError("duplicate key")
+    return record
+
+
 def json_find(stdout: str, wanted: dict) -> dict | None:
     for line in stdout.split("\n"):
         try:
-            record = json.loads(line)
+            record = json.loads(line, object_pairs_hook=_unique_keys)
         except (ValueError, RecursionError):
             continue
         if isinstance(record, dict) and all(matches(lookup(record, k), v) for k, v in wanted.items()):

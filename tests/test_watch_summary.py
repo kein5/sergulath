@@ -1,5 +1,6 @@
 """Offline watch summaries from synthetic JSON Lines."""
 
+import contextlib
 import json
 import tempfile
 import unittest
@@ -7,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from sergulath import output
-from sergulath.core import steamvr
+from sergulath.core import host, steamvr
 from tests.test_cli import _run
 
 
@@ -139,14 +140,23 @@ class WatchSummaryTest(unittest.TestCase):
     def test_missing_file(self):
         self.assertEqual(_run(self.args)[0], output.FAILED)
 
-    def test_empty_input_is_a_usage_error(self):
-        for option in (["--input", ""], ["--input="]):
-            with self.subTest(option=option):
-                with self.assertRaises(SystemExit) as error:
-                    _run(["watch", "summary", *option])
-                self.assertEqual(error.exception.code, output.USAGE)
+    def test_empty_or_windows_space_only_input_is_a_usage_error(self):
+        for windows, values in ((False, ("",)), (True, ("", " ", "   "))):
+            for value in values:
+                for option in (["--input", value], ["--input=" + value]):
+                    with self.subTest(windows=windows, option=option), mock.patch.object(host, "WINDOWS", windows):
+                        with self.assertRaises(SystemExit) as error:
+                            _run(["watch", "summary", *option])
+                        self.assertEqual(error.exception.code, output.USAGE)
 
-    def test_dot_and_space_still_name_a_path_to_open(self):
-        for path in (".", " "):
-            with self.subTest(path=path):
-                self.assertEqual(_run(["watch", "summary", "--input", path])[0], output.FAILED)
+    def test_dot_and_real_names_still_name_a_path_to_open(self):
+        with tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
+            for name in ("\u3000", " a.jsonl"):
+                Path(name).write_text(json.dumps(_hmd(0)), encoding="utf-8")
+            for windows in (True, False):
+                cases = [("\u3000", output.OK), (" a.jsonl", output.OK), (".", output.FAILED)]
+                if not windows:
+                    cases += [(" ", output.FAILED), ("   ", output.FAILED)]
+                for path, code in cases:
+                    with self.subTest(windows=windows, path=path), mock.patch.object(host, "WINDOWS", windows):
+                        self.assertEqual(_run(["watch", "summary", "--input", path])[0], code)

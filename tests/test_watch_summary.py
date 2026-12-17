@@ -155,6 +155,16 @@ class WatchSummaryTest(unittest.TestCase):
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("line 2", err)
 
+    def test_nonfinite_constants_in_extra_fields_give_no_partial_summary(self):
+        self.record(_hmd(0), dict(_hmd(1), extra=1))
+        self.assertEqual(_run(self.args)[0], output.OK)
+        for value in [float("nan"), float("inf"), float("-inf")]:
+            with self.subTest(value=value):
+                self.record(_hmd(0), dict(_hmd(1), extra=value))
+                code, out, err = _run(self.args)
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("line 2", err)
+
     def test_unsafe_times_cannot_change_terminal_output(self):
         for unsafe in ["t0\nfake result", "t0\r", "\x1b[2J", "t0\u2028fake result", "\u009b2J"]:
             with self.subTest(time=unsafe):

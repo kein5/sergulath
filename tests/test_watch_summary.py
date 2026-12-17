@@ -45,6 +45,7 @@ class WatchSummaryTest(unittest.TestCase):
             _row(0, "overlay", key="app"), _row(0, "frame", key="screen", error=10),
             _hmd(1, activity="standby"), _row(1, "frame", error="unreachable"),
             _row(1, "frame", error="unreachable"), _hmd(1, activity="standby"),
+            _row(1, "frame", init_error=1),
             _hmd(3), _hmd(4, True, "standby"), _hmd(5),
             _row(6, device_class="controller"), _hmd(7), _row(8, "frame", key="screen"),
         )

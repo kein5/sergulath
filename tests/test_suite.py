@@ -470,6 +470,16 @@ steps = [{{ run = {say("C")} }}]
             with self.assertRaises(suite.CaseFileError):
                 suite.load(path)
 
+    def test_a_command_list_that_is_not_an_array_is_a_bad_file(self):
+        for table, key in [("suite", "setup"), ("suite", "teardown"), ("suite", "reset"),
+                           ("phase.a", "setup"), ("phase.a", "teardown")]:
+            with self.subTest(f"{table}.{key}"), tempfile.TemporaryDirectory() as root:
+                path = Path(root) / "cases.toml"
+                path.write_text(f'[{table}]\n{key} = true\n\n[[case]]\nid = "X"\ntitle = "x"\nmanual = "m"\n',
+                                encoding="utf-8")
+                with self.assertRaises(suite.CaseFileError):
+                    suite.load(path)
+
 
 class AppStartTest(unittest.TestCase):
     def test_fresh_writes_the_check_settings_and_never_without_a_settings_dir(self):

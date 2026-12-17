@@ -6,9 +6,18 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ### Added
 
+- `suite plan` previews selected cases and phase operations offline. `suite run --strict-cleanup` returns 4 if reset or teardown fails, even when a case fails too.
+- `profiles check` validates the parts of a profile needed by a command without starting SteamVR.
+- `watch --profile` samples an app's current overlays in profile order. `watch summary` finds intervals of invalid headset poses in saved JSON Lines without connecting to SteamVR.
+- The ASTAROT virtual suite checks that controller input reaches apps and that a wrist press opens the VR panel and a second press closes it (E16, #55). `overlay press` can check the ray against button bounds and verify a visibility transition after release. See the [0.9.0 check status](docs/checks/astarot-090.md) before using the bundled coordinates.
+- App profiles can declare how to isolate settings (#58). `app start --require-isolation` rejects missing support. The virtual suite also verifies fresh ASTAROT startup and core logs before switching headsets.
+- Linux ARM64 driver builds use `bin/linuxarm64` and look for the matching `vrpathreg`. Linux can fall back to the system OpenVR library if the bundled library fails to load.
+
 - `sleep status`, `sleep run` and `sleep wait` for timed SteamVR power trials, verified restoration and read-only HMD tracking observations.
 
 ### Changed
+
+- `driver run`, `hmd on` and `hmd run` check for an existing registration of the staged driver before stopping SteamVR (#67). Cleanup removes only a registration the session confirmed it added.
 
 - `settings set` now exits 2 before stopping SteamVR or writing settings if a key is invalid or lacks `=`. Use `section.name=` to set an empty string.
 

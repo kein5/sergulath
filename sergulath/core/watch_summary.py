@@ -38,7 +38,8 @@ def _row(line: str) -> dict:
     if type(number) is not int or number < 0:
         raise ValueError("expected a non-negative integer sample")
     # With no devices, watch emits auxiliary rows with sample 0 and an empty time.
-    if not isinstance(when, str) or (not when and (number or row["source"] == "steamvr")):
+    if (not isinstance(when, str) or when.isspace()
+            or (not when and (number or row["source"] == "steamvr"))):
         raise ValueError("expected a sample time")
     # Run endpoints are printed verbatim on the terminal.
     if not when.isprintable():

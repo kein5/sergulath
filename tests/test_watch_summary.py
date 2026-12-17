@@ -81,6 +81,7 @@ class WatchSummaryTest(unittest.TestCase):
         for row in [None, {}, _row(1, "other"), _hmd(-1), _hmd(True), _hmd(1, "false"),
                     _hmd(1, activity=""), _hmd(1, activity=" \t"),
                     _hmd(0, True), _row(1, device_class="hmd"), _row(1, "frame"),
+                    _row(1, "frame", error=""), _row(1, "frame", error=" \t"),
                     _row(1, "overlay", key=""), _row(1, "overlay", key=" \t"),
                     _row(1, "frame", key=""), _row(1, "frame", key=" \t")]:
             with self.subTest(row=row):

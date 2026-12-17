@@ -63,6 +63,14 @@ class WatchSummaryTest(unittest.TestCase):
         self.assertEqual(code, output.NOT_MET)
         self.assertEqual(json.loads(out)["frame_errors"], 1)
 
+    def test_invalid_frame_found_gives_no_partial_summary(self):
+        for found in (0, "false", None):
+            with self.subTest(found=found):
+                self.record(_hmd(0), _row(9, "frame", key="screen", found=found))
+                code, out, err = _run(self.args)
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("line 2", err)
+
     def test_zero_init_error_is_not_a_frame_failure(self):
         self.record(_hmd(0), _row(1, "frame", init_error=0))
         code, out, err = _run(self.args)

@@ -127,7 +127,7 @@ class CaseFileError(ValueError):
 
 
 def load(path: Path) -> Suite:
-    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
     head = data.get("suite", {})
     cases = []
     seen = set()

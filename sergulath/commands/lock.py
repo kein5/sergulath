@@ -55,7 +55,7 @@ def run(args) -> int:
     if not args.force:
         output.note("`lock release` drops another session's lease: check it is gone, then pass --force")
         return output.USAGE
-    if args.lease_id == "":
+    if args.lease_id is not None and not args.lease_id.strip():
         output.note("--lease-id requires a non-empty ID from `lock status`")
         return output.USAGE
     dropped, retained = lock.force_release(args.lease_id)

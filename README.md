@@ -115,7 +115,7 @@ Listing overlays with `overlay` is read-only. `overlay press` can send controlle
 
 `watch summary` reads only the saved JSON Lines file. UTF-8 works with or without a byte order mark (BOM). UTF-16 requires a BOM, which Windows PowerShell 5.1 adds when you redirect output. CSV omits the extra Frame and overlay rows.
 
-For each run of consecutive HMD samples with `pose_valid=false`, the summary shows the first and last sample numbers and times. It checks every number from 0 through the highest number recorded by any source. A number with no HMD row counts as a missing sample and ends the run. The summary cannot tell how many samples are missing at the end if all their rows are absent.
+The summary sorts HMD samples by sample number before it identifies runs, even when timestamps go backward. For each run of consecutive HMD samples with `pose_valid=false`, the summary shows the first and last sample numbers and times. It checks every number from 0 through the highest number recorded by any source. A number with no HMD row counts as a missing sample and ends the run. The summary cannot tell how many samples are missing at the end if all their rows are absent.
 
 If HMD rows share a sample number, the summary counts them once when `time`, `pose_valid`, and `activity` match. If any of these fields differ, `watch summary` reports the conflicting line and exits with code 2.
 

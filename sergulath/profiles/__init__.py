@@ -91,7 +91,7 @@ def load_with_source(name: str) -> tuple[dict, tuple[Path, os.stat_result] | Non
             raise UnknownProfile(name)
     source = None
     if isinstance(resource, Path):
-        with resource.open(encoding="utf-8") as stream:
+        with resource.open(encoding="utf-8-sig") as stream:
             source = (resource, os.fstat(stream.fileno()))
             text = stream.read()
     else:

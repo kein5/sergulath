@@ -79,6 +79,15 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(profile["name"], "My App")
         self.assertEqual(profiles.overlay_keys(profile), ["MYAPP0"])
 
+    def test_load_accepts_a_utf8_bom_at_the_start_of_a_profile(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "myapp.toml"
+            path.write_text('[overlays]\nMYAPP0 = "main overlay"\n', encoding="utf-8-sig")
+            self.assertEqual(profiles.load(str(path))["overlays"], {"MYAPP0": "main overlay"})
+
     def test_symlink_loop_does_not_hide_a_bundled_profile(self):
         import errno
         from pathlib import Path

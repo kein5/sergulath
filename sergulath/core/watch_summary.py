@@ -54,6 +54,9 @@ def _row(line: str) -> dict:
     if (not isinstance(when, str) or when.isspace()
             or (not when and (number or row["source"] == "steamvr"))):
         raise ValueError("expected a sample time")
+    if row["source"] == "frame" and "key" in row and "error" in row:
+        if type(row["error"]) is not int or row["error"] == 0:
+            raise ValueError("expected a nonzero integer Frame overlay error")
     # Run endpoints are printed verbatim on the terminal.
     if not when.isprintable():
         raise ValueError("non-printable character in sample time")

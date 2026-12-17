@@ -458,6 +458,17 @@ class SuitePlanTest(unittest.TestCase):
         with mock.patch.object(suite, "select", side_effect=RuntimeError("failed")):
             self.assertEqual(_run(self.command)[0], output.FAILED)
 
+    def test_plan_rejects_embedded_nul_before_emitting_commands(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "nul.toml"
+            for argv in (["to\x00ol"], ["tool", "private\x00value"]):
+                with self.subTest(argv=argv):
+                    path.write_text(f'[suite]\nsetup = [["first"], {json.dumps(argv)}]', encoding="utf-8")
+                    code, out, err = _run(["suite", "plan", "--cases", str(path)])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+                    self.assertNotIn("private", err)
+
     def test_external_operation_uses_host_path_separators(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "paths.toml"

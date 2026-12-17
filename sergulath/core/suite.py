@@ -51,6 +51,8 @@ from pathlib import Path
 
 from . import chaperone, driver, settings
 
+SLEEP_LIMIT_SECONDS = 2**63 / 1_000_000_000
+
 PLANNED = "planned"
 PASS, FAIL, UNSUPPORTED, MANUAL, ERROR, SKIPPED = "pass", "fail", "unsupported", "manual", "error", "skipped"
 
@@ -149,6 +151,9 @@ def load(path: Path) -> Suite:
     for case in cases:
         if case.phase and case.phase not in phases:
             raise CaseFileError(f"case {case.id} names an unknown phase {case.phase!r}")
+        if not all(type(step.wait) in (int, float) and 0 <= step.wait < SLEEP_LIMIT_SECONDS
+                   for step in case.steps):
+            raise CaseFileError(f"case {case.id} expects step wait in seconds from 0 to below {SLEEP_LIMIT_SECONDS}")
     return Suite(name=head.get("name", path.stem), cases=cases,
                  setup=head.get("setup", []), teardown=head.get("teardown", []), phases=phases,
                  reset=head.get("reset", []))

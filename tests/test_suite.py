@@ -209,6 +209,17 @@ steps = [{{ run = {touch} }}]
                 self.assertEqual(out, "")
                 self.assertIn("suite", err)
 
+    def test_non_string_step_command_stops_before_setup(self):
+        cases = self.file.read_text(encoding="utf-8")
+        old = f'run = ["{PY}", "-c", "import sys; sys.exit(3)"]'
+        for label, run in (("executable", "run = [42]"), ("argument", f'run = ["{PY}", true]')):
+            with self.subTest(label), mock.patch("subprocess.run", wraps=subprocess.run) as spawn:
+                self.file.write_text(cases.replace(old, run), encoding="utf-8")
+                code, out, err = _run(["suite", "run", "--cases", str(self.file)])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("A-02", err)
+                spawn.assert_not_called()
+
     def run_cleanup(self, exits, *, strict=True, second_case=False):
         cases = """
 [suite]

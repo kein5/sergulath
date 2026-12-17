@@ -166,6 +166,8 @@ def load(path: Path) -> Suite:
         for step in steps:
             if not isinstance(step.exit, list) or not all(type(code) is int for code in step.exit):
                 raise CaseFileError(f"case {raw['id']} expects a list of integer exit codes")
+            if isinstance(step.run, list) and not all(isinstance(arg, str) for arg in step.run):
+                raise CaseFileError(f"case {raw['id']} expects strings for the step command and its arguments")
             if isinstance(step.run, list) and any(isinstance(arg, str) and "\0" in arg for arg in step.run):
                 raise CaseFileError(f"case {raw['id']} has a NUL character in a step command")
         if not isinstance(raw.get("unsupported", ""), str):

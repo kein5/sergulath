@@ -118,7 +118,7 @@ class CaptionSampleExeTest(unittest.TestCase):
         self._assert_no_labels(["--lang", "no-such-lang"], "no-such-lang")
 
     def test_a_profile_without_a_ui_language_table_is_a_usage_error(self):
-        for ui in ("", 'ui = "ja"\n', '[ui]\nja = "labels"\n'):
+        for ui in ("", '[ui.ja]\n', 'ui = "ja"\n', '[ui]\nja = "labels"\n'):
             with self.subTest(ui=ui), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / "app.toml"
                 path.write_text(ui + '[app]\nprocess = "test"\nmain_window_title = "Test"\n', encoding="utf-8")

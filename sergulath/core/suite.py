@@ -269,7 +269,7 @@ def json_find(stdout: str, wanted: dict) -> dict | None:
     for line in stdout.split("\n"):
         try:
             record = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(record, dict) and all(matches(lookup(record, k), v) for k, v in wanted.items()):
             return record

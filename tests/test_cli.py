@@ -618,9 +618,10 @@ class ExitCodeTest(unittest.TestCase):
                     self.assertIn("--interval", err)
 
     def test_watch_rejects_an_empty_csv_path_before_connecting(self):
-        from sergulath.core import watch
+        from sergulath.core import host, watch
 
-        for option in (["--csv", ""], ["--csv="]):
+        spaces = (["--csv", " "], ["--csv=   "]) if host.WINDOWS else ()
+        for option in (["--csv", ""], ["--csv="], *spaces):
             with self.subTest(option=option), \
                     mock.patch.object(steamvr, "background_client") as client, \
                     mock.patch.object(watch, "sample_devices", return_value=[]):

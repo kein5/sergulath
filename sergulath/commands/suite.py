@@ -108,7 +108,7 @@ def _plan(suite: core.Suite, args) -> int:
     counts = dict.fromkeys((core.PLANNED, core.SKIPPED, core.MANUAL, core.UNSUPPORTED), 0)
 
     def emit(row, text):
-        # json_find uses splitlines(), which also splits on NEL, U+2028 and U+2029.
+        # Keep each plan row intact for readers that use splitlines().
         output.emit(row, _one_line(text), args.format, ensure_ascii=True)
 
     def operations(source, commands, phase=""):

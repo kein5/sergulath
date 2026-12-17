@@ -24,7 +24,7 @@ from pathlib import Path
 from .. import output, profiles
 from ..core import app as app_core
 from ..core import soak as soak_core
-from ..core import steamvr
+from ..core import host, steamvr
 
 NAME = "soak"
 HELP = "check a running app over time: process stays alive, memory stays bounded, overlays stay shown"
@@ -99,7 +99,7 @@ def run(args) -> int:
     if not (0.0 <= args.min_alpha <= 1.0):
         output.note("--min-alpha must be between 0 and 1")
         return output.USAGE
-    if args.csv == "":
+    if args.csv == "" or (host.WINDOWS and args.csv and not args.csv.strip(" ")):
         output.note("--csv requires a non-empty path")
         return output.USAGE
 

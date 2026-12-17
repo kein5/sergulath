@@ -164,6 +164,15 @@ class LogCommandTest(unittest.TestCase):
                 self.assertEqual(out, "")
                 self.assertIn("--minutes", err)
 
+    def test_non_string_app_log_is_a_usage_error(self):
+        profile = self.root / "profile.toml"
+        for value in ("3", "false", '["main.log"]'):
+            with self.subTest(log=value):
+                profile.write_text(f"[app]\nlog = {value}\n", encoding="utf-8")
+                code, out, err = _run(["logs", "--source", "app", "--minutes", "0", "--profile", str(profile)])
+                self.assertEqual((code, out), (2, ""), err)
+                self.assertIn("app.log", err)
+
     def test_grep_filters_merged_records_without_case_sensitivity(self):
         (self.root / "vrserver.txt").write_bytes(b"Mon Nov 23 2026 08:05:08 [Info] - Ready\xff\n")
         (self.root / "vrcompositor.txt").write_bytes(b"Mon Nov 23 2026 08:05:09 [Info] - ignored\n")

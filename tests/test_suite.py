@@ -192,6 +192,24 @@ steps = [{{ run = {touch} }}]
                 self.assertEqual(code, output.USAGE)
                 self.assertEqual(out, "")
 
+    def test_a_hook_command_with_a_non_string_name_or_argument_runs_nothing(self):
+        good = f'["{PY}", "-c", "pass"]'
+        for table, key in (("suite", "setup"), ("suite", "teardown"), ("suite", "reset"),
+                           ("phase.p", "setup"), ("phase.p", "teardown")):
+            for bad in (f'["{PY}", "-c", "pass", 7]', "[false]"):
+                hooks = {"suite": {"setup": [good]}, "phase.p": {}}
+                hooks[table].setdefault(key, []).append(bad)
+                text = "".join(f"[{name}]\n" + "".join(f"{k} = [{', '.join(v)}]\n" for k, v in fields.items())
+                               for name, fields in hooks.items())
+                text += f'[[case]]\nid = "A"\ntitle = "t"\nphase = "p"\nsteps = [{{ run = {good} }}]\n'
+                self.file.write_text(text, encoding="utf-8")
+                for argv in (["list"], ["plan"], ["run"], ["run", "--only", "A"]):
+                    with self.subTest(table=table, key=key, bad=bad, argv=argv), \
+                            mock.patch("subprocess.run", wraps=subprocess.run) as run:
+                        code, out, _ = _run(["suite", *argv, "--cases", str(self.file)])
+                        self.assertEqual((code, out), (output.USAGE, ""))
+                        run.assert_not_called()
+
     def test_a_failed_setup_marks_every_case_and_still_tears_down(self):
         bad = CASES.replace("print('setup')", "raise SystemExit(5)").replace("TEARDOWN", str(self.root / "t.txt").replace("\\", "\\\\"))
         self.file.write_text(bad, encoding="utf-8")

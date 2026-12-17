@@ -209,7 +209,7 @@ def matches(value, want) -> bool:
 
 
 def json_find(stdout: str, wanted: dict) -> dict | None:
-    for line in stdout.splitlines():
+    for line in stdout.split("\n"):
         try:
             record = json.loads(line)
         except ValueError:

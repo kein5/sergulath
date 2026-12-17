@@ -145,6 +145,9 @@ def run(args) -> int:
     if args.action == "press" and args.prefix and "" in args.names:
         output.note("--prefix requires a non-empty NAME for each control")
         return output.USAGE
+    if args.action == "type" and args.field == "":
+        output.note("--field requires a non-empty NAME")
+        return output.USAGE
     if args.action == "press" and (not math.isfinite(args.timeout) or args.timeout < 0):
         output.note("--timeout must be finite and 0 or more")
         return output.USAGE

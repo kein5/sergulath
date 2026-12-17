@@ -91,6 +91,34 @@ class AppPressTest(unittest.TestCase):
                 self.assertEqual((step.name, step.timeout), ("Start", seconds))
 
 
+class AppTypeTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.object(uia, "require_supported"))
+        self.show = self.enterContext(mock.patch.object(app_command.app_core, "show_main_window", return_value=42))
+        self.press = self.enterContext(mock.patch.object(uia, "press", return_value={"ok": True}))
+
+    def _run(self, field, text):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["app", "type", "--field", field, "--text", text, "--format", "json"])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_empty_field_is_a_usage_error_before_the_app_is_touched(self):
+        code, out, err = self._run("", "hello")
+        self.assertEqual((code, out), (output.USAGE, ""), err)
+        self.assertIn("--field", err)
+        self.show.assert_not_called()
+        self.press.assert_not_called()
+
+    def test_whitespace_names_and_empty_text_reach_the_field_unchanged(self):
+        for field, text in ((" ", "hello"), (" Name ", "hello"), ("Name", "")):
+            with self.subTest(field=field, text=text):
+                code, _, err = self._run(field, text)
+                self.assertEqual(code, output.OK, err)
+                step, = self.press.call_args.args[2]
+                self.assertEqual((step.name, step.value), (field, text))
+
+
 class AccessibilityProcessTest(unittest.TestCase):
     def setUp(self):
         self.run = self.enterContext(mock.patch.object(subprocess, "run"))

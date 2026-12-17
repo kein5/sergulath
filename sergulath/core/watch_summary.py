@@ -51,6 +51,8 @@ def _row(line: str) -> dict:
     # Run endpoints are printed verbatim on the terminal.
     if not when.isprintable():
         raise ValueError("non-printable character in sample time")
+    if row["source"] == "steamvr" and "index" in row and (type(row["index"]) is not int or row["index"] < 0):
+        raise ValueError("expected a non-negative integer device index")
     if row["source"] == "steamvr":
         if "connected" in row and not isinstance(row["connected"], bool):
             raise ValueError("expected boolean connected")

@@ -153,7 +153,7 @@ def _plan(suite: core.Suite, args) -> int:
 
 
 def run(args) -> int:
-    if args.cases == "":
+    if args.cases == "" or (host.WINDOWS and not args.cases.strip(" ")):
         output.note("--cases requires a non-empty file path")
         return output.USAGE
     try:

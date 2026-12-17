@@ -88,6 +88,15 @@ class SuiteTest(unittest.TestCase):
         self.assertTrue((self.root / "teardown.txt").exists(), "teardown runs")
         self.assertTrue(any((self.root / "logs").iterdir()), "outputs recorded")
 
+    def test_manual_requires_a_string_reason(self):
+        for value in ("true", "false", "0", '["check"]', "{}"):
+            self.file.write_text(f'[[case]]\nid="a"\ntitle="A"\nmanual={value}\n'
+                                 f'steps = [{{ run = ["{PY}", "-V"] }}]\n', encoding="utf-8")
+            for command in ("list", "plan", "run"):
+                with self.subTest(value=value, command=command):
+                    code, out, _ = _run(["suite", command, "--cases", str(self.file)])
+                    self.assertEqual((code, out), (2, ""))
+
     def test_empty_record_directory_stops_before_setup(self):
         for value in (("", " ", "   ") if host.WINDOWS else ("",)):
             with self.subTest(value=value), mock.patch("subprocess.run", wraps=subprocess.run) as run:

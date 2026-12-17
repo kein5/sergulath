@@ -70,6 +70,12 @@ class SuiteTest(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
+    def test_list_accepts_utf8_bom(self):
+        self.file.write_text(CASES, encoding="utf-8-sig")
+        code, out, err = _run(["suite", "list", "--cases", str(self.file)])
+        self.assertEqual(code, 0, err)
+        self.assertIn("A-01", out)
+
     def test_statuses_and_summary(self):
         code, out, _ = _run(["suite", "run", "--cases", str(self.file), "--format", "json",
                              "--record", str(self.root / "logs")])

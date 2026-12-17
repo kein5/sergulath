@@ -119,7 +119,10 @@ class FrameTransferTest(unittest.TestCase):
 
     def test_cli_rejects_an_empty_save_folder_before_ssh(self):
         self.remote.return_value = _ok()
-        for save in (["--save", ""], ["--save="]):
+        cases = [["--save", ""], ["--save="]]
+        if os.name == "nt":
+            cases.extend([["--save", " "], ["--save=   "]])
+        for save in cases:
             with self.subTest(save=save):
                 self.remote.reset_mock()
                 code, out, err = _run(["frame", "overlays", *save])

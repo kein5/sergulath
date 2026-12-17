@@ -40,7 +40,10 @@ def add_format(parser, *, default="text") -> None:
 def emit(record: dict[str, Any], text: str, fmt: str, stream=None, *, ensure_ascii: bool = False) -> None:
     stream = stream or sys.stdout
     if fmt == "json":
-        stream.write(json.dumps(record, ensure_ascii=ensure_ascii) + "\n")
+        try:
+            stream.write(json.dumps(record, ensure_ascii=ensure_ascii) + "\n")
+        except UnicodeEncodeError:
+            stream.write(json.dumps(record, ensure_ascii=True) + "\n")
     else:
         stream.write(text + "\n")
     stream.flush()

@@ -43,6 +43,12 @@ def names() -> list[str]:
     return sorted(p.name[: -len(".toml")] for p in resources.files(__package__).iterdir() if p.name.endswith(".toml"))
 
 
+def load_bundled(name: str) -> dict:
+    """Load a profile from names(), even if the working directory has a file of that name."""
+    text = resources.files(__package__).joinpath(f"{name}.toml").read_text(encoding="utf-8")
+    return for_platform(tomllib.loads(text))
+
+
 class UnknownProfile(FileNotFoundError):
     """The selection matches neither a regular file nor a bundled name."""
 

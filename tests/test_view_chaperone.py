@@ -115,6 +115,22 @@ class ViewSaveBlankTest(unittest.TestCase):
         self.assertNotIn("null driver", out)
 
 
+class ViewSaveOutTest(unittest.TestCase):
+    def test_an_empty_path_is_a_usage_error_on_every_platform(self):
+        for windows in (True, False):
+            for options, message in (([], "--out requires a non-empty path"),
+                                     (["--headset"], "--out requires a non-empty path"),
+                                     (["--overlay="], "--overlay requires a non-empty key")):
+                with self.subTest(windows=windows, options=options), \
+                        mock.patch.object(host, "WINDOWS", windows), mock.patch.object(host, "LINUX", False), \
+                        mock.patch.object(view, "_find_vr_view", lambda *a: None), \
+                        mock.patch.object(view, "_find_headset_window", lambda: None):
+                    code, out, err = _run(["view", "save", "--out", "", *options])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+                    self.assertIn(message, err)
+
+
 class ViewSaveOverlayTest(unittest.TestCase):
     def test_an_empty_key_is_a_usage_error_that_keeps_the_output_file(self):
         scene = (100, 100, bytes(range(250)) * 160)

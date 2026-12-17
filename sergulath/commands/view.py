@@ -230,6 +230,9 @@ def run(args) -> int:
     if args.action == "screenshot" and args.dir == "":
         output.note("--dir requires a non-empty folder")
         return output.USAGE
+    if args.action == "save" and args.out == "":
+        output.note("--out requires a non-empty path")
+        return output.USAGE
     if args.action != "screenshot":  # before anything changes: open restarts SteamVR, then looks for the window
         window_capture.require_supported(f"view {args.action}")
     return {"open": _open, "close": _close, "save": _save, "screenshot": _screenshot}[args.action](args)

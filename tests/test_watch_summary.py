@@ -27,6 +27,13 @@ class WatchSummaryTest(unittest.TestCase):
         self.path = Path(folder.name) / "watch.jsonl"
         self.args = ["watch", "summary", "--input", str(self.path)]
 
+    def test_all_valid_poses_succeed_without_invalid_runs(self):
+        self.record(_hmd(0, valid=True), _hmd(1, valid=True))
+        code, out, err = _run(self.args + ["--format", "json"])
+        self.assertEqual((code, err), (output.OK, ""))
+        self.assertEqual(json.loads(out), dict(source="summary", hmd_samples=2, missing_hmd=0,
+                                               standby=0, frame_errors=0, invalid_runs=0))
+
     def record(self, *rows):
         self.path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
 

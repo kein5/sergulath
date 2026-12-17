@@ -338,7 +338,8 @@ def run_step(step: Step, log=None) -> StepResult:
         done = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=step.timeout)
     except subprocess.TimeoutExpired:
-        return StepResult(step.run, None, False, f"timed out after {step.timeout:.0f} s", time.monotonic() - started)
+        limit = int(step.timeout) if float(step.timeout).is_integer() else step.timeout
+        return StepResult(step.run, None, False, f"timed out after {limit} s", time.monotonic() - started)
     except OSError as e:
         return StepResult(step.run, None, False, f"could not start: {e}", time.monotonic() - started)
     if log:

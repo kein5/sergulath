@@ -124,7 +124,7 @@ def _run_check(args, profile: dict) -> int:
     to_env = os.environ.get("SERGULATH_UPGRADE_TO", "").strip()
     from_path = Path(args.from_path or from_env) if (args.from_path or from_env) else None
     to_path = Path(args.to_path or to_env) if (args.to_path or to_env) else None
-    if args.cache_dir == "":
+    if args.cache_dir == "" or (host.WINDOWS and args.cache_dir and not args.cache_dir.strip(" ")):
         output.note("--cache-dir must not be empty")
         return output.USAGE
     cache_dir = Path(args.cache_dir) if args.cache_dir else None

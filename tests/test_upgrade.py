@@ -458,7 +458,8 @@ class UpgradeCommandTest(unittest.TestCase):
         self.assertTrue(json.loads(out)["newer"])
 
     def test_empty_cache_dir_is_rejected_before_the_sandbox_install_is_cleared(self):
-        for option in (["--cache-dir", ""], ["--cache-dir="]):
+        blank = (["--cache-dir", " "], ["--cache-dir", "   "]) if host.WINDOWS else ()
+        for option in (["--cache-dir", ""], ["--cache-dir="], *blank):
             with self.subTest(option=option), tempfile.TemporaryDirectory() as root, \
                     mock.patch.object(host, "WINDOWS", True):
                 root = Path(root)

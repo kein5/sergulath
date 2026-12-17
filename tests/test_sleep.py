@@ -135,6 +135,7 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(invoke(retry)[0], 0)
         self.assertEqual(settings.read(), self.original)
         self.assertIsNone(lock.read())
+        self.assertEqual(invoke(["sleep", "status"])[1][0]["pending"], [])
         self.assertEqual(invoke(RUN)[0], 0)
 
     def test_abandoned_trial_is_visible_even_from_another_folder(self):

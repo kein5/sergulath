@@ -48,8 +48,9 @@ def add_arguments(parser) -> None:
     pose.add_argument("--distance", type=float, default=0.45, help="with --show: metres from the head (default 0.45)")
     pose.add_argument("--below", type=float, default=0.10, help="with --show: metres below eye level (default 0.10)")
     turn = pose.add_mutually_exclusive_group()
-    turn.add_argument("--look-at", nargs=3, type=float, metavar=("X", "Y", "Z"), help="point its -z at this point")
-    turn.add_argument("--rotation", nargs=4, type=float, metavar=("W", "X", "Y", "Z"), help="quaternion")
+    turn.add_argument("--look-at", nargs=3, type=float, metavar=("X", "Y", "Z"),
+                      help="with --position: point its -z at this point")
+    turn.add_argument("--rotation", nargs=4, type=float, metavar=("W", "X", "Y", "Z"), help="with --position: quaternion")
     output.add_format(pose)
     button = sub.add_parser("button", help="press or release a button")
     _hand(button)
@@ -154,6 +155,9 @@ def _dashboard(args) -> int:
 def run(args) -> int:
     if args.action == "pose" and args.show == "":
         output.note("--show requires a non-empty overlay key")
+        return output.USAGE
+    if args.action == "pose" and args.show and (args.look_at or args.rotation):
+        output.note(f"{'--look-at' if args.look_at else '--rotation'} requires --position; --show sets the orientation itself")
         return output.USAGE
     if not (args.action == "dashboard" and args.dashboard_action == "status"):
         driver.require_supported()

@@ -377,6 +377,13 @@ class SleepTest(unittest.TestCase):
         self.start.assert_called_once()
         self.assertEqual(invoke(["settings", "restore", "--restart"])[0], 0)
 
+    def test_wait_does_not_count_expired_user_interaction_as_active(self):
+        hmd = watch.DeviceSample("t", 0, 0, "hmd", "-", True, True, "running_ok", "user_interaction_timeout")
+        with mock.patch.object(watch, "sample_devices", return_value=[hmd]):
+            code, rows, _ = invoke(["sleep", "wait", "--timeout", "0.001"])
+        self.assertEqual(code, 1)
+        self.assertEqual(rows[-1]["status"], "waiting")
+
     def test_readback_mismatch_keeps_snapshot(self):
         def rewrite():
             settings.write({"power": {"turnOffScreensTimeout": 1800}}, self.path)

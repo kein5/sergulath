@@ -43,7 +43,7 @@ def add_arguments(parser) -> None:
 def _sample(args, profile) -> int:
     ui = profile.get("ui")
     labels = ui.get(args.lang) if isinstance(ui, dict) else None
-    if not isinstance(labels, dict):
+    if not isinstance(labels, dict) or not labels:
         output.note(f"the profile has no [ui.{args.lang}] labels")
         return output.USAGE
     try:

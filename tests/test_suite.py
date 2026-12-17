@@ -461,7 +461,7 @@ class SuitePlanTest(unittest.TestCase):
     def test_plan_rejects_invalid_step_wait(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "case.toml"
-            for wait in ("-1", "inf", "nan", "false", '"0"'):
+            for wait in ("-1", "inf", "nan", "1e20", "false", '"0"'):
                 with self.subTest(wait=wait):
                     path.write_text(f'''[[case]]
 id = "A"

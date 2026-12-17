@@ -102,6 +102,9 @@ def run(args) -> int:
     if args.csv == "":
         output.note("--csv requires a non-empty path")
         return output.USAGE
+    if args.overlay and any(not key.strip() for key in args.overlay):
+        output.note("--overlay requires a non-empty key")
+        return output.USAGE
 
     profile = profiles.load(args.profile)
     app_info = profile["app"]

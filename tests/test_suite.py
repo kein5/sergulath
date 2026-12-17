@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from sergulath import cli, output
-from sergulath.core import suite
+from sergulath.core import host, suite
 
 PY = sys.executable.replace("\\", "\\\\")
 
@@ -83,12 +83,13 @@ class SuiteTest(unittest.TestCase):
         self.assertTrue(any((self.root / "logs").iterdir()), "outputs recorded")
 
     def test_empty_record_directory_stops_before_setup(self):
-        with mock.patch("subprocess.run", wraps=subprocess.run) as run:
-            code, out, err = _run(["suite", "run", "--cases", str(self.file), "--only", "A-01", "--record", ""])
-        self.assertEqual(code, output.USAGE)
-        self.assertEqual(out, "")
-        self.assertIn("--record", err)
-        run.assert_not_called()
+        for value in (("", " ", "   ") if host.WINDOWS else ("",)):
+            with self.subTest(value=value), mock.patch("subprocess.run", wraps=subprocess.run) as run:
+                code, out, err = _run(["suite", "run", "--cases", str(self.file), "--only", "A-01", "--record", value])
+                self.assertEqual(code, output.USAGE)
+                self.assertEqual(out, "")
+                self.assertIn("--record", err)
+                run.assert_not_called()
 
     def test_empty_cases_file_is_a_usage_error(self):
         for action in ("list", "plan", "run"):

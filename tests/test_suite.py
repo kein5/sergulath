@@ -156,6 +156,28 @@ class SuiteTest(unittest.TestCase):
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("bad case file", err)
 
+    def test_nul_in_setup_teardown_or_reset_prevents_execution(self):
+        marker = self.root / "marker"
+        touch = json.dumps([sys.executable, "-c", f"open({str(marker)!r}, 'w').close()"])
+        for field in ("suite.setup", "suite.teardown", "suite.reset", "phase.p.setup", "phase.p.teardown"):
+            for bad in (["private\0cmd"], ["cmd", "private\0arg"]):
+                setup = "" if field == "suite.setup" else f"suite.setup = [{touch}]"
+                self.file.write_text(f"""
+{setup}
+{field} = [{touch}, {json.dumps(bad)}]
+[[case]]
+id = "A"
+title = "probe"
+steps = [{{ run = {touch} }}]
+""", encoding="utf-8")
+                for action in ("list", "run"):
+                    with self.subTest(field=field, bad=bad, action=action):
+                        marker.unlink(missing_ok=True)
+                        code, out, err = _run(["suite", action, "--cases", str(self.file)])
+                        self.assertEqual(code, output.USAGE)
+                        self.assertFalse(marker.exists())
+                        self.assertNotIn("private", out + err)
+
     def test_only_and_a_clean_run_exits_0(self):
         code, out, _ = _run(["suite", "run", "--cases", str(self.file), "--only", "A-01", "--only", "B-01"])
         self.assertEqual(code, output.OK)

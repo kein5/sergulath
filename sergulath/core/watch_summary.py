@@ -52,7 +52,8 @@ def _row(line: str) -> dict:
                     or not row["activity"].strip()):
                 raise ValueError("expected boolean pose_valid and nonblank activity for the headset")
     elif row["source"] == "frame" and "key" not in row:
-        if not (isinstance(row.get("error"), str) or type(row.get("init_error")) is int
+        if not (isinstance(row.get("error"), str)
+                or (type(row.get("init_error")) is int and row["init_error"] != 0)
                 or type(row.get("interface_error")) is int):
             raise ValueError("expected a Frame overlay or probe error")
     elif not isinstance(row.get("key"), str) or not row["key"].strip():

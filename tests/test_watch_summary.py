@@ -63,6 +63,12 @@ class WatchSummaryTest(unittest.TestCase):
         self.assertEqual(code, output.NOT_MET)
         self.assertEqual(json.loads(out)["frame_errors"], 1)
 
+    def test_zero_init_error_is_not_a_frame_failure(self):
+        self.record(_hmd(0), _row(1, "frame", init_error=0))
+        code, out, err = _run(self.args)
+        self.assertEqual((code, out), (output.USAGE, ""))
+        self.assertIn("line 2", err)
+
     def test_no_headset(self):
         self.record(_row(0, "frame", init_error=1), _row(1, "frame", interface_error=2))
         code, out, _ = _run(self.args)

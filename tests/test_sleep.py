@@ -96,6 +96,7 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(code, 4)
         snapshot, = settings.pending()
         self.assertFalse(rows[-1]["restored"])
+        self.assertEqual(rows[-1]["snapshot"], str(snapshot))
         self.assertIn(str(snapshot), err)
         self.assertEqual(invoke(["settings", "pending"])[0], 0)
         self.assertIn(str(snapshot), invoke(["sleep", "status"])[1][0]["pending"])

@@ -121,7 +121,7 @@ When no devices are present, live `watch` assigns sample number 0 and an empty t
 
 The summary counts standby and Frame probe failures (SSH, initialization or interface errors) separately, each at most once per sample number. A missing individual overlay doesn't count as a probe failure. The summary draws no conclusions about cause when events coincide.
 
-With `--format json`, each run gets one `invalid_pose` row. A single `summary` row comes last. Exit codes are 0 for success, 1 for no HMD samples, 2 for malformed input (including a truncated JSON line) and 4 for a file error.
+With `--format json`, each run gets one `invalid_pose` row. A single `summary` row comes last, even when the exit code is 1. In that case, `hmd_samples` is 0, but `missing_hmd` and `frame_errors` can still be nonzero. Exit codes are 0 for success, 1 for no HMD samples, 2 for malformed input (including a truncated JSON line) and 4 for a file error.
 
 Records can show a room, a desktop or file names. Git ignores `records/`.
 

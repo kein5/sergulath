@@ -76,14 +76,6 @@ class SuiteTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("A-01", out)
 
-    def test_non_string_titles_are_usage_errors(self):
-        for title in ("123", "false"):
-            self.file.write_text(f'[[case]]\nid = "A"\ntitle = {title}\nmanual = "check"\n', encoding="utf-8")
-            for command in ("list", "run"):
-                with self.subTest(title=title, command=command):
-                    code, out, _ = _run(["suite", command, "--cases", str(self.file)])
-                    self.assertEqual((code, out), (output.USAGE, ""))
-
     def test_statuses_and_summary(self):
         code, out, _ = _run(["suite", "run", "--cases", str(self.file), "--format", "json",
                              "--record", str(self.root / "logs")])
@@ -230,6 +222,14 @@ steps = [{run = ["next"]}]
                 self.assertEqual(rows[-1]["cleanup_errors"], [])
         code, _, _ = _run(["suite", "run", "--cases", str(self.file), "--strict-cleanup", "--only", "unknown"])
         self.assertEqual(code, output.USAGE)
+
+    def test_non_string_titles_are_usage_errors(self):
+        for title in ("123", "false"):
+            self.file.write_text(f'[[case]]\nid = "A"\ntitle = {title}\nmanual = "check"\n', encoding="utf-8")
+            for command in ("list", "run"):
+                with self.subTest(title=title, command=command):
+                    code, out, _ = _run(["suite", command, "--cases", str(self.file)])
+                    self.assertEqual((code, out), (output.USAGE, ""))
 
     def test_bad_files_are_usage_errors(self):
         self.file.write_text('[[case]]\nid = "X"\ntitle = "no steps"\n', encoding="utf-8")

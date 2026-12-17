@@ -409,6 +409,40 @@ class CommandsTest(unittest.TestCase):
                     client.assert_not_called()
 
     @mock.patch.object(host, "WINDOWS", True)
+    def test_press_rejects_malformed_button_coordinates_before_steamvr(self):
+        spots = ("[-0.1, 0]", "[0, 1.1]", "[nan, 0]", "[0, inf]", "[true, 0]", "[0, false]", '["x", 0]',
+                 "[]", "[0]", "[0, 0, 0]", "1", '"01"', "{u = 0, v = 0}")
+        for spot in spots:
+            with self.subTest(spot=spot), tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(steamvr, "background_client",
+                                      side_effect=RuntimeError("SteamVR reached")) as client:
+                profile = Path(d) / "app.toml"
+                profile.write_text(f"[buttons.TEST]\nspot = {spot}\n", encoding="utf-8")
+                code, out, err = _run(["overlay", "press", "--profile", str(profile), "--overlay", "TEST",
+                                       "--button", "spot"])
+                self.assertEqual(code, output.USAGE, err)
+                self.assertEqual(out, "")
+                self.assertIn("spot", err)
+                client.assert_not_called()
+
+    @mock.patch.object(host, "WINDOWS", True)
+    def test_press_accepts_button_coordinates_up_to_the_edges(self):
+        from sergulath.core import press
+
+        result = press.PressResult("TEST", "right", [0, 0], hit=True)
+        for spot, expected in (("[0, 1]", (0, 1)), ("[1.0, 0.0]", (1, 0)), ("[0.3, 0.8]", (0.3, 0.8))):
+            with self.subTest(spot=spot), tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(steamvr, "background_client",
+                                      return_value=contextlib.nullcontext(object())), \
+                    mock.patch.object(press, "press", return_value=result) as pressed:
+                profile = Path(d) / "app.toml"
+                profile.write_text(f"[buttons.TEST]\nspot = {spot}\nunused = [2, 0]\n", encoding="utf-8")
+                code, _, err = _run(["overlay", "press", "--profile", str(profile), "--overlay", "TEST",
+                                     "--button", "spot", "--dry-run"])
+                self.assertEqual(code, output.OK, err)
+                self.assertEqual(pressed.call_args.args[2:4], expected)
+
+    @mock.patch.object(host, "WINDOWS", True)
     def test_press_rejects_invalid_coordinates_before_steamvr(self):
         for u, v in (("-0.1", "0"), ("0", "1.1"), ("nan", "0"), ("0", "inf")):
             with self.subTest(u=u, v=v), mock.patch.object(steamvr, "background_client") as client:

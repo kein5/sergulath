@@ -82,7 +82,13 @@ def _press(args) -> int:
             output.note(f"no button {args.button!r} for {args.overlay} in profile {args.profile} "
                         f"(known: {', '.join(spots) or 'none'})")
             return output.USAGE
-        u, v = spots[args.button]
+        spot = spots[args.button]
+        if not (isinstance(spot, list) and len(spot) == 2
+                and all(type(x) in (int, float) and 0 <= x <= 1 for x in spot)):
+            output.note(f"button {args.button!r} for {args.overlay} in profile {args.profile} "
+                        "must be [u, v] with two numbers between 0 and 1 inclusive")
+            return output.USAGE
+        u, v = spot
     else:
         u, v = args.at
         if not (0 <= u <= 1 and 0 <= v <= 1):

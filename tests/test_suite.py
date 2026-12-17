@@ -155,21 +155,6 @@ class SuiteTest(unittest.TestCase):
                 self.assertEqual(code, output.USAGE)
                 self.assertEqual(out, "")
 
-    def test_empty_step_executable_stops_before_setup(self):
-        self.file.write_text(f"""[suite]
-setup = [["{PY}", "-c", "pass"]]
-[[case]]
-id = "A"
-title = "empty executable"
-steps = [{{run = ["", "arg"]}}]
-""", encoding="utf-8")
-        for action in ("list", "run"):
-            with self.subTest(action=action), mock.patch("subprocess.run", wraps=subprocess.run) as run:
-                code, out, err = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
-                self.assertEqual((code, out), (output.USAGE, ""))
-                self.assertIn("bad case file", err)
-                run.assert_not_called()
-
     def test_a_failed_setup_marks_every_case_and_still_tears_down(self):
         bad = CASES.replace("print('setup')", "raise SystemExit(5)").replace("TEARDOWN", str(self.root / "t.txt").replace("\\", "\\\\"))
         self.file.write_text(bad, encoding="utf-8")
@@ -298,6 +283,21 @@ steps = [{run = ["next"]}]
                 code, rows, _ = self.run_cleanup({"check": check, "restore": 1}, strict=False)
                 self.assertEqual(code, expected)
                 self.assertEqual(rows[-1]["cleanup_errors"][0]["kind"], "suite_teardown")
+
+    def test_empty_step_executable_stops_before_setup(self):
+        self.file.write_text(f"""[suite]
+setup = [["{PY}", "-c", "pass"]]
+[[case]]
+id = "A"
+title = "empty executable"
+steps = [{{run = ["", "arg"]}}]
+""", encoding="utf-8")
+        for action in ("list", "run"):
+            with self.subTest(action=action), mock.patch("subprocess.run", wraps=subprocess.run) as run:
+                code, out, err = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("bad case file", err)
+                run.assert_not_called()
 
     def test_strict_without_cleanup_failure(self):
         for exits, expected in [({}, output.OK), ({"prepare": 1}, output.NOT_MET), ({"check": 3}, output.NOT_MET)]:

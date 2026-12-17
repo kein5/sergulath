@@ -216,6 +216,16 @@ steps = [{run = ["next"]}]
         self.assertIn("teardown restore", rows[-1]["problem"])
         self.assertEqual([e["kind"] for e in rows[-1]["cleanup_errors"]], ["suite_teardown"])
 
+    def test_manual_case_rejects_non_array_steps(self):
+        for steps in ("{}", '""'):
+            self.file.write_text(f'[[case]]\nid="A"\ntitle="demo"\nmanual="check"\nsteps={steps}\n', encoding="utf-8")
+            for action in ("list", "plan", "run"):
+                with self.subTest(steps=steps, action=action):
+                    code, out, err = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+                    self.assertIn("bad case file", err)
+
     def test_strict_cleanup_reset_overrides_case_failure(self):
         code, rows, calls = self.run_cleanup({"check": 3, "recover": 1})
         self.assertEqual(calls, ["prepare", "check", "recover", "leave", "restore"])

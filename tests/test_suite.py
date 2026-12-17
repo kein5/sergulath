@@ -104,6 +104,15 @@ class SuiteTest(unittest.TestCase):
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("--cases", err)
 
+    def test_manual_requires_a_string_reason(self):
+        for value in ("true", "false", "0", '["check"]', "{}"):
+            self.file.write_text(f'[[case]]\nid="a"\ntitle="A"\nmanual={value}\n'
+                                 f'steps = [{{ run = ["{PY}", "-V"] }}]\n', encoding="utf-8")
+            for command in ("list", "plan", "run"):
+                with self.subTest(value=value, command=command):
+                    code, out, _ = _run(["suite", command, "--cases", str(self.file)])
+                    self.assertEqual((code, out), (2, ""))
+
     def test_only_and_a_clean_run_exits_0(self):
         code, out, _ = _run(["suite", "run", "--cases", str(self.file), "--only", "A-01", "--only", "B-01"])
         self.assertEqual(code, output.OK)

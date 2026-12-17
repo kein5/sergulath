@@ -41,6 +41,9 @@ def add_arguments(parser) -> None:
 
 
 def run(args) -> int:
+    if not args.host.strip():
+        output.note("--host requires a non-empty address")
+        return output.USAGE
     if args.save == "":
         output.note("--save requires a non-empty folder")
         return output.USAGE

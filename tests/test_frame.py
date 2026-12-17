@@ -126,6 +126,15 @@ class FrameTransferTest(unittest.TestCase):
                 self.assertEqual((code, out, self.remote.call_count), (output.USAGE, "", 0))
                 self.assertIn("--save", err)
 
+    def test_cli_rejects_a_blank_host_before_ssh(self):
+        self.remote.return_value = _ok()
+        for host in ("", "  ", "\t"):
+            with self.subTest(host=host):
+                self.remote.reset_mock()
+                code, out, err = _run(["frame", "--host", host, "overlays"])
+                self.assertEqual((code, out, self.remote.call_count), (output.USAGE, "", 0))
+                self.assertIn("--host", err)
+
     def test_cli_preserves_probe_errors_and_their_exit_codes(self):
         for status, record in [(3, {"init_error": 101}), (4, {"interface_error": 105})]:
             for fmt in ("text", "json"):

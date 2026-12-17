@@ -174,8 +174,11 @@ def load(path: Path) -> Suite:
                           unsupported=raw.get("unsupported", ""), manual=raw.get("manual", ""),
                           stop_on_failure=raw.get("stop_on_failure", False),
                           note=raw.get("note", ""), phase=raw.get("phase", ""), slow=slow))
+    table = data.get("phase", {})
+    if not isinstance(table, dict) or not all(isinstance(p, dict) for p in table.values()):
+        raise CaseFileError("expected a table of named phase tables")
     phases = {name: Phase(setup=p.get("setup", []), teardown=p.get("teardown", []))
-              for name, p in data.get("phase", {}).items()}
+              for name, p in table.items()}
     if any(not isinstance(step.unsupported_when, dict) for case in cases for step in case.steps):
         raise CaseFileError("expected a table for step unsupported_when")
     for case in cases:

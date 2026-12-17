@@ -64,6 +64,8 @@ def _row(line: str) -> dict:
             if (not isinstance(row.get("pose_valid"), bool) or not isinstance(row.get("activity"), str)
                     or not row["activity"].strip()):
                 raise ValueError("expected boolean pose_valid and nonblank activity for the headset")
+        if "tracking" in row and (not isinstance(row["tracking"], str) or not row["tracking"].strip()):
+            raise ValueError("expected nonblank tracking for the headset or controller")
     elif row["source"] == "frame" and "key" not in row:
         if not ((isinstance(row.get("error"), str) and row["error"].strip())
                 or (type(row.get("init_error")) is int and row["init_error"] != 0)

@@ -35,6 +35,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `app press --prefix` now exits 2 before opening the window if any name is empty. An empty prefix could match the first control.
 
+- `watch summary --input ""` now exits 2 and asks for a non-empty path. Previously it tried to open the current directory and exited 4.
+
 ## [0.1.0] - 2026-12-01
 
 First tagged release: the tools as they stand at the end of stage 2, plus the public-readiness pass that followed the 2026-12-01 audit. Install from the release's source archive or a clone (see the README's "Use" section). The virtual controller driver is built from source (`sergulath driver build`); no prebuilt driver binary is attached to this release, and there is no PyPI package yet.

@@ -29,6 +29,12 @@ HELP = "log headset and controller connection, pose, tracking result and headset
 FRAME_OVERLAYS = ["XRService-CameraOverlay", "system.systemui", "valve.steam.gamepadui.main"]
 
 
+def _input_path(text: str) -> Path:
+    if not text:
+        raise argparse.ArgumentTypeError("expected a non-empty path")
+    return Path(text)
+
+
 def add_arguments(parser) -> None:
     parser.add_argument("--count", type=int, default=21,
                         help="number of samples (default 21: 20 minutes at the default interval)")
@@ -45,7 +51,7 @@ def add_arguments(parser) -> None:
     output.add_format(parser)
     sub = parser.add_subparsers(dest="action")
     summary = sub.add_parser("summary", help="summarize saved watch JSON Lines offline")
-    summary.add_argument("--input", required=True, type=Path, metavar="FILE", help="output of watch --format json")
+    summary.add_argument("--input", required=True, type=_input_path, metavar="FILE", help="output of watch --format json")
     output.add_format(summary, default=argparse.SUPPRESS)
 
 

@@ -100,6 +100,17 @@ class WatchSummaryTest(unittest.TestCase):
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("line 2", err)
 
+    def test_bad_connected_flag_gives_no_partial_summary(self):
+        for device in (_hmd(9), _row(9, device_class="controller", pose_valid=True)):
+            for value in ("false", 0, None):
+                with self.subTest(device=device["device_class"], value=value):
+                    self.record(_hmd(0), dict(device, connected=value))
+                    code, out, err = _run(self.args)
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("line 2", err)
+        self.record(dict(_hmd(0), connected=False), _row(0, device_class="controller", connected=True))
+        self.assertEqual(_run(self.args)[0], output.OK)
+
     def test_blank_times_give_no_partial_summary(self):
         for row in [dict(_hmd(1), time=" "), dict(_row(0, "overlay", key="app"), time="   ")]:
             with self.subTest(row=row):

@@ -73,7 +73,9 @@ class WatchSummaryTest(unittest.TestCase):
 
     def test_bad_rows_give_no_partial_summary(self):
         for row in [None, {}, _row(1, "other"), _hmd(-1), _hmd(True), _hmd(1, "false"),
-                    _hmd(0, True), _row(1, device_class="hmd"), _row(1, "frame")]:
+                    _hmd(0, True), _row(1, device_class="hmd"), _row(1, "frame"),
+                    _row(1, "overlay", key=""), _row(1, "overlay", key=" \t"),
+                    _row(1, "frame", key=""), _row(1, "frame", key=" \t")]:
             with self.subTest(row=row):
                 self.record(_hmd(0), row)
                 code, out, err = _run(self.args)

@@ -78,7 +78,8 @@ class WatchSummaryTest(unittest.TestCase):
         self.assertEqual(_run(self.args)[0], output.NOT_MET)
 
     def test_bad_rows_give_no_partial_summary(self):
-        for row in [None, {}, _row(1, "other"), _hmd(-1), _hmd(True), _hmd(1, "false"),
+        for row in [None, {}, _row(1, "other"), _hmd(-1), _hmd(True),
+                    _hmd(1.0), _hmd(1.5), _hmd(1, "false"),
                     _hmd(1, activity=""), _hmd(1, activity=" \t"),
                     _hmd(0, True), _row(1, device_class="hmd"), _row(1, "frame"),
                     _row(1, "overlay", key=""), _row(1, "overlay", key=" \t"),

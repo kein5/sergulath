@@ -460,6 +460,17 @@ class SuitePlanTest(unittest.TestCase):
             _run([*self.command, "--record", "unused"])
         self.assertEqual(raised.exception.code, output.USAGE)
 
+    def test_plan_rejects_non_boolean_slow(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "slow.toml"
+            for value in ('"false"', '0'):
+                with self.subTest(value=value):
+                    path.write_text(f'[[case]]\nid="A"\ntitle="example"\nslow={value}\n'
+                                    'steps = [{run = ["tool"]}]', encoding="utf-8")
+                    code, out, _ = _run(["suite", "plan", "--cases", str(path)])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+
     def test_invalid_file_and_internal_failure(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "bad.toml"

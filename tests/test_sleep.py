@@ -41,6 +41,15 @@ class SleepTest(unittest.TestCase):
         self.stop = self.enterContext(mock.patch.object(driver, "quit_steamvr"))
         self.start = self.enterContext(mock.patch.object(driver, "start_steamvr"))
 
+    def test_wait_reports_activity_after_standby(self):
+        standby = watch.DeviceSample("t", 0, 0, "hmd", "-", True, True, "running_ok", "standby")
+        active = watch.DeviceSample("t", 1, 0, "hmd", "-", True, True, "running_ok", "user_interaction")
+        with mock.patch.object(watch, "sample_devices", side_effect=[[standby], [active]]):
+            with mock.patch.object(sleep.time, "sleep"):
+                code, rows, _ = invoke(["sleep", "wait", "--timeout", "30"])
+        self.assertEqual(code, 0)
+        self.assertEqual([row["status"] for row in rows], ["waiting", "active"])
+
     def test_status_is_read_only(self):
         code, rows, _ = invoke(["sleep", "status"])
         self.assertEqual(code, 0)

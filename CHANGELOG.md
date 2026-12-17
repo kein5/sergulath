@@ -34,6 +34,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `controller pose` now exits 2 before connecting to SteamVR if any `--position` coordinate is non-finite.
 
+- `tts serve --wav ""` now exits 2 before starting the server. Omit `--wav` to serve a tone.
+
 - `overlay press` now exits 2 before connecting to SteamVR if `--hold` or `--hover` is invalid. Both durations must be finite. Use a positive hold time and a hover time of zero or more.
 - `overlay press --at U V` now exits 2 before connecting to SteamVR if either coordinate falls outside 0 to 1 inclusive or is not finite.
 

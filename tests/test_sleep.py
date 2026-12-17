@@ -121,7 +121,7 @@ class SleepTest(unittest.TestCase):
             code, rows, err = invoke(["sleep", "status"])
             self.assertEqual(code, 0)
             self.assertIn(str(saved.resolve()), rows[0]["pending"])
-            self.assertIn("settings restore", err)
+            self.assertIn(f'settings restore --snapshot "{saved.resolve()}" --restart', err)
             self.assertEqual(invoke(RUN)[0], 4)
         self.stop.assert_not_called()
         self.assertEqual(invoke(["settings", "restore", "--snapshot", str(saved), "--restart"])[0], 0)

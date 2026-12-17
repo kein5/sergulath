@@ -456,6 +456,13 @@ class MatchTest(unittest.TestCase):
         self.assertTrue(suite.json_matches(out, {"text": "a\u2028b\u2029c\x85d", "ok": True}))
         self.assertFalse(suite.json_matches(out, {"ok": False}))
 
+    def test_lines_with_bare_nan_or_infinity_are_skipped(self):
+        for line in ('{"ok": true, "x": NaN}', '{"ok": true, "x": Infinity}', '{"ok": true, "x": [-Infinity]}'):
+            with self.subTest(line=line):
+                self.assertIsNone(suite.json_find(line, {"ok": True}))
+        self.assertEqual(suite.json_find('{"ok": true, "x": NaN}\n{"ok": true}', {"ok": True}), {"ok": True})
+        self.assertEqual(suite.json_find('{"ok": true, "x": "NaN"}', {"ok": True}), {"ok": True, "x": "NaN"})
+
 
 class PhaseTest(unittest.TestCase):
     def test_a_phase_wraps_its_cases_once_and_tears_down_after_a_failure(self):

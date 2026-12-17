@@ -186,11 +186,13 @@ class WatchSummaryTest(unittest.TestCase):
             self.path.write_bytes(json.dumps(_hmd(0)).encode() + b"\n" + tail)
             self.assertEqual(_run(self.args)[:2], (output.USAGE, ""))
 
-    def test_powershell_utf16_record(self):
-        self.path.write_bytes(b"\xff\xfe" + json.dumps(_hmd(0)).encode("utf-16-le"))
-        code, out, _ = _run(self.args)
-        self.assertEqual(code, output.OK)
-        self.assertIn("HMD samples=1", out)
+    def test_utf16_record_with_either_byte_order_mark(self):
+        for encoding, bom in [("utf-16-le", b"\xff\xfe"), ("utf-16-be", b"\xfe\xff")]:
+            with self.subTest(encoding=encoding):
+                self.path.write_bytes(bom + json.dumps(_hmd(0)).encode(encoding))
+                code, out, _ = _run(self.args)
+                self.assertEqual(code, output.OK)
+                self.assertIn("HMD samples=1", out)
 
     def test_bad_device_index_gives_no_partial_summary(self):
         for device in (_hmd(9), _row(9, device_class="controller", pose_valid=True)):

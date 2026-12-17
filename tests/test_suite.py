@@ -416,6 +416,18 @@ class SuitePlanTest(unittest.TestCase):
         self.assertEqual(states["E26"], "planned")
         self.assertEqual({k for k, v in states.items() if v == "skipped"}, {"E18", "E21", "E25"})
 
+    def test_plan_rejects_non_table_unsupported_when(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "bad.toml"
+            for value in ('"bad"', 'false'):
+                with self.subTest(value=value):
+                    path.write_text('[[case]]\nid = "A"\ntitle = "A"\n'
+                                    f'steps = [{{run = ["check"], unsupported_when = {value}}}]\n',
+                                    encoding="utf-8")
+                    code, out, _ = _run(["suite", "plan", "--cases", str(path)])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+
     def test_soak_needs_slow_but_suite_commands_do_not(self):
         rows, err = self.plan("--only", "E25")
         self.assertIn("no cases planned", err)

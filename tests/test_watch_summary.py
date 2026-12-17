@@ -124,6 +124,13 @@ class WatchSummaryTest(unittest.TestCase):
         self.record()
         self.assertEqual(_run(self.args)[0], output.NOT_MET)
 
+    def test_empty_file_has_zero_totals(self):
+        self.record()
+        code, out, err = _run(self.args + ["--format", "json"])
+        self.assertEqual((code, err), (output.NOT_MET, ""))
+        self.assertEqual(json.loads(out), dict(source="summary", hmd_samples=0, missing_hmd=0,
+                                               standby=0, frame_errors=0, invalid_runs=0))
+
     def test_bad_rows_give_no_partial_summary(self):
         for row in [None, {}, _row(1, "other"), _hmd(-1), _hmd(True),
                     _hmd(1.0), _hmd(1.5), _hmd(1, "false"),

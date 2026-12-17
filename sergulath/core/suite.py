@@ -198,13 +198,15 @@ def load(path: Path) -> Suite:
         if not isinstance(commands, list):
             raise CaseFileError(f"{where} must be an array of commands")
         for argv in commands:
-            if isinstance(argv, list) and not all(isinstance(arg, str) for arg in argv):
+            if not isinstance(argv, list):
+                raise CaseFileError("expected each setup, teardown and reset command to be a list")
+            if not all(isinstance(arg, str) for arg in argv):
                 raise CaseFileError("expected strings for hook command names and arguments")
-            if isinstance(argv, list) and argv and argv[0] == "":
+            if argv and argv[0] == "":
                 raise CaseFileError("a setup, teardown or reset command has an empty name")
             if argv == []:
                 raise CaseFileError("a setup, teardown or reset command is empty")
-            if isinstance(argv, list) and any(isinstance(arg, str) and "\0" in arg for arg in argv):
+            if any("\0" in arg for arg in argv):
                 raise CaseFileError("a command name or argument contains a NUL character")
     for case in cases:
         if any(not isinstance(step.json, dict) for step in case.steps):

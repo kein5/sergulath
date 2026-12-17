@@ -589,6 +589,19 @@ steps = [{{ run = {say("C")} }}]
                     path.write_text(f'{key} = [["tool", ""]]', encoding="utf-8")
                     suite.load(path)
 
+    def test_a_hook_command_that_is_not_a_list_is_a_bad_file(self):
+        case = '[[case]]\nid = "X"\ntitle = "x"\nphase = "p"\nmanual = "m"\n'
+        for table, key in (("suite", "setup"), ("suite", "teardown"), ("suite", "reset"),
+                           ("phase.p", "setup"), ("phase.p", "teardown")):
+            with self.subTest(table=table, key=key), tempfile.TemporaryDirectory() as root:
+                tables = {"suite": "", "phase.p": ""}
+                tables[table] = f"{key} = [7]\n"
+                path = Path(root) / "cases.toml"
+                path.write_text(f"[suite]\n{tables['suite']}\n[phase.p]\n{tables['phase.p']}\n{case}",
+                                encoding="utf-8")
+                with self.assertRaises(suite.CaseFileError):
+                    suite.load(path)
+
 
 class AppStartTest(unittest.TestCase):
     def test_fresh_writes_the_check_settings_and_never_without_a_settings_dir(self):

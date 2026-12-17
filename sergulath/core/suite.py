@@ -191,7 +191,10 @@ def load(path: Path) -> Suite:
         if not all(type(step.wait) in (int, float) and 0 <= step.wait < SLEEP_LIMIT_SECONDS
                    for step in case.steps):
             raise CaseFileError(f"case {case.id} expects step wait in seconds from 0 to below {SLEEP_LIMIT_SECONDS}")
-    return Suite(name=head.get("name", path.stem), cases=cases,
+    name = head.get("name", path.stem)
+    if not isinstance(name, str):
+        raise CaseFileError(f"suite name must be a string, not {type(name).__name__}")
+    return Suite(name=name, cases=cases,
                  setup=head.get("setup", []), teardown=head.get("teardown", []), phases=phases,
                  reset=head.get("reset", []))
 

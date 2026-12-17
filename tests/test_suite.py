@@ -364,6 +364,36 @@ class AppStartTest(unittest.TestCase):
             self.assertEqual(code, output.OK)
             self.assertEqual(killed, ["vrct-vox.exe"])
 
+    def test_app_status_rejects_invalid_process_names_before_lookup(self):
+        from sergulath.core import host
+
+        app = '[app]\nexe = "probe.exe"\n'
+        named = app + 'process = "probe.exe"\n'
+        cases = [
+            ("", "app.process"),
+            ('app = "probe.exe"', "app.process"),
+            (app, "app.process"),
+            (app + "process = 123", "app.process"),
+            (app + 'process = "  "', "app.process"),
+            (named + 'legacy_process = "old.exe"', "app.legacy_process"),
+            (named + "legacy_process = [false]", "app.legacy_process"),
+            (named + 'legacy_process = ["old.exe", ""]', "app.legacy_process"),
+        ]
+        with tempfile.TemporaryDirectory() as root:
+            profile = Path(root) / "app.toml"
+            command = ["app", "--profile", str(profile), "status"]
+            for text, field in cases:
+                with self.subTest(profile=text), mock.patch.object(host, "pids", return_value=[]) as lookup:
+                    profile.write_text(text, encoding="utf-8")
+                    code, out, err = _run(command)
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn(field, err)
+                    lookup.assert_not_called()
+            with mock.patch.object(host, "pids", return_value=[]) as lookup:
+                profile.write_text(named, encoding="utf-8")
+                self.assertEqual(_run(command)[0], output.NOT_MET)
+                lookup.assert_called_once_with("probe.exe")
+
 
 class SuitePlanTest(unittest.TestCase):
     command = ["suite", "plan", "--cases", "suites/astarot-e2e.toml"]

@@ -76,7 +76,11 @@ def _sample(args, profile) -> int:
 
 
 def _check(args, profile) -> int:
-    key = profile["captions"][args.line]
+    captions = profile.get("captions")
+    key = captions.get(args.line) if isinstance(captions, dict) else None
+    if not isinstance(key, str) or not key.strip() or "\0" in key:
+        output.note(f"{args.profile!r}: expected a non-empty overlay key in captions.{args.line}")
+        return output.USAGE
     with steamvr.background_client() as openvr:
         state = overlay.capture(openvr, [key], Path(args.save) if args.save else None, read_pixels=True)[0]
     rendered = state.found and state.visible and state.alpha > 0 and state.drawn_px > 0

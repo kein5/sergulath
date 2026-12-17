@@ -140,10 +140,13 @@ def load(path: Path) -> Suite:
         steps = [Step(**step) for step in raw.get("steps", [])]
         if not steps and not raw.get("unsupported") and not raw.get("manual"):
             raise CaseFileError(f"case {raw['id']} has no steps and is not marked unsupported or manual")
+        slow = raw.get("slow", False)
+        if not isinstance(slow, bool):
+            raise CaseFileError(f"case {raw['id']} needs true or false for slow")
         cases.append(Case(id=raw["id"], title=raw["title"], group=raw.get("group", ""), steps=steps,
                           unsupported=raw.get("unsupported", ""), manual=raw.get("manual", ""),
                           stop_on_failure=raw.get("stop_on_failure", False),
-                          note=raw.get("note", ""), phase=raw.get("phase", ""), slow=bool(raw.get("slow", False))))
+                          note=raw.get("note", ""), phase=raw.get("phase", ""), slow=slow))
     phases = {name: Phase(setup=p.get("setup", []), teardown=p.get("teardown", []))
               for name, p in data.get("phase", {}).items()}
     for case in cases:

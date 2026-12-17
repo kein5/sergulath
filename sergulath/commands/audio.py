@@ -64,6 +64,9 @@ def run(args) -> int:
     if args.min_active < 0:
         output.note("--min-active must be 0 or more")
         return output.USAGE
+    if args.save == "":
+        output.note("--save requires a non-empty path")
+        return output.USAGE
     try:
         device = audio.find(args.device, args.allow_input)
     except PermissionError as e:

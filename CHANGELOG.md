@@ -31,6 +31,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 - `overlay press` now exits 2 before connecting to SteamVR if `--hold` or `--hover` is invalid. Both durations must be finite. Use a positive hold time and a hover time of zero or more.
 - `overlay press --at U V` now exits 2 before connecting to SteamVR if either coordinate falls outside 0 to 1 inclusive or is not finite.
 
+- `controller pose --show` now exits 2 if you supply `--look-at` or `--rotation`. Use `--position` to set the orientation yourself.
 - `controller pose --show ""` now exits 2 before connecting to SteamVR and asks for a non-empty overlay key.
 
 - `app press --prefix` now exits 2 before opening the window if any name is empty. An empty prefix could match the first control.

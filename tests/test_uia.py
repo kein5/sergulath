@@ -67,6 +67,13 @@ class AppPressTest(unittest.TestCase):
         self.show.assert_not_called()
         self.press.assert_not_called()
 
+    def test_empty_exact_name_prevents_the_whole_sequence(self):
+        code, out, err = self._run("")
+        self.assertEqual((code, out), (output.USAGE, ""), err)
+        self.assertIn("NAME", err)
+        self.show.assert_not_called()
+        self.press.assert_not_called()
+
     def test_nonempty_prefix_reaches_the_press(self):
         code, _, err = self._run("--prefix")
         self.assertEqual(code, output.OK, err)

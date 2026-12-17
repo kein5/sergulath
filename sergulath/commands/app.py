@@ -142,8 +142,8 @@ def run(args) -> int:
         output.emit({"stopped": before, "running": left}, f"stopped {len(before)}" + (f"; still running {left}" if left else ""),
                     args.format)
         return output.FAILED if left else output.OK
-    if args.action == "press" and args.prefix and "" in args.names:
-        output.note("--prefix requires a non-empty NAME for each control")
+    if args.action == "press" and "" in args.names:
+        output.note(("--prefix" if args.prefix else "app press") + " requires a non-empty NAME for each control")
         return output.USAGE
     if args.action == "type" and args.field == "":
         output.note("--field requires a non-empty NAME")

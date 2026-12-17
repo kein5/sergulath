@@ -30,6 +30,15 @@ class WatchSummaryTest(unittest.TestCase):
     def record(self, *rows):
         self.path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
 
+    def test_bad_tracking_gives_no_partial_summary(self):
+        for row in [_hmd(9), _row(9, device_class="controller")]:
+            for tracking in [None, 200, " \t"]:
+                with self.subTest(device=row["device_class"], tracking=tracking):
+                    self.record(_hmd(0), dict(row, tracking=tracking))
+                    code, out, err = _run(self.args)
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("line 2", err)
+
     def test_multiple_sources_duplicates_gaps_and_missing_final_headset(self):
         self.record(
             _hmd(0), _row(0, device_class="controller", pose_valid=False, activity=""),

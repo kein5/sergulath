@@ -129,6 +129,8 @@ class CaseFileError(ValueError):
 def load(path: Path) -> Suite:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     head = data.get("suite", {})
+    if not isinstance(head, dict):
+        raise CaseFileError("[suite] must be a table")
     cases = []
     seen = set()
     for raw in data.get("case", []):

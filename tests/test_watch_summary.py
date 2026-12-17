@@ -107,7 +107,14 @@ class WatchSummaryTest(unittest.TestCase):
                 self.assertNotIn(unsafe, err)
 
     def test_duplicate_fields_give_no_partial_summary(self):
-        for extra in ['"pose_valid":true', '"sample":1', r'"pose\u005fvalid":true']:
+        self.record(_hmd(0), dict(_hmd(1), extra={"key": 1, "other": 2}))
+        self.assertEqual(_run(self.args)[0], output.OK)
+        for extra in [
+            '"pose_valid":true',
+            '"sample":1',
+            r'"pose\u005fvalid":true',
+            '"extra":{"key":1,"key":2}',
+        ]:
             with self.subTest(extra=extra):
                 row = json.dumps(_hmd(1))[:-1] + "," + extra + "}"
                 self.path.write_text(json.dumps(_hmd(0)) + "\n" + row, encoding="utf-8")

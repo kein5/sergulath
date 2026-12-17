@@ -309,7 +309,8 @@ def run_step(step: Step, log=None) -> StepResult:
         matched = json_find(done.stdout, step.unsupported_when) if step.unsupported_when else None
         if matched is None:
             matched = json_find(done.stdout, {"status": "unsupported"})
-            matched = matched if matched and matched.get("unsupported_on") else None
+            platform = matched.get("unsupported_on") if matched else None
+            matched = matched if isinstance(platform, str) and platform.strip() else None
         if matched is not None:
             reason = str(matched.get("reason") or "reported unsupported")
             return StepResult(step.run, done.returncode, False, reason, seconds, unsupported=True)

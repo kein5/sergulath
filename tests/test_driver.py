@@ -341,6 +341,22 @@ class CommandsTest(unittest.TestCase):
         record = json.loads(out)
         self.assertEqual((record["registered"], record["loaded"]), (False, False))
 
+    def test_driver_build_rejects_an_empty_target_dir(self):
+        for option in (["--target-dir", ""], ["--target-dir="]):
+            with self.subTest(option=option), \
+                    mock.patch.object(driver, "build", return_value=Path("staged")) as build:
+                code, out, err = _run(["driver", "build", *option])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("--target-dir", err)
+                build.assert_not_called()
+
+    def test_driver_build_passes_on_a_given_or_omitted_target_dir(self):
+        for option, target in (([], None), (["--target-dir", "custom"], "custom")):
+            with self.subTest(option=option), \
+                    mock.patch.object(driver, "build", return_value=Path("staged")) as build:
+                self.assertEqual(_run(["driver", "build", *option])[0], output.OK)
+                build.assert_called_once_with("cargo", None, target)
+
     def test_driver_run_unregisters_even_when_the_command_fails(self):
         calls = []
         with mock.patch.object(driver, "is_registered", side_effect=[False, True]), \

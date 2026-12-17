@@ -410,6 +410,9 @@ class SleepTest(unittest.TestCase):
             wait = ["sleep", "wait", "--timeout", "0.001"]
             self.assertEqual(invoke(wait)[0], 1)
             sample.activity = "user_interaction"
+            sample.pose_valid = False
+            self.assertEqual(invoke(wait)[0], 1)
+            sample.pose_valid = True
             code, rows, _ = invoke(wait)
             self.assertEqual(code, 0)
             self.assertEqual(rows[0]["wake"], "unknown")

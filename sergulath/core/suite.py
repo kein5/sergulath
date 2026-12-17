@@ -156,6 +156,8 @@ def load(path: Path) -> Suite:
                           note=raw.get("note", ""), phase=raw.get("phase", ""), slow=slow))
     phases = {name: Phase(setup=p.get("setup", []), teardown=p.get("teardown", []))
               for name, p in data.get("phase", {}).items()}
+    if any(not isinstance(step.unsupported_when, dict) for case in cases for step in case.steps):
+        raise CaseFileError("expected a table for step unsupported_when")
     for case in cases:
         if any(not isinstance(step.json, dict) for step in case.steps):
             raise CaseFileError(f"case {case.id} expects a table for step json")

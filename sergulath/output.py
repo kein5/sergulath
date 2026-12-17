@@ -45,7 +45,11 @@ def emit(record: dict[str, Any], text: str, fmt: str, stream=None, *, ensure_asc
         except UnicodeEncodeError:
             stream.write(json.dumps(record, ensure_ascii=True) + "\n")
     else:
-        stream.write(text + "\n")
+        try:
+            stream.write(text + "\n")
+        except UnicodeEncodeError:
+            encoding = stream.encoding
+            stream.write(text.encode(encoding, "backslashreplace").decode(encoding) + "\n")
     stream.flush()
 
 

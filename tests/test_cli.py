@@ -497,6 +497,19 @@ class ProfilesCommandTest(unittest.TestCase):
         self.assertIn("missing: ui.en", out)
         self.assertIn("1 missing", out)
 
+    def test_redirected_text_escapes_only_what_stdout_cannot_encode(self):
+        with tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
+            Path("overlay.toml").write_text('[overlays]\n"café キー" = "main"', encoding="utf-8")
+            for encoding, shown in (("cp1252", r"café \u30ad\u30fc"), ("utf-8", "café キー")):
+                with self.subTest(encoding=encoding), \
+                        io.TextIOWrapper(io.BytesIO(), encoding=encoding, errors="strict") as out:
+                    err = io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        code = cli.main(["profiles", "check", "--profile", "overlay.toml", "--for", "overlay"])
+                    self.assertEqual(code, output.OK, err.getvalue())
+                    out.seek(0)
+                    self.assertIn(f"  ok: overlays.{shown} (non-empty string)\n", out.read())
+
     def test_check_rejects_unknown_target_and_invalid_line(self):
         for options in (["--for", "watch"], ["--for", "caption-sample", "--line", "two"]):
             with self.subTest(options=options), self.assertRaises(SystemExit) as error:

@@ -97,6 +97,21 @@ class SuiteTest(unittest.TestCase):
                     code, out, _ = _run(["suite", command, "--cases", str(self.file)])
                     self.assertEqual((code, out), (2, ""))
 
+    def test_duplicate_json_keys_neither_pass_nor_mark_unsupported(self):
+        for stdout, exit_code, want in [
+            ('{"ok":false,"ok":true}', 0, "fail"),
+            ('{"ok":true,"x":{"a":1,"a":2}}', 0, "fail"),
+            ('{"ok":false,"\\u006fk":true}', 0, "fail"),
+            ('{"ok":false,"ok":false}\n{"ok":true}', 0, "pass"),
+            ('{"status":"fail","status":"unsupported","unsupported_on":"linux"}', 1, "fail"),
+        ]:
+            with self.subTest(stdout=stdout):
+                run = [sys.executable, "-c", f"print({stdout!r}); raise SystemExit({exit_code})"]
+                self.file.write_text(f'[[case]]\nid = "D"\ntitle = "dup"\nsteps = [{{ run = {json.dumps(run)}, json = {{ ok = true }} }}]\n',
+                                     encoding="utf-8")
+                _, out, _ = _run(["suite", "run", "--cases", str(self.file), "--format", "json"])
+                self.assertEqual(json.loads(out.splitlines()[0])["status"], want)
+
     def test_empty_record_directory_stops_before_setup(self):
         for value in (("", " ", "   ") if host.WINDOWS else ("",)):
             with self.subTest(value=value), mock.patch("subprocess.run", wraps=subprocess.run) as run:

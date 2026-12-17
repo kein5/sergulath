@@ -464,3 +464,12 @@ class SleepTest(unittest.TestCase):
             self.assertEqual(caught.exception.code, 2)
         self.assertEqual(invoke(["sleep", "run", "--duration", "1", "--restart"])[0], 2)
         self.stop.assert_not_called()
+
+    def test_wait_rejects_invalid_timeouts_before_connecting(self):
+        self.client.side_effect = steamvr.SteamVRNotRunning("stopped")
+        for timeout in ("0", "-1", "nan", "inf"):
+            with self.subTest(timeout=timeout):
+                with self.assertRaises(SystemExit) as caught:
+                    invoke(["sleep", "wait", "--timeout", timeout])
+                self.assertEqual(caught.exception.code, 2)
+        self.client.assert_not_called()

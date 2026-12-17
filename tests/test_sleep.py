@@ -85,6 +85,7 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(self.start.call_count, 2)
         self.assertEqual(self.stop.call_count, 2)
         self.assertEqual([r["status"] for r in rows], ["applied", "restored"])
+        self.assertEqual([r["wake"] for r in rows], ["unknown", "unknown"])
         self.assertEqual(rows[0]["snapshot"], rows[1]["snapshot"])
         self.assertEqual(rows[0]["target_hmd"], "Test HMD")
         self.assertEqual(settings.pending(), [])

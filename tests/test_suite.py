@@ -528,6 +528,18 @@ class SuitePlanTest(unittest.TestCase):
                     self.assertEqual(code, output.USAGE)
                     self.assertEqual(out, "")
 
+    def test_rejects_non_string_unsupported_reasons(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "cases.toml"
+            for value in ("true", "false", "0", '["reason"]', "{}"):
+                path.write_text(f'[[case]]\nid="a"\ntitle="A"\nunsupported={value}\n'
+                                f'[[case.steps]]\nrun=["{PY}", "-V"]\n', encoding="utf-8")
+                for action in ("list", "plan", "run"):
+                    with self.subTest(value=value, action=action):
+                        code, out, _ = _run(["suite", action, "--cases", str(path)])
+                        self.assertEqual(code, output.USAGE)
+                        self.assertEqual(out, "")
+
     def test_soak_needs_slow_but_suite_commands_do_not(self):
         rows, err = self.plan("--only", "E25")
         self.assertIn("no cases planned", err)

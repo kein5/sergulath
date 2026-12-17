@@ -284,6 +284,21 @@ steps = [{run = ["next"]}]
                 self.assertEqual(code, expected)
                 self.assertEqual(rows[-1]["cleanup_errors"][0]["kind"], "suite_teardown")
 
+    def test_empty_step_executable_stops_before_setup(self):
+        self.file.write_text(f"""[suite]
+setup = [["{PY}", "-c", "pass"]]
+[[case]]
+id = "A"
+title = "empty executable"
+steps = [{{run = ["", "arg"]}}]
+""", encoding="utf-8")
+        for action in ("list", "run"):
+            with self.subTest(action=action), mock.patch("subprocess.run", wraps=subprocess.run) as run:
+                code, out, err = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("bad case file", err)
+                run.assert_not_called()
+
     def test_strict_without_cleanup_failure(self):
         for exits, expected in [({}, output.OK), ({"prepare": 1}, output.NOT_MET), ({"check": 3}, output.NOT_MET)]:
             with self.subTest(exits=exits):

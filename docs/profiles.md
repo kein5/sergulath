@@ -74,7 +74,7 @@ Top level:
 
 | Key | Type | Required by | Meaning |
 |---|---|---|---|
-| `process` | string | `app`, `soak`, `upgrade`, `caption sample` | Current process name. |
+| `process` | string | `app`, `soak` without `--pid`, `upgrade`, `caption sample` | Current process name. |
 | `legacy_process` | list of string | the same | Older process names (after a rename). |
 | `exe` | string | `app status`, `app start`, `app press`, `app type`, `app home`, `caption sample stop`, `upgrade` | Install path of the executable. |
 | `legacy_exe` | list of string | the same | Older install paths, tried in order when `exe` does not exist. |

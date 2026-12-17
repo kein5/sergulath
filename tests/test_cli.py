@@ -489,8 +489,8 @@ class ProfilesCommandTest(unittest.TestCase):
             self.assertEqual(record["items"][0]["path"], "overlays.KEY\n\x1b[2J")
 
     def test_redirected_json_round_trips_keys_stdout_cannot_encode(self):
-        with tempfile.TemporaryDirectory() as root:
-            path = Path(root) / "overlay.toml"
+        with tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
+            path = Path("overlay.toml")
             for encoding, key, encodable in (("cp1252", "キー", False), ("cp1252", "café", True), ("utf-8", "キー", True)):
                 path.write_text(f'[overlays]\n"{key}" = "main"', encoding="utf-8")
                 for fmt in ("json", "text") if encodable else ("json",):

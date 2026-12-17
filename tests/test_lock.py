@@ -233,18 +233,20 @@ class LeaseTest(unittest.TestCase):
         current = json.loads(_run(["lock", "status", "--format", "json"])[1])["lease_id"]
         self.assertNotEqual(current, old)
         self.assertIn(current, _run(["lock", "status"])[1])
+        self.assertEqual(_run([*release, "--lease-id", f" {current} "])[0], output.FAILED)
         self.assertEqual(_run([*release, "--lease-id", current])[0], 0)
         self.assertIsNone(lock.read())
         self.assertTrue(snapshot.exists())
 
-    def test_release_rejects_an_empty_lease_id(self):
+    def test_release_rejects_a_blank_lease_id(self):
         snapshot = Path(self.dir.name) / "settings.json"
         snapshot.touch()
         lock.hold("settings", snapshot)
         before = lock.read()
-        for empty in (["--lease-id", ""], ["--lease-id="]):
-            with self.subTest(args=empty):
-                code, out, err = _run(["lock", "release", "--force", *empty])
+        for blank in (["--lease-id", ""], ["--lease-id="], ["--lease-id", "   "], ["--lease-id", "\t"],
+                      ["--lease-id", "\u3000"]):
+            with self.subTest(args=blank):
+                code, out, err = _run(["lock", "release", "--force", *blank])
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("--lease-id", err)
                 self.assertEqual(lock.read(), before)

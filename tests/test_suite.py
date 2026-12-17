@@ -122,24 +122,6 @@ class SuiteTest(unittest.TestCase):
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("bad case file", err)
 
-    def test_empty_step_command_stops_before_setup(self):
-        self.file.write_text('[suite]\nsetup = [["prepare"]]\n[[case]]\nid = "A"\ntitle = "demo"\nsteps = [{run = []}]\n',
-                             encoding="utf-8")
-        for action in ("list", "plan", "run"):
-            with self.subTest(action=action), mock.patch("subprocess.run", wraps=subprocess.run) as run:
-                code, out, err = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
-                self.assertEqual((code, out), (output.USAGE, ""))
-                self.assertIn("bad case file", err)
-                run.assert_not_called()
-
-    def test_empty_string_argument_is_kept(self):
-        self.file.write_text(f'[[case]]\nid = "A"\ntitle = "demo"\nsteps = [{{run = ["{PY}", "-c", "pass", ""]}}]\n',
-                             encoding="utf-8")
-        for action in ("list", "plan", "run"):
-            with self.subTest(action=action):
-                code, _, _ = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
-                self.assertEqual(code, output.OK)
-
     def test_only_and_a_clean_run_exits_0(self):
         code, out, _ = _run(["suite", "run", "--cases", str(self.file), "--only", "A-01", "--only", "B-01"])
         self.assertEqual(code, output.OK)
@@ -170,6 +152,25 @@ class SuiteTest(unittest.TestCase):
                 self.assertEqual(code, output.USAGE)
                 self.assertEqual(out, "")
                 self.assertIn("suite", err)
+
+    def test_empty_step_command_stops_before_setup(self):
+        self.file.write_text('[suite]\nsetup = [["prepare"]]\n[[case]]\nid = "A"\ntitle = "demo"\nsteps = [{run = []}]\n',
+                             encoding="utf-8")
+        for action in ("list", "plan", "run"):
+            with self.subTest(action=action), mock.patch("subprocess.run") as run:
+                code, out, err = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("bad case file", err)
+                run.assert_not_called()
+
+    def test_empty_string_argument_is_kept(self):
+        check = "import sys; sys.exit(len(sys.argv) != 2 or bool(sys.argv[1]))"
+        self.file.write_text(f'[[case]]\nid = "A"\ntitle = "demo"\n'
+                             f'steps = [{{run = ["{PY}", "-c", "{check}", ""]}}]\n', encoding="utf-8")
+        for action in ("list", "plan", "run"):
+            with self.subTest(action=action):
+                code, _, _ = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
+                self.assertEqual(code, output.OK)
 
     def run_cleanup(self, exits, *, strict=True, second_case=False):
         cases = """

@@ -170,6 +170,8 @@ def load(path: Path) -> Suite:
             raise CaseFileError(f"case {raw['id']} needs a string reason for unsupported")
         if not steps and not raw.get("unsupported") and not raw.get("manual"):
             raise CaseFileError(f"case {raw['id']} has no steps and is not marked unsupported or manual")
+        if any(step.run == [] for step in steps):
+            raise CaseFileError(f"case {raw['id']} has a step with an empty run command")
         slow = raw.get("slow", False)
         if not isinstance(slow, bool):
             raise CaseFileError(f"case {raw['id']} needs true or false for slow")
@@ -191,8 +193,6 @@ def load(path: Path) -> Suite:
             raise CaseFileError(f"case {case.id} has a phase that is not a string")
         if case.phase and case.phase not in phases:
             raise CaseFileError(f"case {case.id} names an unknown phase {case.phase!r}")
-        if any(step.run == [] for step in case.steps):
-            raise CaseFileError(f"case {case.id} has a step with an empty run command")
         if not all(type(step.wait) in (int, float) and 0 <= step.wait < SLEEP_LIMIT_SECONDS
                    for step in case.steps):
             raise CaseFileError(f"case {case.id} expects step wait in seconds from 0 to below {SLEEP_LIMIT_SECONDS}")

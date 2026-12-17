@@ -41,7 +41,11 @@ def add_arguments(parser) -> None:
 
 
 def _sample(args, profile) -> int:
-    labels = profile["ui"][args.lang]
+    ui = profile.get("ui")
+    labels = ui.get(args.lang) if isinstance(ui, dict) else None
+    if not isinstance(labels, dict) or not labels:
+        output.note(f"the profile has no [ui.{args.lang}] labels")
+        return output.USAGE
     try:
         pid = app.show_main_window(profile["app"], require_given_exe=args.state == "start")
     except app.ExecutableNotGiven as e:

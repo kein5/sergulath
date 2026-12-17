@@ -8,6 +8,7 @@ few seconds on its own settings folder and rewrote its config.json.
 import contextlib
 import io
 import os
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -104,6 +105,24 @@ class CaptionSampleExeTest(unittest.TestCase):
         steps = press.call_args.args[2]
         self.assertEqual([s.name for s in steps[-3:]], [labels["tab_multi"], labels["sample_start"], labels["sample_stop"]])
         self.assertTrue(steps[-1].check_only)
+
+    def _assert_no_labels(self, options, lang):
+        for state in ("start", "stop"):
+            with self.subTest(options=options, state=state):
+                code, started, pressed, out, err = _run(["caption", *options, "sample", state],
+                                                        {"SERGULATH_APP_EXE": "test.exe"})
+                self.assertEqual((code, started, pressed, out), (output.USAGE, [], [], ""))
+                self.assertIn(f"[ui.{lang}]", err)
+
+    def test_a_language_missing_from_the_profile_is_a_usage_error(self):
+        self._assert_no_labels(["--lang", "no-such-lang"], "no-such-lang")
+
+    def test_a_profile_without_a_ui_language_table_is_a_usage_error(self):
+        for ui in ("", '[ui.ja]\n', 'ui = "ja"\n', '[ui]\nja = "labels"\n'):
+            with self.subTest(ui=ui), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "app.toml"
+                path.write_text(ui + '[app]\nprocess = "test"\nmain_window_title = "Test"\n', encoding="utf-8")
+                self._assert_no_labels(["--profile", str(path)], "ja")
 
 
 if __name__ == "__main__":

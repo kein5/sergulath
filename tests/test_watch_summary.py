@@ -106,6 +106,12 @@ class WatchSummaryTest(unittest.TestCase):
                 self.assertIn("line 2", err)
                 self.assertNotIn(unsafe, err)
 
+    def test_utf16_without_bom_is_rejected(self):
+        for encoding in ("utf-16-le", "utf-16-be"):
+            with self.subTest(encoding=encoding):
+                self.path.write_bytes(json.dumps(_hmd(0)).encode(encoding))
+                self.assertEqual(_run(self.args)[:2], (output.USAGE, ""))
+
     def test_duplicate_fields_give_no_partial_summary(self):
         for extra in ['"pose_valid":true', '"sample":1', r'"pose\u005fvalid":true']:
             with self.subTest(extra=extra):

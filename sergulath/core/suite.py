@@ -146,6 +146,8 @@ def load(path: Path) -> Suite:
                           note=raw.get("note", ""), phase=raw.get("phase", ""), slow=bool(raw.get("slow", False))))
     phases = {name: Phase(setup=p.get("setup", []), teardown=p.get("teardown", []))
               for name, p in data.get("phase", {}).items()}
+    if any(not isinstance(step.unsupported_when, dict) for case in cases for step in case.steps):
+        raise CaseFileError("expected a table for step unsupported_when")
     for case in cases:
         if case.phase and case.phase not in phases:
             raise CaseFileError(f"case {case.id} names an unknown phase {case.phase!r}")

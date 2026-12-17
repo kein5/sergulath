@@ -115,6 +115,16 @@ class ControllerTest(unittest.TestCase):
             self.assertEqual(code, output.OK)
         self.assertEqual(self.driver.send.call_args_list, [mock.call("button right menu 1"), mock.call("button right menu 0")])
 
+    def test_pose_rejects_nonfinite_position_before_connecting(self):
+        self.driver.read_pose.return_value = None
+        for xyz in (("nan", "0", "2"), ("1", "inf", "2"), ("1", "0", "1e999")):
+            with self.subTest(position=xyz):
+                code, _, err = _run(["controller", "pose", "--hand", "left", "--position", *xyz])
+                self.assertEqual(code, output.USAGE)
+                self.assertIn("--position", err)
+        steamvr.background_client.assert_not_called()
+        self.driver.set_pose.assert_not_called()
+
     def test_pose_without_tracking_is_unmet(self):
         self.driver.read_pose.return_value = None
         code, out, _ = _run(["controller", "pose", "--hand", "left", "--position", "1", "2", "3", "--format", "json"])

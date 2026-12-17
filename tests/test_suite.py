@@ -136,19 +136,6 @@ class SuiteTest(unittest.TestCase):
                 self.assertEqual(code, output.USAGE)
                 self.assertEqual(out, "")
 
-    def test_a_deeply_nested_output_line_does_not_end_the_json_search(self):
-        for key, exit_code, matched in (("json", 0, "pass"), ("unsupported_when", 1, "unsupported")):
-            self.file.write_text(f'[[case]]\nid = "A"\ntitle = "deep"\nsteps = [{{run = ["check"], {key} = {{ok = true}}}}]\n',
-                                 encoding="utf-8")
-            for ok, status, expected in ((True, matched, output.OK), (False, "fail", output.NOT_MET)):
-                # Deep enough that json.loads raises RecursionError, not ValueError.
-                stdout = "[" * 1_000_000 + "\n" + json.dumps({"ok": ok}) + "\n"
-                done = subprocess.CompletedProcess(["check"], exit_code, stdout, "")
-                with self.subTest(key=key, ok=ok), mock.patch("subprocess.run", return_value=done):
-                    code, out, _ = _run(["suite", "run", "--cases", str(self.file), "--format", "json"])
-                    self.assertEqual(code, expected)
-                    self.assertEqual(json.loads(out.splitlines()[0])["status"], status)
-
     def test_a_failed_setup_marks_every_case_and_still_tears_down(self):
         bad = CASES.replace("print('setup')", "raise SystemExit(5)").replace("TEARDOWN", str(self.root / "t.txt").replace("\\", "\\\\"))
         self.file.write_text(bad, encoding="utf-8")
@@ -199,6 +186,19 @@ steps = [{run = ["next"]}]
             code, out, _ = _run(argv)
         records = [json.loads(line) for line in out.splitlines()]
         return code, records, [call.args[0][0] for call in run.call_args_list]
+
+    def test_a_deeply_nested_output_line_does_not_end_the_json_search(self):
+        for key, exit_code, matched in (("json", 0, "pass"), ("unsupported_when", 1, "unsupported")):
+            self.file.write_text(f'[[case]]\nid = "A"\ntitle = "deep"\nsteps = [{{run = ["check"], {key} = {{ok = true}}}}]\n',
+                                 encoding="utf-8")
+            for ok, status, expected in ((True, matched, output.OK), (False, "fail", output.NOT_MET)):
+                # Deep enough that json.loads raises RecursionError, not ValueError.
+                stdout = "[" * 1_000_000 + "\n" + json.dumps({"ok": ok}) + "\n"
+                done = subprocess.CompletedProcess(["check"], exit_code, stdout, "")
+                with self.subTest(key=key, ok=ok), mock.patch("subprocess.run", return_value=done):
+                    code, out, _ = _run(["suite", "run", "--cases", str(self.file), "--format", "json"])
+                    self.assertEqual(code, expected)
+                    self.assertEqual(json.loads(out.splitlines()[0])["status"], status)
 
     def test_strict_cleanup_after_passing_cases(self):
         for second in (False, True):

@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 
 from .. import output
-from ..core import driver, headset_view, lock, placement, png, screenshots, settings, steamvr, window_capture
+from ..core import driver, headset_view, host, lock, placement, png, screenshots, settings, steamvr, window_capture
 
 NAME = "view"
 HELP = "open the VR View, and save what the headset shows: the VR View (scene and overlays) or a screenshot"
@@ -227,7 +227,7 @@ def run(args) -> int:
     if args.action == "save" and args.overlay is not None and not args.overlay.strip():
         output.note("--overlay requires a non-empty key")
         return output.USAGE
-    if args.action == "screenshot" and args.dir == "":
+    if args.action == "screenshot" and (args.dir == "" or (host.WINDOWS and not args.dir.strip(" "))):
         output.note("--dir requires a non-empty folder")
         return output.USAGE
     if args.action == "save" and args.out == "":

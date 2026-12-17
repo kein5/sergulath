@@ -41,6 +41,9 @@ def _row(line: str) -> dict:
     row = json.loads(line, parse_constant=_invalid_constant, object_pairs_hook=_unique_object)
     if not isinstance(row, dict) or row.get("source") not in ("steamvr", "overlay", "frame"):
         raise ValueError("expected a watch record with source steamvr, overlay or frame")
+    if (row["source"] == "steamvr" and "role" in row
+            and (not isinstance(row["role"], str) or not row["role"].strip())):
+        raise ValueError("expected nonblank role for the headset or controller")
     number, when = row.get("sample"), row.get("time")
     if type(number) is not int or number < 0:
         raise ValueError("expected a non-negative integer sample")

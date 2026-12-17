@@ -139,7 +139,7 @@ def load(path: Path) -> Suite:
     cases = []
     seen = set()
     raw_cases = data.get("case", [])
-    if not isinstance(raw_cases, list):
+    if not isinstance(raw_cases, list) or not all(isinstance(raw, dict) for raw in raw_cases):
         raise CaseFileError("expected case to be an array of tables")
     for raw in raw_cases:
         if "id" in raw and not isinstance(raw["id"], str):

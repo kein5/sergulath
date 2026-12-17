@@ -125,6 +125,9 @@ def run(args) -> int:
         if args.timeout is not None and (not args.restart or not math.isfinite(args.timeout) or args.timeout <= 0):
             output.note("--timeout requires --restart and positive finite seconds")
             return output.USAGE
+        if args.snapshot == "":
+            output.note("--snapshot requires a non-empty path")
+            return output.USAGE
         snapshot = Path(args.snapshot) if args.snapshot else settings.latest_snapshot()
         held = lock.sleep_snapshot(lock.live(lock.read()))
         if held and (snapshot is None or snapshot.resolve() != held):

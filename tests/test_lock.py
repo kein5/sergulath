@@ -306,6 +306,20 @@ class VirtualBeforeTest(unittest.TestCase):
         self.assertEqual(code, output.OK)
         self.assertEqual(json.loads(self.file.read_text())["steamvr"]["forcedDriver"], "null")
 
+    def test_settings_restore_rejects_an_empty_snapshot_without_using_the_latest(self):
+        self.file.write_text(json.dumps({"demo": {"key": "before"}}))
+        _, snap = settings.apply({"demo.key": "changed"}, self.file)
+        with mock.patch("sergulath.core.steamvr.running_processes", lambda: set()):
+            for option in (["--snapshot", ""], ["--snapshot="]):
+                with self.subTest(option=option):
+                    code, _, err = _run(["settings", "restore", *option])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertIn("--snapshot", err)
+                    self.assertEqual(json.loads(self.file.read_text())["demo"]["key"], "changed")
+                    self.assertTrue(snap.is_file())
+            self.assertEqual(_run(["settings", "restore"])[0], output.OK)
+        self.assertEqual(json.loads(self.file.read_text())["demo"]["key"], "before")
+
 
 if __name__ == "__main__":
     unittest.main()

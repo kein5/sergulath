@@ -96,6 +96,14 @@ class WatchSummaryTest(unittest.TestCase):
         self.assertEqual((code, out), (output.USAGE, ""))
         self.assertIn("line 2", err)
 
+    def test_invalid_frame_overlay_error_gives_no_partial_summary(self):
+        for error in (0, True, "10", None):
+            with self.subTest(error=error):
+                self.record(_hmd(0), _row(9, "frame", key="screen", error=error))
+                code, out, err = _run(self.args)
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("line 2", err)
+
     def test_no_headset(self):
         self.record(_row(0, "frame", init_error=1), _row(1, "frame", interface_error=2))
         code, out, _ = _run(self.args)

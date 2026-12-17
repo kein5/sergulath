@@ -60,6 +60,13 @@ class SleepTest(unittest.TestCase):
         self.stop.assert_not_called()
         self.start.assert_not_called()
 
+    def test_wait_times_out_without_devices(self):
+        with mock.patch.object(watch, "sample_devices", return_value=[]):
+            code, rows, _ = invoke(["sleep", "wait", "--timeout", "0.001"])
+        self.assertEqual(code, 1)
+        self.assertEqual(rows[-1]["status"], "waiting")
+        self.assertEqual(rows[-1]["devices"], [])
+
     def test_restore_absent_and_preserve_unrelated_changes(self):
         seen = []
 

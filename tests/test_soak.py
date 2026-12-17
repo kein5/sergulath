@@ -179,6 +179,37 @@ class SoakCommandTest(unittest.TestCase):
             self.assertIn("--csv", err)
             sample.assert_not_called()
 
+    def test_blank_overlay_key_rejected_before_profile_csv_and_steamvr(self):
+        mem = soak.ProcessMemory(42, True, 3, 120.0, 130.0, 250.0, 260.0)
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(soak, "sample_process_tree", lambda pid: mem), \
+                mock.patch.object(steamvr, "missing_processes", lambda running=None: ["vrserver.exe"]):
+            csv_path = Path(root) / "soak.csv"
+            for profile in ("astarot", "missing.toml"):
+                for keys in ([""], ["   "], ["ASTAROT0", ""], ["ASTAROT0", "\t"], ["", "ASTAROT0"]):
+                    with self.subTest(profile=profile, keys=keys):
+                        csv_path.write_bytes(b"previous samples")
+                        options = [arg for key in keys for arg in ("--overlay", key)]
+                        code, out, err = _run(["soak", "--profile", profile, "--pid", "42", "--duration", "0",
+                                               "--csv", str(csv_path), *options])
+                        self.assertEqual((code, out, csv_path.read_bytes()), (output.USAGE, "", b"previous samples"))
+                        self.assertIn("--overlay", err)
+
+    def test_nonblank_overlay_keys_are_checked_unchanged(self):
+        mem = soak.ProcessMemory(42, True, 3, 120.0, 130.0, 250.0, 260.0)
+
+        def sample_overlays(openvr, keys, min_alpha):
+            return [{"key": key, "found": True, "visible": True, "alpha": 1.0, "error": ""} for key in keys], True
+
+        with mock.patch.object(soak, "sample_process_tree", lambda pid: mem), \
+                mock.patch.object(steamvr, "background_client", contextlib.nullcontext), \
+                mock.patch.object(soak, "sample_overlays", sample_overlays):
+            code, out, _ = _run(["soak", "--pid", "42", "--duration", "0", "--format", "json",
+                                 "--overlay", " ASTAROT0 ", "--overlay", "ASTAROT1"])
+        self.assertEqual(code, output.OK)
+        sample = json.loads(out.splitlines()[0])
+        self.assertEqual([overlay["key"] for overlay in sample["overlays"]], [" ASTAROT0 ", "ASTAROT1"])
+
     def test_nonpositive_pid_rejected_before_csv_creation(self):
         with tempfile.TemporaryDirectory() as root, \
                 mock.patch.object(soak, "sample_process_tree", lambda pid: None):

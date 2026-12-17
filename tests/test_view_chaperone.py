@@ -133,6 +133,15 @@ class ViewSaveOverlayTest(unittest.TestCase):
                     self.assertEqual(file.read_bytes(), b"original")
                     self.assertIn("--overlay requires a non-empty key", err)
 
+    def test_a_blank_overlay_key_takes_precedence_over_a_missing_headset_window(self):
+        with mock.patch.object(host, "WINDOWS", True), mock.patch.object(view, "_find_headset_window", return_value=None):
+            for key in ("   ", "\t", "\u3000"):
+                with self.subTest(key=key):
+                    code, out, err = _run(["view", "save", "--headset", "--out", "view.png", "--overlay", key])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+                    self.assertIn("--overlay", err)
+
 
 class ViewScreenshotTest(unittest.TestCase):
     def test_an_empty_folder_is_a_usage_error_before_connecting(self):

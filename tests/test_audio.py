@@ -138,6 +138,15 @@ class AudioLevelTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "several devices"):
             audio.find("cab", found=found)
 
+    def test_empty_name_is_rejected_before_device_lookup_and_whitespace_still_matches(self):
+        spaced = audio.Device(2, "Cable Two", "output", 1, 1000)
+        with mock.patch.object(audio, "devices", return_value=[self.device]) as devices:
+            with self.assertRaisesRegex(ValueError, "empty"):
+                audio.find("")
+            devices.assert_not_called()
+            devices.return_value = [self.device, spaced]
+            self.assertIs(audio.find(" "), spaced)
+
 
 class AudioCommandTest(unittest.TestCase):
     def setUp(self):

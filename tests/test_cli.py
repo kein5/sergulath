@@ -515,6 +515,27 @@ class ProfilesCommandTest(unittest.TestCase):
             record = json.loads(_run(argv + ["--format", "json"])[1])
             self.assertEqual(record["items"][0]["path"], "overlays.KEY\n\x1b[2J")
 
+    def test_redirected_json_round_trips_keys_stdout_cannot_encode(self):
+        with tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
+            path = Path("overlay.toml")
+            for encoding, key, encodable in (("cp1252", "キー", False), ("cp1252", "café", True), ("utf-8", "キー", True)):
+                path.write_text(f'[overlays]\n"{key}" = "main"', encoding="utf-8")
+                for fmt in ("json", "text") if encodable else ("json",):
+                    with self.subTest(encoding=encoding, key=key, fmt=fmt), \
+                            io.TextIOWrapper(io.BytesIO(), encoding=encoding, errors="strict") as out:
+                        err = io.StringIO()
+                        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                            code = cli.main(["profiles", "check", "--profile", str(path), "--for", "overlay",
+                                             "--format", fmt])
+                        self.assertEqual(code, output.OK, err.getvalue())
+                        out.seek(0)
+                        text = out.read()
+                        if encodable:
+                            self.assertIn(f"overlays.{key}", text)
+                        if fmt == "json":
+                            self.assertEqual(len(text.splitlines()), 1)
+                            self.assertEqual(json.loads(text)["items"][0]["path"], f"overlays.{key}")
+
     def test_check_inherits_format_unless_overridden(self):
         argv = ["profiles", "--format", "json", "check", "--profile", "astarot", "--for", "overlay"]
         self.assertEqual(json.loads(_run(argv)[1])["target"], "overlay")

@@ -31,7 +31,7 @@ class WatchSummaryTest(unittest.TestCase):
 
     def test_multiple_sources_duplicates_gaps_and_missing_final_headset(self):
         self.record(
-            _hmd(0), _row(0, device_class="controller", pose_valid=False),
+            _hmd(0), _row(0, device_class="controller", pose_valid=False, activity=""),
             _row(0, "overlay", key="app"), _row(0, "frame", key="screen", error=10),
             _hmd(1, activity="standby"), _row(1, "frame", error="unreachable"),
             _row(1, "frame", error="unreachable"), _hmd(1, activity="standby"),
@@ -73,6 +73,7 @@ class WatchSummaryTest(unittest.TestCase):
 
     def test_bad_rows_give_no_partial_summary(self):
         for row in [None, {}, _row(1, "other"), _hmd(-1), _hmd(True), _hmd(1, "false"),
+                    _hmd(1, activity=""), _hmd(1, activity=" \t"),
                     _hmd(0, True), _row(1, device_class="hmd"), _row(1, "frame"),
                     _row(1, "overlay", key=""), _row(1, "overlay", key=" \t"),
                     _row(1, "frame", key=""), _row(1, "frame", key=" \t")]:

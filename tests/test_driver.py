@@ -357,6 +357,25 @@ class CommandsTest(unittest.TestCase):
                 self.assertEqual(_run(["driver", "build", *option])[0], output.OK)
                 build.assert_called_once_with("cargo", None, target)
 
+    def test_driver_build_rejects_a_space_only_target_dir_on_windows(self):
+        for option in (["--target-dir", " "], ["--target-dir=   "]):
+            with self.subTest(option=option), mock.patch.object(host, "WINDOWS", True), \
+                    mock.patch.object(driver, "build", return_value=Path("staged")) as build:
+                code, out, err = _run(["driver", "build", *option])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("--target-dir", err)
+                build.assert_not_called()
+
+    def test_driver_build_passes_on_a_target_dir_the_platform_can_create(self):
+        for windows, option, target in ((True, [], None),
+                                        (True, ["--target-dir", " target"], " target"),
+                                        (True, ["--target-dir", "\u3000"], "\u3000"),
+                                        (False, ["--target-dir", " "], " ")):
+            with self.subTest(windows=windows, option=option), mock.patch.object(host, "WINDOWS", windows), \
+                    mock.patch.object(driver, "build", return_value=Path("staged")) as build:
+                self.assertEqual(_run(["driver", "build", *option])[0], output.OK)
+                build.assert_called_once_with("cargo", None, target)
+
     def test_driver_run_unregisters_even_when_the_command_fails(self):
         calls = []
         with mock.patch.object(driver, "is_registered", side_effect=[False, True]), \

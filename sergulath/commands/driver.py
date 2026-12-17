@@ -23,7 +23,7 @@ import os
 import uuid
 
 from .. import output
-from ..core import driver, registration, settings
+from ..core import driver, host, registration, settings
 from ._run import with_recovery
 
 NAME = "driver"
@@ -78,7 +78,7 @@ def _status_text(record: dict) -> str:
 
 def run(args) -> int:
     if args.action == "build":
-        if args.target_dir == "":
+        if args.target_dir == "" or (host.WINDOWS and args.target_dir and not args.target_dir.strip(" ")):
             output.note("--target-dir must not be empty")
             return output.USAGE
         folder = driver.build(args.cargo, args.toolchain, args.target_dir)

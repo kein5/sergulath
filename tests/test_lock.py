@@ -13,7 +13,7 @@ from unittest import mock
 
 from sergulath import cli, output
 from sergulath.commands import hmd
-from sergulath.core import driver, lock, settings
+from sergulath.core import driver, host, lock, settings
 
 
 def _run(argv):
@@ -321,8 +321,9 @@ class VirtualBeforeTest(unittest.TestCase):
     def test_settings_restore_rejects_an_empty_snapshot_without_using_the_latest(self):
         self.file.write_text(json.dumps({"demo": {"key": "before"}}))
         _, snap = settings.apply({"demo.key": "changed"}, self.file)
+        spaces = (["--snapshot", " "], ["--snapshot=   "]) if host.WINDOWS else ()
         with mock.patch("sergulath.core.steamvr.running_processes", lambda: set()):
-            for option in (["--snapshot", ""], ["--snapshot="]):
+            for option in (["--snapshot", ""], ["--snapshot="], *spaces):
                 with self.subTest(option=option):
                     code, _, err = _run(["settings", "restore", *option])
                     self.assertEqual(code, output.USAGE)

@@ -411,6 +411,14 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(invoke(RUN)[0], 4)
         self.stop.assert_not_called()
 
+    def test_wait_ignores_controller_activity_while_hmd_is_in_standby(self):
+        hmd = watch.DeviceSample("t", 0, 0, "hmd", "-", True, True, "running_ok", "standby")
+        controller = watch.DeviceSample("t", 0, 1, "controller", "left", True, True, "running_ok", "user_interaction")
+        with mock.patch.object(watch, "sample_devices", return_value=[hmd, controller]):
+            code, rows, _ = invoke(["sleep", "wait", "--timeout", "0.001"])
+        self.assertEqual(code, 1)
+        self.assertEqual(rows[-1]["status"], "waiting")
+
     def test_busy_even_in_same_working_folder(self):
         with lock.steamvr("suite run"):
             self.assertEqual(invoke(RUN)[0], 4)

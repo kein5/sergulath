@@ -192,6 +192,22 @@ class AppIsolation(unittest.TestCase):
                 self.assertEqual(config.read_bytes(), b"keep")
         self.spawn.assert_not_called()
 
+    def test_space_only_directory_never_overwrites_the_current_folder(self):
+        self.profile.write_text(APP)
+        self.enterContext(chdir(self.exe.parent))
+        config = Path("config.json")
+        spaces = 2 if host.WINDOWS else 0  # Windows resolves " " to the current folder; POSIX can name a folder " "
+        for value, expected in ((" ", spaces), ("   ", spaces), ("my settings", 0)):
+            with self.subTest(value=value):
+                config.write_bytes(b"keep")
+                self.spawn.reset_mock()
+                code, _ = self.start("--settings-dir", value, "--fresh")
+                self.assertEqual(config.read_bytes(), b"keep")
+                self.assertEqual(code, expected)
+                self.assertEqual(self.spawn.called, expected == 0)
+        self.assertEqual(self.start("--settings-dir", ".", "--fresh")[0], 0)
+        self.assertEqual(json.loads(config.read_bytes()), {"original": True})
+
     def test_file_in_place_of_data_directory_blocks_fresh_config(self):
         self.profile.write_text(APP + DECLARATION)
         self.folder.mkdir()

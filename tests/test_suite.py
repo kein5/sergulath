@@ -106,6 +106,25 @@ class SuiteTest(unittest.TestCase):
                 self.assertIn("--record", err)
                 run.assert_not_called()
 
+    def test_empty_step_command_stops_before_setup(self):
+        self.file.write_text('[suite]\nsetup = [["prepare"]]\n[[case]]\nid = "A"\ntitle = "demo"\nsteps = [{run = []}]\n',
+                             encoding="utf-8")
+        for action in ("list", "plan", "run"):
+            with self.subTest(action=action), mock.patch("subprocess.run") as run:
+                code, out, err = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("bad case file", err)
+                run.assert_not_called()
+
+    def test_empty_string_argument_is_kept(self):
+        check = "import sys; sys.exit(len(sys.argv) != 2 or bool(sys.argv[1]))"
+        self.file.write_text(f'[[case]]\nid = "A"\ntitle = "demo"\n'
+                             f'steps = [{{run = ["{PY}", "-c", "{check}", ""]}}]\n', encoding="utf-8")
+        for action in ("list", "plan", "run"):
+            with self.subTest(action=action):
+                code, _, _ = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
+                self.assertEqual(code, output.OK)
+
     def test_empty_cases_file_is_a_usage_error(self):
         for action in ("list", "plan", "run"):
             with self.subTest(action=action):

@@ -283,6 +283,14 @@ class WatchSummaryTest(unittest.TestCase):
         self.record(dict(_hmd(0), role="-"), _row(0, device_class="controller", role="treadmill"))
         self.assertEqual(_run(self.args)[0], output.OK)
 
+    def test_excessive_json_nesting_gives_no_partial_summary(self):
+        nested = "[" * 1_000_000 + "0" + "]" * 1_000_000
+        row = json.dumps(_hmd(1))[:-1] + ',"extra":' + nested + "}"
+        self.path.write_text(json.dumps(_hmd(0)) + "\n" + row, encoding="utf-8")
+        code, out, err = _run(self.args)
+        self.assertEqual((code, out), (output.USAGE, ""))
+        self.assertIn("line 2", err)
+
     def test_missing_file(self):
         self.assertEqual(_run(self.args)[0], output.FAILED)
 

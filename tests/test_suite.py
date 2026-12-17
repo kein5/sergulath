@@ -699,6 +699,21 @@ steps = [{run = ["other", "private"]}]
                 self.assertNotIn("unavailable", out)
                 self.assertIn("unavailable", _run([*args, "--slow"])[1])
 
+    def test_space_only_command_name_in_plan(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "commands.toml"
+            command = ["suite", "plan", "--cases", str(path)]
+            path.write_text('[suite]\nsetup = [["   ", "private"]]', encoding="utf-8")
+            with mock.patch.object(host, "WINDOWS", True):
+                code, out, err = _run(command)
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertNotIn("private", err)
+                path.write_text('[suite]\nsetup = [["tool name", "   "]]', encoding="utf-8")
+                self.assertEqual(_run(command)[0], output.OK)
+            with mock.patch.object(host, "WINDOWS", False):
+                path.write_text('[suite]\nsetup = [["   "]]', encoding="utf-8")
+                self.assertEqual(_run(command)[0], output.OK)
+
 
 class BundledAstarotSuiteTest(unittest.TestCase):
     def test_astarot_e2e_suite_loads_all_26_cases(self):

@@ -49,7 +49,7 @@ from contextlib import suppress
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import chaperone, driver, settings
+from . import chaperone, driver, host, settings
 
 SLEEP_LIMIT_SECONDS = 2**63 / 1_000_000_000
 
@@ -189,7 +189,8 @@ def validate_plan(suite: Suite) -> None:
         if not isinstance(commands, list):
             raise CaseFileError("expected a list of commands")
         for argv in commands:
-            if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv) or not argv[0]:
+            if (not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv)
+                    or not argv[0] or (host.WINDOWS and not argv[0].strip(" "))):
                 raise CaseFileError("expected a command with a nonempty name and string arguments")
             if any("\0" in arg for arg in argv):
                 raise CaseFileError("a command name or argument contains a NUL character")

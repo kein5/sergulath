@@ -19,7 +19,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .. import output, profiles
-from ..core import frame, overlay, steamvr, watch, watch_summary
+from ..core import frame, host, overlay, steamvr, watch, watch_summary
 
 NAME = "watch"
 HELP = "log headset and controller connection, pose, tracking result and headset activity"
@@ -123,7 +123,7 @@ def run(args) -> int:
     if args.frame and not args.frame_host.strip():
         output.note("--frame-host requires a non-empty address")
         return output.USAGE
-    if args.csv == "":
+    if args.csv == "" or (host.WINDOWS and args.csv and not args.csv.strip(" ")):
         output.note("--csv requires a non-empty path")
         return output.USAGE
     source = None

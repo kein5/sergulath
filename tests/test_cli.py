@@ -106,9 +106,9 @@ class OverlayCommandTest(unittest.TestCase):
 
 
 class CaptionCheckTest(unittest.TestCase):
-    def _check(self, alpha, drawn):
+    def _check(self, alpha, drawn, key="ASTAROT0", argv=("caption", "check")):
         class Overlay(_FakeOverlay):
-            shown = {"ASTAROT0": (True, alpha, 1.0)}
+            shown = {key: (True, alpha, 1.0)}
 
             def getOverlayImageData(self, handle, buf, size):
                 for i in range(3, 16, 4):
@@ -125,7 +125,34 @@ class CaptionCheckTest(unittest.TestCase):
             yield OpenVR
 
         with mock.patch.object(steamvr, "background_client", client):
-            return _run(["caption", "check", "--format", "json"])
+            return _run([*argv, "--format", "json"])
+
+    def test_a_missing_malformed_or_blank_selected_key_is_a_usage_error_before_steamvr(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "myapp.toml"
+            for line, other in (("one", "multi"), ("multi", "one")):
+                for config in ("", "captions = 1", f'[captions]\n{other} = "KEY"', f"[captions]\n{line} = 1",
+                               f'[captions]\n{line} = ""', f'[captions]\n{line} = " \\t"',
+                               f'[captions]\n{line} = "KEY\\u0000"'):
+                    with self.subTest(line=line, config=config), \
+                            mock.patch.object(steamvr, "background_client", side_effect=_fake_client) as client:
+                        path.write_text(config)
+                        code, out, err = _run(["caption", "--profile", str(path), "check", "--line", line])
+                        self.assertEqual(code, output.USAGE, err)
+                        self.assertEqual(out, "")
+                        self.assertIn(f"captions.{line}", err)
+                        client.assert_not_called()
+
+    def test_a_valid_selected_key_is_looked_up_unchanged_whatever_the_other_line_holds(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "myapp.toml"
+            for line, other in (("one", "multi"), ("multi", "one")):
+                with self.subTest(line=line):
+                    path.write_text(f'[captions]\n{line} = " MY KEY "\n{other} = 1')
+                    code, out, err = self._check(alpha=1.0, drawn=True, key=" MY KEY ", argv=[
+                        "caption", "--profile", str(path), "check", "--line", line])
+                    self.assertEqual(code, output.OK, err)
+                    self.assertEqual(json.loads(out)["key"], " MY KEY ")
 
     def test_a_shown_drawn_caption_passes(self):
         code, out, _ = self._check(alpha=1.0, drawn=True)

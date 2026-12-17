@@ -168,6 +168,8 @@ def load(path: Path) -> Suite:
                 raise CaseFileError(f"case {raw['id']} expects a list of integer exit codes")
         if not isinstance(raw.get("unsupported", ""), str):
             raise CaseFileError(f"case {raw['id']} needs a string reason for unsupported")
+        if any(isinstance(step.run, list) and step.run and step.run[0] == "" for step in steps):
+            raise CaseFileError(f"case {raw['id']} has a step with an empty command name")
         if not steps and not raw.get("unsupported") and not raw.get("manual"):
             raise CaseFileError(f"case {raw['id']} has no steps and is not marked unsupported or manual")
         if any(step.run == [] for step in steps):

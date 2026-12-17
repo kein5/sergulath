@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from sergulath import cli, profiles
-from sergulath.core import overlay, steamvr
+from sergulath.core import host, overlay, steamvr
 
 AMBER_RGBA = bytes((212, 161, 98, 255))
 AMBER_BGRA = bytes((98, 161, 212, 255))
@@ -89,7 +89,8 @@ class OverlayPixelsTest(unittest.TestCase):
 
     def test_an_empty_save_directory_is_rejected_before_the_profile_and_steamvr(self):
         openvr = SimpleNamespace(IVROverlay=lambda: FakeOverlay({"ASTAROT0": AMBER_RGBA}))
-        for save in (["--save", ""], ["--save="]):
+        spaces = (["--save", " "], ["--save", "   "]) if host.WINDOWS else ()
+        for save in (["--save", ""], ["--save="], *spaces):
             with self.subTest(save=save), \
                     mock.patch.object(profiles, "load", wraps=profiles.load) as load, \
                     mock.patch.object(steamvr, "background_client",

@@ -125,6 +125,21 @@ class SuiteTest(unittest.TestCase):
                 code, _, _ = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
                 self.assertEqual(code, output.OK)
 
+    def test_embedded_nul_in_a_step_stops_every_action_before_setup(self):
+        def child(argv, **kwargs):
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        for argv in (["to\x00ol"], ["tool", "private\x00value"]):
+            self.file.write_text('[suite]\nsetup = [["prepare"]]\n[[case]]\nid = "A"\ntitle = "first"\n'
+                                 'steps = [{run = ["check"]}]\n[[case]]\nid = "B"\ntitle = "probe"\n'
+                                 f'steps = [{{run = {json.dumps(argv)}}}]\n', encoding="utf-8")
+            for action in (["list"], ["plan"], ["run"], ["run", "--only", "A"]):
+                with self.subTest(argv=argv, action=action), mock.patch("subprocess.run", side_effect=child) as run:
+                    code, out, err = _run(["suite", *action, "--cases", str(self.file)])
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertNotIn("private", err)
+                    run.assert_not_called()
+
     def test_empty_cases_file_is_a_usage_error(self):
         for action in ("list", "plan", "run"):
             with self.subTest(action=action):

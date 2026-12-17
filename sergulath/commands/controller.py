@@ -7,6 +7,8 @@
                                             Place it, in the standing universe apps read (metres;
                                             y up, -z forward). It points along its -z.
   controller button --hand H --button trigger|grip|menu|system --state down|up|click [--hold S]
+                                            Press or release a button. A click holds it for S seconds
+                                            (finite and non-negative, default 0.3).
   controller dashboard status|close          SteamVR's dashboard. While it is open (SteamVR opens it
                                             when no game runs) apps get no buttons; close presses the
                                             virtual system button, which toggles it.
@@ -19,6 +21,7 @@ Positions are checked by reading the controller back through OpenVR, as an app w
 
 from __future__ import annotations
 
+import math
 import time
 
 from .. import output
@@ -56,7 +59,8 @@ def add_arguments(parser) -> None:
     _hand(button)
     button.add_argument("--button", choices=("trigger", "grip", "menu", "system"), required=True)
     button.add_argument("--state", choices=("down", "up", "click"), default="click")
-    button.add_argument("--hold", type=float, default=0.3, help="seconds a click holds the button (default 0.3)")
+    button.add_argument("--hold", type=float, default=0.3,
+                        help="seconds a click holds the button, finite and non-negative (default 0.3)")
     output.add_format(button)
     dash = sub.add_parser("dashboard", help="SteamVR's dashboard: while it is open, apps get no buttons")
     dash.add_argument("dashboard_action", choices=("status", "close"), help="status (read-only) or close it")
@@ -158,6 +162,9 @@ def run(args) -> int:
         return output.USAGE
     if args.action == "pose" and args.show and (args.look_at or args.rotation):
         output.note(f"{'--look-at' if args.look_at else '--rotation'} requires --position; --show sets the orientation itself")
+        return output.USAGE
+    if args.action == "button" and args.state == "click" and (not math.isfinite(args.hold) or args.hold < 0):
+        output.note("--hold must be finite and non-negative")
         return output.USAGE
     if not (args.action == "dashboard" and args.dashboard_action == "status"):
         driver.require_supported()

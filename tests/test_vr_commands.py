@@ -113,6 +113,20 @@ class ControllerTest(unittest.TestCase):
         steamvr.background_client.assert_not_called()
         self.driver.set_pose.assert_not_called()
 
+    def test_show_rejects_an_orientation_before_connecting(self):
+        for option in (["--look-at", "1", "0", "0"], ["--rotation", "0", "0", "1", "0"]):
+            with self.subTest(option=option[0]), \
+                    mock.patch.object(controller, "_holding_to_show", return_value=controller.aim.IDENTITY):
+                self.driver.reset_mock()
+                steamvr.background_client.reset_mock()
+                self.driver.read_pose.return_value = controller.aim.IDENTITY
+                code, out, err = _run(["controller", "pose", "--hand", "left", "--show", "key", *option])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn(option[0], err)
+                self.assertIn("--position", err)
+                self.assertEqual(self.driver.mock_calls, [])
+                steamvr.background_client.assert_not_called()
+
     def test_show_without_a_head_pose_does_not_move_the_hand(self):
         self.vr.k_unTrackedDeviceIndex_Hmd = 0
         self.vr.VRSystem.return_value.getDeviceToAbsoluteTrackingPose.return_value = [mock.Mock(bPoseIsValid=False)]

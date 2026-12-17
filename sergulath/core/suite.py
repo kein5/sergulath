@@ -263,6 +263,10 @@ def lookup(record: dict, key: str):
     return value
 
 
+def equal(a, b) -> bool:
+    return isinstance(a, bool) == isinstance(b, bool) and a == b
+
+
 def _ordered(compare):
     # Python orders `true > 0`; a suite comparing a boolean with a number is a mistake, not a match.
     return lambda a, b: isinstance(a, bool) == isinstance(b, bool) and compare(a, b)
@@ -270,7 +274,7 @@ def _ordered(compare):
 
 OPS = {"gt": _ordered(lambda a, b: a > b), "ge": _ordered(lambda a, b: a >= b),
        "lt": _ordered(lambda a, b: a < b), "le": _ordered(lambda a, b: a <= b),
-       "ne": lambda a, b: a != b, "eq": lambda a, b: a == b}
+       "ne": lambda a, b: not equal(a, b), "eq": equal}
 
 
 def matches(value, want) -> bool:
@@ -288,7 +292,7 @@ def matches(value, want) -> bool:
             except TypeError:
                 return False
         return True
-    return value == want
+    return equal(value, want)
 
 
 def _unique_keys(pairs: list) -> dict:

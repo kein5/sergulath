@@ -191,6 +191,8 @@ def load(path: Path) -> Suite:
             raise CaseFileError(f"case {case.id} has a phase that is not a string")
         if case.phase and case.phase not in phases:
             raise CaseFileError(f"case {case.id} names an unknown phase {case.phase!r}")
+        if any(step.run == [] for step in case.steps):
+            raise CaseFileError(f"case {case.id} has a step with an empty run command")
         if not all(type(step.wait) in (int, float) and 0 <= step.wait < SLEEP_LIMIT_SECONDS
                    for step in case.steps):
             raise CaseFileError(f"case {case.id} expects step wait in seconds from 0 to below {SLEEP_LIMIT_SECONDS}")

@@ -19,7 +19,7 @@ import math
 from pathlib import Path
 
 from .. import output, profiles
-from ..core import driver, overlay, press, steamvr
+from ..core import driver, host, overlay, press, steamvr
 
 NAME = "overlay"
 HELP = "list an app's overlays (found, shown, alpha, width, placement), or press a spot on one"
@@ -121,7 +121,7 @@ def run(args) -> int:
     if getattr(args, "action", None) == "press":
         driver.require_supported()
         return _press(args)
-    if args.save == "":
+    if args.save == "" or (host.WINDOWS and args.save and not args.save.strip(" ")):
         output.note("--save must not be empty")
         return output.USAGE
     profile = profiles.load(args.profile)

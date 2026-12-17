@@ -16,6 +16,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `overlay press --distance` now requires a finite, positive distance in metres. Invalid values exit 2 before connecting to SteamVR.
 
+- `steamvr wait` now exits 2 for a negative or non-finite `--timeout`. A timeout of zero still exits 1 immediately.
+
 - `frame overlays` now exits 3 for headset OpenVR initialization errors and 4 for interface errors. Exit 1 still means no overlay was found. Custom suite steps that matched these errors with `unsupported_when` now fail by default. See [troubleshooting](docs/troubleshooting.md#frame-overlays-cannot-reach-the-headset).
 
 - `suite run` now exits 2 before setup if `--record` receives an empty directory name.

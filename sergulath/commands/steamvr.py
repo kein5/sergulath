@@ -38,7 +38,7 @@ def add_arguments(parser) -> None:
     output.add_format(start)
     wait = sub.add_parser("wait", help="wait for the headset")
     wait.add_argument("--until", choices=("connected", "tracking"), default="connected")
-    wait.add_argument("--timeout", type=float, default=60.0, help="seconds (default 60)")
+    wait.add_argument("--timeout", type=float, default=60.0, help="seconds, finite and 0 or more (default 60)")
     output.add_format(wait)
     stop = sub.add_parser("stop", help="quit SteamVR")
     output.add_format(stop)
@@ -64,6 +64,9 @@ def _headset(openvr) -> watch.DeviceSample | None:
 
 
 def _wait(args) -> int:
+    if not math.isfinite(args.timeout) or args.timeout < 0:
+        output.note("--timeout must be finite and 0 or more")
+        return output.USAGE
     deadline = time.monotonic() + args.timeout
     last = None
     while time.monotonic() < deadline:

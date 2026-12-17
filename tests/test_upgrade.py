@@ -172,6 +172,27 @@ class UpgradeFlowTest(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertIn("no release newer than 0.6.0", result.reason)
 
+    def test_unusable_local_base_preserves_previous_install(self):
+        profile = profiles.load("astarot")
+        for source in ("missing.zip", "work/install", "work/install/old.zip"):
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as root:
+                root = Path(root)
+                install = root / "work" / "install"
+                install.mkdir(parents=True)
+                marker = install / "keep"
+                marker.write_bytes(b"original")
+                _make_package_zip(install / "old.zip", "0.6.0")
+                target = _make_package_zip(root / "new.zip", "0.6.1-beta.1")
+                result = upgrade.run_upgrade_check(
+                    profile=profile,
+                    work_dir=root / "work",
+                    from_path=root / source,
+                    to_path=target,
+                )
+                self.assertEqual(result.status, "fail")
+                self.assertTrue(marker.is_file(), "the previous install was deleted")
+                self.assertEqual(marker.read_bytes(), b"original")
+
     def test_local_zip_upgrade_passes_end_to_end(self):
         profile = profiles.load("astarot")
         boots = []

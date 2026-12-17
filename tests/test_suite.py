@@ -117,6 +117,15 @@ class SuiteTest(unittest.TestCase):
         self.assertTrue(all(r.status == suite.ERROR for r in results))
         self.assertTrue((self.root / "t.txt").exists())
 
+    def test_non_table_suite_is_a_case_file_error(self):
+        self.file.write_text('suite = "sample"\n', encoding="utf-8")
+        for action in ("list", "run"):
+            with self.subTest(action=action):
+                code, out, err = _run(["suite", action, "--cases", str(self.file)])
+                self.assertEqual(code, output.USAGE)
+                self.assertEqual(out, "")
+                self.assertIn("suite", err)
+
     def run_cleanup(self, exits, *, strict=True, second_case=False):
         cases = """
 [suite]

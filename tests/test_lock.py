@@ -237,6 +237,18 @@ class LeaseTest(unittest.TestCase):
         self.assertIsNone(lock.read())
         self.assertTrue(snapshot.exists())
 
+    def test_release_rejects_an_empty_lease_id(self):
+        snapshot = Path(self.dir.name) / "settings.json"
+        snapshot.touch()
+        lock.hold("settings", snapshot)
+        before = lock.read()
+        for empty in (["--lease-id", ""], ["--lease-id="]):
+            with self.subTest(args=empty):
+                code, out, err = _run(["lock", "release", "--force", *empty])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("--lease-id", err)
+                self.assertEqual(lock.read(), before)
+
     def test_release_needs_force(self):
         self._other_live_process()
         self.assertEqual(_run(["lock", "release"])[0], output.USAGE)

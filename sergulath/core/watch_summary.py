@@ -42,6 +42,8 @@ def _row(line: str) -> dict:
     if not isinstance(row, dict) or row.get("source") not in ("steamvr", "overlay", "frame"):
         raise ValueError("expected a watch record with source steamvr, overlay or frame")
     number, when = row.get("sample"), row.get("time")
+    if row["source"] == "frame" and "key" in row and not isinstance(row.get("found", False), bool):
+        raise ValueError("expected boolean found for a Frame overlay")
     if type(number) is not int or number < 0:
         raise ValueError("expected a non-negative integer sample")
     # With no devices, watch emits auxiliary rows with sample 0 and an empty time.

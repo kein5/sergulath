@@ -117,6 +117,8 @@ Listing overlays with `overlay` is read-only. `overlay press` can send controlle
 
 For each run of consecutive HMD samples with `pose_valid=false`, the summary shows the first and last sample numbers and times. It checks every number from 0 through the highest number recorded by any source. A number with no HMD row counts as a missing sample and ends the run. The summary cannot tell how many samples are missing at the end if all their rows are absent.
 
+If HMD rows share a sample number, the summary counts them once when `time`, `pose_valid`, and `activity` match. If any of these fields differ, `watch summary` reports the conflicting line and exits with code 2.
+
 When no devices are present, live `watch` assigns sample number 0 and an empty time to the auxiliary rows. Repeated rounds then share the same number.
 
 The summary counts standby and Frame probe failures (SSH, initialization or interface errors) separately, each at most once per sample number. A missing individual overlay doesn't count as a probe failure. The summary draws no conclusions about cause when events coincide.

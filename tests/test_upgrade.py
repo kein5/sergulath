@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import itertools
 import json
 import io as _io
 import os
@@ -394,8 +395,8 @@ class UpgradeCommandTest(unittest.TestCase):
                         self.assertIn(option, err)
 
     def test_empty_package_path_is_rejected_before_the_sandbox_install_is_cleared(self):
-        for option in ("--from", "--to"):
-            with self.subTest(option=option), tempfile.TemporaryDirectory() as root, \
+        for option, value in itertools.product(("--from", "--to"), ("", " ", "   ")):
+            with self.subTest(option=option, value=value), tempfile.TemporaryDirectory() as root, \
                     mock.patch.object(host, "WINDOWS", True):
                 root = Path(root)
                 marker = root / "work" / "install" / "keep"
@@ -403,12 +404,22 @@ class UpgradeCommandTest(unittest.TestCase):
                 marker.write_bytes(b"original")
                 (root / "target").mkdir()
                 env = {"SERGULATH_UPGRADE_FROM": str(root / "missing"), "SERGULATH_UPGRADE_TO": str(root / "target")}
-                with mock.patch.dict(os.environ, env):
-                    code, out, err = _run(["upgrade", "check", "--work-dir", str(root / "work"), option, ""])
+                with mock.patch.dict(os.environ, env), contextlib.chdir(root / "target"):
+                    code, out, err = _run(["upgrade", "check", "--work-dir", str(root / "work"), option, value])
                 self.assertEqual(code, output.USAGE, out)
                 self.assertEqual(out, "")
                 self.assertIn(option, err)
                 self.assertEqual(marker.read_bytes(), b"original")
+
+    def test_space_only_package_path_stays_a_file_name_on_linux(self):
+        passed = upgrade.UpgradeResult(status="pass", ok=True)
+        for option, name in (("--from", "from_path"), ("--to", "to_path")):
+            with self.subTest(option=option), mock.patch.object(host, "WINDOWS", False), \
+                    mock.patch.object(host, "LINUX", True), \
+                    mock.patch.object(upgrade, "run_upgrade_check", return_value=passed) as check:
+                code, _, err = _run(["upgrade", "check", "--work-dir", "work", option, " "])
+                self.assertEqual(code, output.OK, err)
+                self.assertEqual(check.call_args.kwargs[name], Path(" "))
 
     def test_environment_package_paths_apply_only_when_the_option_is_omitted(self):
         for option, missing in ((None, "env-old"), ("--from", "cli-old"), ("--to", "cli-new")):

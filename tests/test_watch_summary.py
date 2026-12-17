@@ -114,10 +114,13 @@ class WatchSummaryTest(unittest.TestCase):
                 self.assertIn("line 2", err)
 
     def test_no_headset(self):
-        self.record(_row(0, "frame", init_error=1), _row(1, "frame", interface_error=2))
+        self.record(
+            _row(0, "frame", init_error=1), _row(1, "frame", interface_error=2),
+            _row(2, "frame", init_error=1), _row(2, "frame", interface_error=2),
+        )
         code, out, _ = _run(self.args)
         self.assertEqual(code, output.NOT_MET)
-        self.assertIn("Frame errors=2", out)
+        self.assertIn("Frame errors=3", out)
         self.record()
         self.assertEqual(_run(self.args)[0], output.NOT_MET)
 

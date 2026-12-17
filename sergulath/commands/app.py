@@ -140,6 +140,9 @@ def run(args) -> int:
     if args.action == "press" and (not math.isfinite(args.timeout) or args.timeout < 0):
         output.note("--timeout must be finite and 0 or more")
         return output.USAGE
+    if args.action == "type" and "" in args.then:
+        output.note("--then requires a non-empty NAME")
+        return output.USAGE
     if args.action in ("press", "type", "home"):
         uia.require_supported(f"app {args.action}")
     if args.action == "home":

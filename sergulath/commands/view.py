@@ -224,7 +224,7 @@ def run(args) -> int:
     if args.action == "open" and (not math.isfinite(args.timeout) or args.timeout < 0):
         output.note("--timeout must be finite and non-negative")
         return output.USAGE
-    if args.action == "save" and args.overlay == "":
+    if args.action == "save" and args.overlay is not None and not args.overlay.strip():
         output.note("--overlay requires a non-empty key")
         return output.USAGE
     if args.action != "screenshot":  # before anything changes: open restarts SteamVR, then looks for the window

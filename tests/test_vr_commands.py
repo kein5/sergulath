@@ -107,11 +107,14 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(json.loads(out), {"hand": "left", "position": [1, 2, 3], "seen": None})
 
     def test_show_rejects_an_empty_key_before_connecting(self):
-        code, _, err = _run(["controller", "pose", "--hand", "left", "--show", ""])
-        self.assertEqual(code, output.USAGE)
-        self.assertIn("--show", err)
-        steamvr.background_client.assert_not_called()
-        self.driver.set_pose.assert_not_called()
+        for key in ("", "   ", "\t", "\u3000"):
+            with self.subTest(key=key):
+                code, _, err = _run(["controller", "pose", "--hand", "left", "--show", key])
+                self.assertEqual(code, output.USAGE)
+                self.assertIn("--show", err)
+                self.driver.require_supported.assert_not_called()
+                steamvr.background_client.assert_not_called()
+                self.driver.set_pose.assert_not_called()
 
     def test_show_rejects_an_orientation_before_connecting(self):
         for option in (["--look-at", "1", "0", "0"], ["--rotation", "0", "0", "1", "0"]):

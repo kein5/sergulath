@@ -153,7 +153,7 @@ def _dashboard(args) -> int:
 
 
 def run(args) -> int:
-    if args.action == "pose" and args.show == "":
+    if args.action == "pose" and args.show is not None and not args.show.strip():
         output.note("--show requires a non-empty overlay key")
         return output.USAGE
     if args.action == "pose" and args.show and (args.look_at or args.rotation):

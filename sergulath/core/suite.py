@@ -186,6 +186,11 @@ def load(path: Path) -> Suite:
               for name, p in table.items()}
     if any(not isinstance(step.unsupported_when, dict) for case in cases for step in case.steps):
         raise CaseFileError("expected a table for step unsupported_when")
+    lists = {f"suite.{key}": head.get(key, []) for key in ("setup", "teardown", "reset")}
+    lists |= {f"phase.{name}.{key}": getattr(p, key) for name, p in phases.items() for key in ("setup", "teardown")}
+    for where, commands in lists.items():
+        if not isinstance(commands, list):
+            raise CaseFileError(f"{where} must be an array of commands")
     for case in cases:
         if any(not isinstance(step.json, dict) for step in case.steps):
             raise CaseFileError(f"case {case.id} expects a table for step json")

@@ -298,10 +298,14 @@ def _unique_keys(pairs: list) -> dict:
     return record
 
 
+def _invalid_constant(value: str):
+    raise ValueError(f"invalid JSON constant {value}")
+
+
 def json_find(stdout: str, wanted: dict) -> dict | None:
     for line in stdout.split("\n"):
         try:
-            record = json.loads(line, object_pairs_hook=_unique_keys)
+            record = json.loads(line, object_pairs_hook=_unique_keys, parse_constant=_invalid_constant)
         except (ValueError, RecursionError):
             continue
         if isinstance(record, dict) and all(matches(lookup(record, k), v) for k, v in wanted.items()):

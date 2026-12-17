@@ -139,6 +139,8 @@ def load(path: Path) -> Suite:
         if raw["id"] in seen:
             raise CaseFileError(f"case id {raw['id']} appears twice")
         seen.add(raw["id"])
+        if not isinstance(raw.get("stop_on_failure", False), bool):
+            raise CaseFileError(f"case {raw['id']} needs true or false for stop_on_failure")
         steps = [Step(**step) for step in raw.get("steps", [])]
         for step in steps:
             if not isinstance(step.exit, list) or not all(type(code) is int for code in step.exit):

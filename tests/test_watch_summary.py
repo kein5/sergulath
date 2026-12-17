@@ -50,6 +50,14 @@ class WatchSummaryTest(unittest.TestCase):
         self.assertEqual(totals, dict(source="summary", hmd_samples=6, missing_hmd=3,
                                       standby=2, frame_errors=1, invalid_runs=4))
 
+    def test_bad_controller_pose_flag_gives_no_partial_summary(self):
+        for value in ("false", 1, None):
+            with self.subTest(value=value):
+                self.record(_hmd(0), _row(9, device_class="controller", pose_valid=value))
+                code, out, err = _run(self.args)
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("line 2", err)
+
     def test_leading_gap_and_invalid_run_at_eof_without_newline(self):
         self.record(_hmd(2), _hmd(3))
         code, out, _ = _run(self.args)

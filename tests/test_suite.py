@@ -359,6 +359,17 @@ steps = [{{ run = {say("C")} }}]
             self.assertEqual(results[0].status, "fail")
             self.assertIn("reset after X", problem)
 
+    def test_non_string_phases_are_usage_errors(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "cases.toml"
+            for phase in ("false", "[]"):
+                path.write_text(f'[[case]]\nid = "X"\ntitle = "x"\nphase = {phase}\nmanual = "m"\n', encoding="utf-8")
+                for command in ("list", "run"):
+                    with self.subTest(phase=phase, command=command):
+                        code, out, _ = _run(["suite", command, "--cases", str(path)])
+                        self.assertEqual(code, output.USAGE)
+                        self.assertEqual(out, "")
+
     def test_an_unknown_phase_is_a_bad_file(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "cases.toml"

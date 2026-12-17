@@ -253,6 +253,8 @@ def _start(args) -> int:
             raise ValueError("--verify-isolation requires --require-isolation and --fresh")
         if not args.settings_dir and (args.require_isolation or args.fresh or args.set):
             raise ValueError("--require-isolation, --fresh and --set need --settings-dir: the user's own settings are never written")
+        if host.WINDOWS and args.settings_dir and not args.settings_dir.strip(" "):
+            raise ValueError("--settings-dir must not contain only spaces")
         if args.settings_dir == "" or args.exe == "" or not math.isfinite(args.wait) or args.wait < 0:
             raise ValueError("expected non-empty paths and a finite non-negative --wait")
         if host.WINDOWS and args.exe and not args.exe.strip(" "):

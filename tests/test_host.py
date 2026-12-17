@@ -305,6 +305,13 @@ class SuiteCountsOsUnsupportedApartTest(unittest.TestCase):
         self.assertTrue(result.unsupported)
         self.assertEqual(result.why, "audio needs Windows")
 
+    def test_an_unsupported_line_with_bare_nan_still_fails(self):
+        line = '{"status": "unsupported", "unsupported_on": "Linux", "x": NaN}'
+        step = suite.Step(run=[sys.executable, "-c", f"import sys; print({line!r}); sys.exit(1)"])
+        result = suite.run_step(step)
+        self.assertFalse(result.unsupported)
+        self.assertFalse(result.ok)
+
     def test_a_plain_exit_1_still_fails(self):
         step = suite.Step(run=[sys.executable, "-c", "import sys; sys.exit(1)"])
         result = suite.run_step(step)

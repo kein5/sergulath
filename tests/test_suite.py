@@ -433,6 +433,21 @@ class SuitePlanTest(unittest.TestCase):
                          [("setup", "sample start"), ("case", None), ("teardown", "sample stop")])
         self.assertEqual(rows[-1]["planned"], 1)
 
+    def test_rejects_non_boolean_stop_on_failure(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "cases.toml"
+            for value in ('"false"', "0"):
+                with self.subTest(value=value):
+                    path.write_text(f"""[[case]]
+id = "A"
+title = "A"
+stop_on_failure = {value}
+steps = [{{run = ["example"]}}]
+""", encoding="utf-8")
+                    code, out, _ = _run(["suite", "plan", "--cases", str(path)])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+
     def test_file_order_and_one_virtual_phase(self):
         rows, _ = self.plan("--only", "E16", "--only", "E08", "--only", "E08")
         self.assertEqual([r["id"] for r in rows if r["source"] == "case"], ["E08", "E16"])

@@ -69,6 +69,15 @@ class WatchSummaryTest(unittest.TestCase):
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("line 2", err)
 
+    def test_out_of_order_samples_form_one_invalid_run(self):
+        self.record(_hmd(10), _hmd(8), _hmd(9))
+        code, out, _ = _run(self.args + ["--format", "json"])
+        self.assertEqual(code, output.OK)
+        run, totals = map(json.loads, out.splitlines())
+        self.assertEqual(run, dict(source="invalid_pose", start_sample=8, end_sample=10,
+                                   start_time="t8", end_time="t10"))
+        self.assertEqual(totals["missing_hmd"], 8)
+
     def test_leading_gap_and_invalid_run_at_eof_without_newline(self):
         self.record(_hmd(2), _hmd(3))
         code, out, _ = _run(self.args)

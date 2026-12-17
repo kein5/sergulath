@@ -196,6 +196,8 @@ def load(path: Path) -> Suite:
         if not isinstance(commands, list):
             raise CaseFileError(f"{where} must be an array of commands")
         for argv in commands:
+            if isinstance(argv, list) and not all(isinstance(arg, str) for arg in argv):
+                raise CaseFileError("expected strings for hook command names and arguments")
             if isinstance(argv, list) and argv and argv[0] == "":
                 raise CaseFileError("a setup, teardown or reset command has an empty name")
             if argv == []:

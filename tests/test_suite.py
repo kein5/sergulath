@@ -475,6 +475,19 @@ class MatchTest(unittest.TestCase):
                 self.assertTrue(suite.json_matches(out, {key: want}))
 
 
+class RunStepTimeoutTest(unittest.TestCase):
+    def test_timeout_message_keeps_the_configured_seconds(self):
+        cases = [(0.05, "0.05"), (0.125, "0.125"), (1.5, "1.5"), (1234567.5, "1234567.5"), (1.0, "1"), (1, "1")]
+        for timeout, shown in cases:
+            with self.subTest(timeout=timeout):
+                expired = subprocess.TimeoutExpired(["sleep"], timeout)
+                with mock.patch.object(suite.subprocess, "run", side_effect=expired) as run:
+                    result = suite.run_step(suite.Step(run=["sleep"], timeout=timeout))
+                self.assertEqual(run.call_args.kwargs["timeout"], timeout)
+                self.assertFalse(result.ok)
+                self.assertEqual(result.why, f"timed out after {shown} s")
+
+
 class PhaseTest(unittest.TestCase):
     def test_a_phase_wraps_its_cases_once_and_tears_down_after_a_failure(self):
         with tempfile.TemporaryDirectory() as root:

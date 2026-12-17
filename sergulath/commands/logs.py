@@ -145,7 +145,8 @@ def run(args) -> int:
         logs.append(_read(log_path, since, "app"))
     lines = merge(*logs)
     if args.grep:
-        lines = [line for line in lines if args.grep.lower() in line.text.lower()]
+        wanted = args.grep.casefold()
+        lines = [line for line in lines if wanted in line.text.casefold()]
     for line in lines:
         output.emit({"time": line.when.isoformat(timespec="milliseconds"), "source": line.source, "text": line.text},
                     f"{line.when.isoformat(timespec='milliseconds')} {line.source:<12} {line.text}", args.format)

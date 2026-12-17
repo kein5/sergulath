@@ -95,6 +95,15 @@ class SuiteTest(unittest.TestCase):
         self.assertEqual(code, output.OK)
         self.assertIn("1 passed, 0 failed", out)
 
+    def test_list_rejects_a_bad_group_before_printing_any_cases(self):
+        for group in ("[]", "42"):
+            with self.subTest(group=group):
+                cases = CASES.replace('group = "b"', f"group = {group}")
+                self.file.write_text(cases, encoding="utf-8")
+                code, out, _ = _run(["suite", "list", "--cases", str(self.file)])
+                self.assertEqual(code, output.USAGE)
+                self.assertEqual(out, "")
+
     def test_a_failed_setup_marks_every_case_and_still_tears_down(self):
         bad = CASES.replace("print('setup')", "raise SystemExit(5)").replace("TEARDOWN", str(self.root / "t.txt").replace("\\", "\\\\"))
         self.file.write_text(bad, encoding="utf-8")

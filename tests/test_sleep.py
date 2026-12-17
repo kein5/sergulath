@@ -96,6 +96,7 @@ class SleepTest(unittest.TestCase):
             code, rows, _ = invoke(["sleep", "run", "--restart", "--duration", "90", "--keep-rendering"])
         self.assertEqual(code, 4)
         self.assertTrue(rows[-1]["restored"])
+        self.assertEqual(rows[0]["duration"], 90)
         self.assertEqual(len(rows[0]["changes"]), 1)
         self.assertEqual(settings.read(), self.original)
         self.assertEqual(self.start.call_count, 2)

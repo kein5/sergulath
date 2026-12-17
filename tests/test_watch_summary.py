@@ -91,6 +91,15 @@ class WatchSummaryTest(unittest.TestCase):
                 self.assertIn("line 2", err)
                 self.assertNotIn(unsafe, err)
 
+    def test_duplicate_fields_give_no_partial_summary(self):
+        for extra in ['"pose_valid":true', '"sample":1', r'"pose\u005fvalid":true']:
+            with self.subTest(extra=extra):
+                row = json.dumps(_hmd(1))[:-1] + "," + extra + "}"
+                self.path.write_text(json.dumps(_hmd(0)) + "\n" + row, encoding="utf-8")
+                code, out, err = _run(self.args)
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("line 2", err)
+
     def test_truncated_json_and_invalid_encoding(self):
         for tail in [b'{"source":', b'\xff']:
             self.path.write_bytes(json.dumps(_hmd(0)).encode() + b"\n" + tail)

@@ -189,6 +189,19 @@ class SoakCommandTest(unittest.TestCase):
                     self.assertEqual((code, out, csv_path.exists()), (output.USAGE, "", False))
                     self.assertIn("--pid", err)
 
+    def test_explicit_pid_needs_no_profile_process(self):
+        mem = soak.ProcessMemory(42, True, 1, 100.0, 110.0, 100.0, 110.0)
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(soak, "sample_process_tree", lambda pid: mem if pid == 42 else None):
+            profile = Path(root) / "custom.toml"
+            for table in ("[app]", "[overlays]"):
+                with self.subTest(table=table):
+                    profile.write_text(table, encoding="utf-8")
+                    code, out, err = _run(["soak", "--profile", str(profile), "--pid", "42",
+                                           "--duration", "0", "--format", "json"])
+                    self.assertEqual(code, output.OK, err)
+                    self.assertEqual(json.loads(out.splitlines()[-1])["pid"], 42)
+
     def test_smallest_positive_pid_is_sampled(self):
         mem = soak.ProcessMemory(1, True, 1, 100.0, 110.0, 100.0, 110.0)
         with mock.patch.object(soak, "sample_process_tree", lambda pid: mem if pid == 1 else None):

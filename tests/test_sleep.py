@@ -387,6 +387,14 @@ class SleepTest(unittest.TestCase):
         self.assertIn("expected 300", err)
         self.assertEqual(len(settings.pending()), 1)
 
+    def test_wait_accepts_active_hmd_when_controller_pose_is_invalid(self):
+        hmd = watch.DeviceSample("t", 0, 0, "hmd", "-", True, True, "running_ok", "user_interaction")
+        controller = watch.DeviceSample("t", 0, 1, "controller", "left", True, False, "running_out_of_range", "")
+        with mock.patch.object(watch, "sample_devices", return_value=[hmd, controller]):
+            code, rows, _ = invoke(["sleep", "wait", "--timeout", "0.001"])
+        self.assertEqual(code, 0)
+        self.assertEqual(rows[0]["status"], "active")
+
     def test_virtual_and_pending_refused(self):
         settings.write({"steamvr": {"forcedDriver": "null"}}, self.path)
         self.assertIn("virtual headset", invoke(RUN)[2])

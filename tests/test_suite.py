@@ -231,6 +231,17 @@ steps = [{run = ["next"]}]
 
 
 class MatchTest(unittest.TestCase):
+    def test_present_only_takes_booleans(self):
+        out = json.dumps({"found": 1})
+        self.assertTrue(suite.json_matches(out, {"found": {"present": True}}))
+        self.assertFalse(suite.json_matches(out, {"found": {"present": False}}))
+        self.assertTrue(suite.json_matches(out, {"missing": {"present": False}}))
+        self.assertFalse(suite.json_matches(out, {"missing": {"present": True}}))
+        for want in ("false", "true", 1, 0):
+            for key in ("found", "missing"):
+                with self.subTest(want=want, key=key):
+                    self.assertFalse(suite.json_matches(out, {key: {"present": want}}))
+
     def test_comparisons_and_presence(self):
         out = json.dumps({"drawn_px": 5, "placement": {"device": "hmd", "offset_distance_m": 0.27}, "version": None})
         self.assertTrue(suite.json_matches(out, {"drawn_px": {"gt": 0}, "placement.device": "hmd"}))

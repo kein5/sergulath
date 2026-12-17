@@ -126,6 +126,12 @@ class WatchSummaryTest(unittest.TestCase):
         self.assertEqual(code, output.OK)
         self.assertIn("HMD samples=1", out)
 
+    def test_utf8_record_with_bom(self):
+        self.path.write_text(json.dumps(_hmd(0)), encoding="utf-8-sig")
+        code, out, _ = _run(self.args)
+        self.assertEqual(code, output.OK)
+        self.assertIn("HMD samples=1", out)
+
     def test_unsafe_filename_in_diagnostic(self):
         with mock.patch("sergulath.core.watch_summary.summarize", side_effect=ValueError("bad record")):
             code, out, err = _run(["watch", "summary", "--input", "watch\n\x1b[2J.jsonl"])

@@ -53,7 +53,7 @@ def _row(line: str) -> dict:
         if not (isinstance(row.get("error"), str) or type(row.get("init_error")) is int
                 or type(row.get("interface_error")) is int):
             raise ValueError("expected a Frame overlay or probe error")
-    elif not isinstance(row.get("key"), str):
+    elif not isinstance(row.get("key"), str) or not row["key"].strip():
         raise ValueError("expected an overlay key")
     return row
 

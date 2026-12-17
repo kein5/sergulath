@@ -5,7 +5,7 @@ import json
 import os
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -158,6 +158,18 @@ class AppIsolation(unittest.TestCase):
         self.exe.unlink()
         self.assertEqual(self.start(*self.directory, "--fresh")[0], 4)
         self.assertFalse((self.folder / "config.json").exists())
+
+    def test_space_only_executable_is_a_usage_error_on_windows(self):
+        self.profile.write_text(APP)
+        self.enterContext(chdir(self.exe.parent))
+        spaces = 2 if host.WINDOWS else 0  # Windows resolves " " to the current folder; POSIX can name a file " "
+        for value, expected in (("", 2), (" ", spaces), ("   ", spaces), ("my app.exe", 0)):
+            with self.subTest(value=value):
+                if expected == 0:
+                    Path(value).touch()
+                self.spawn.reset_mock()
+                self.assertEqual(self.start(*self.directory, "--exe", value)[0], expected)
+                self.assertEqual(self.spawn.called, expected == 0)
 
     def test_shared_config_is_never_overwritten(self):
         self.profile.write_text(APP + DECLARATION)

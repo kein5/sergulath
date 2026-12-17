@@ -56,6 +56,8 @@ SLEEP_LIMIT_SECONDS = 2**63 / 1_000_000_000
 PLANNED = "planned"
 PASS, FAIL, UNSUPPORTED, MANUAL, ERROR, SKIPPED = "pass", "fail", "unsupported", "manual", "error", "skipped"
 
+TIMEOUT_LIMIT_SECONDS = 2**63 / 1_000_000_000
+
 
 @dataclass
 class Step:
@@ -140,6 +142,9 @@ def load(path: Path) -> Suite:
             raise CaseFileError(f"a case needs an id and a title: {raw}")
         if raw["id"] in seen:
             raise CaseFileError(f"case id {raw['id']} appears twice")
+        timeouts = (s["timeout"] for s in raw.get("steps", []) if isinstance(s, dict) and "timeout" in s)
+        if not all(type(t) in (int, float) and 0 < t < TIMEOUT_LIMIT_SECONDS for t in timeouts):
+            raise CaseFileError(f"case {raw['id']} expects step timeout above 0 and below {TIMEOUT_LIMIT_SECONDS} seconds")
         seen.add(raw["id"])
         if not isinstance(raw.get("stop_on_failure", False), bool):
             raise CaseFileError(f"case {raw['id']} needs true or false for stop_on_failure")

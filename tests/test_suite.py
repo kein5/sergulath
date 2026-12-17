@@ -490,6 +490,17 @@ steps = [{{run = ["example"]}}]
                          [("setup", "on"), ("teardown", "off")])
         self.assertEqual([r["scope"] for r in rows if r["source"] == "teardown"], ["phase", "phase", "phase", "suite", "suite"])
 
+    def test_plan_rejects_invalid_step_timeout(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "timeout.toml"
+            for timeout in ("1e100", "true", '"bad"', "false", "nan", "inf", "-1", "0"):
+                with self.subTest(timeout=timeout):
+                    path.write_text('[[case]]\nid = "X"\ntitle = "x"\n'
+                                    f'steps = [{{run = ["check"], timeout = {timeout}}}]\n', encoding="utf-8")
+                    code, out, _ = _run(["suite", "plan", "--cases", str(path)])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+
     def test_rejects_unknown_id_and_record(self):
         self.assertEqual(_run([*self.command, "--only", "missing"])[0], output.USAGE)
         with self.assertRaises(SystemExit) as raised:

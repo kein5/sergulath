@@ -24,7 +24,7 @@ from functools import partial
 from pathlib import Path
 
 from .. import output
-from ..core import driver, lock, settings, steamvr
+from ..core import driver, host, lock, settings, steamvr
 
 NAME = "settings"
 HELP = "show SteamVR settings, change them with a snapshot, and restore them"
@@ -125,7 +125,7 @@ def run(args) -> int:
         if args.timeout is not None and (not args.restart or not math.isfinite(args.timeout) or args.timeout <= 0):
             output.note("--timeout requires --restart and positive finite seconds")
             return output.USAGE
-        if args.snapshot == "":
+        if args.snapshot == "" or (host.WINDOWS and args.snapshot and not args.snapshot.strip(" ")):
             output.note("--snapshot requires a non-empty path")
             return output.USAGE
         snapshot = Path(args.snapshot) if args.snapshot else settings.latest_snapshot()

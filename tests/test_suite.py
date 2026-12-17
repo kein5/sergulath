@@ -538,6 +538,17 @@ steps = [{{ run = {say("C")} }}]
                             encoding="utf-8")
             self.assertEqual(suite.load(path).teardown, [[sys.executable, "-c", "pass", ""]])
 
+    def test_an_empty_hook_executable_is_a_bad_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "cases.toml"
+            for key in ("suite.setup", "suite.teardown", "suite.reset", "phase.p.setup", "phase.p.teardown"):
+                with self.subTest(key=key):
+                    path.write_text(f'{key} = [["tool", ""], ["", "arg"]]', encoding="utf-8")
+                    with self.assertRaises(suite.CaseFileError):
+                        suite.load(path)
+                    path.write_text(f'{key} = [["tool", ""]]', encoding="utf-8")
+                    suite.load(path)
+
 
 class AppStartTest(unittest.TestCase):
     def test_fresh_writes_the_check_settings_and_never_without_a_settings_dir(self):

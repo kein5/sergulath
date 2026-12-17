@@ -83,7 +83,8 @@ class WatchSummaryTest(unittest.TestCase):
                     _hmd(0, True), _row(1, device_class="hmd"), _row(1, "frame"),
                     _row(1, "frame", error=""), _row(1, "frame", error=" \t"),
                     _row(1, "overlay", key=""), _row(1, "overlay", key=" \t"),
-                    _row(1, "frame", key=""), _row(1, "frame", key=" \t")]:
+                    _row(1, "frame", key=""), _row(1, "frame", key=" \t"),
+                    _row(1, "overlay", key="app\0x"), _row(1, "frame", key="app\0x")]:
             with self.subTest(row=row):
                 self.record(_hmd(0), row)
                 code, out, err = _run(self.args)

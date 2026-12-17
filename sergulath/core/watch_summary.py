@@ -48,8 +48,9 @@ def _row(line: str) -> dict:
         if row.get("device_class") not in ("controller", "hmd"):
             raise ValueError("expected a headset or controller")
         if row["device_class"] == "hmd":
-            if not isinstance(row.get("pose_valid"), bool) or not isinstance(row.get("activity"), str):
-                raise ValueError("expected boolean pose_valid and string activity for the headset")
+            if (not isinstance(row.get("pose_valid"), bool) or not isinstance(row.get("activity"), str)
+                    or not row["activity"].strip()):
+                raise ValueError("expected boolean pose_valid and nonblank activity for the headset")
     elif row["source"] == "frame" and "key" not in row:
         if not (isinstance(row.get("error"), str) or type(row.get("init_error")) is int
                 or type(row.get("interface_error")) is int):

@@ -311,6 +311,15 @@ class SuiteCountsOsUnsupportedApartTest(unittest.TestCase):
         self.assertFalse(result.unsupported)
         self.assertFalse(result.ok)
 
+    def test_exit_1_with_a_malformed_unsupported_on_still_fails(self):
+        for platform in ("   ", 1, ["Linux"]):
+            with self.subTest(unsupported_on=platform):
+                record = {"status": "unsupported", "unsupported_on": platform, "reason": "probe"}
+                step = suite.Step(run=[sys.executable, "-c", f"import sys; print({json.dumps(json.dumps(record))}); sys.exit(1)"])
+                result = suite.run_step(step)
+                self.assertFalse(result.unsupported)
+                self.assertFalse(result.ok)
+
 
 if __name__ == "__main__":
     unittest.main()

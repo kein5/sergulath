@@ -1,5 +1,6 @@
 """settings (snapshot and restore) and logs (one timeline), without SteamVR."""
 
+import contextlib
 import json
 import tempfile
 import unittest
@@ -193,6 +194,29 @@ class LogCommandTest(unittest.TestCase):
             code, out, _ = _run(["logs", "--source", "app", "--minutes", "0"])
         self.assertEqual(code, 0)
         self.assertIn("started", out)
+
+    def test_malformed_legacy_log_is_a_usage_error_when_the_fallback_is_needed(self):
+        profile = self.root / "profile.toml"
+        (self.root / "o").write_bytes(b"2026-11-22 23:05:09,000 UTC unrelated\n")
+        (self.root / "old.log").write_bytes(b"2026-11-22 23:05:09,000 UTC legacy\n")
+
+        def run(legacy_log):
+            profile.write_text(f'[app]\nlog = "new.log"\nlegacy_log = {legacy_log}\n', encoding="utf-8")
+            with contextlib.chdir(self.root):
+                return _run(["logs", "--source", "app", "--minutes", "0", "--profile", str(profile)])
+
+        for legacy_log in ('"old.log"', "[1]", '["old.log", 1]', "1"):
+            with self.subTest(legacy_log=legacy_log):
+                code, out, err = run(legacy_log)
+                self.assertEqual((code, out), (output.USAGE, ""), err)
+                self.assertIn("app.legacy_log", err)
+        code, out, err = run('["old.log"]')
+        self.assertEqual((code, err), (output.OK, ""))
+        self.assertIn("legacy", out)
+        (self.root / "new.log").write_bytes(b"2026-11-22 23:05:09,000 UTC primary\n")
+        code, out, err = run('"old.log"')
+        self.assertEqual((code, err), (output.OK, ""))
+        self.assertIn("primary", out)
 
     def test_missing_source_has_no_output_and_reports_unmet(self):
         code, out, err = _run(["logs", "--source", "vrserver"])

@@ -115,6 +115,15 @@ class WatchSummaryTest(unittest.TestCase):
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("line 2", err)
 
+    def test_blank_lines_give_no_partial_summary(self):
+        for blank in ["", " \t"]:
+            with self.subTest(blank=blank):
+                lines = [json.dumps(_hmd(0)), json.dumps(_hmd(1)), blank, json.dumps(_hmd(2))]
+                self.path.write_text("\n".join(lines), encoding="utf-8")
+                code, out, err = _run(self.args + ["--format", "json"])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("line 3", err)
+
     def test_truncated_json_and_invalid_encoding(self):
         for tail in [b'{"source":', b'\xff']:
             self.path.write_bytes(json.dumps(_hmd(0)).encode() + b"\n" + tail)

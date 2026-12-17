@@ -118,6 +118,9 @@ def run(args) -> int:
     if getattr(args, "action", None) == "press":
         driver.require_supported()
         return _press(args)
+    if args.save == "":
+        output.note("--save must not be empty")
+        return output.USAGE
     profile = profiles.load(args.profile)
     labels = profile.get("legacy_overlays" if args.legacy else "overlays", {})
     keys = args.key or list(labels)

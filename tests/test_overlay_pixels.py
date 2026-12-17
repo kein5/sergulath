@@ -87,6 +87,22 @@ class OverlayPixelsTest(unittest.TestCase):
     def test_the_byte_order_can_be_forced(self):
         self.assertEqual(self._save(["--pixels", "rgba"]), (AMBER_RGBA, AMBER_BGRA))
 
+    def test_an_empty_save_directory_is_rejected_before_the_profile_and_steamvr(self):
+        openvr = SimpleNamespace(IVROverlay=lambda: FakeOverlay({"ASTAROT0": AMBER_RGBA}))
+        for save in (["--save", ""], ["--save="]):
+            with self.subTest(save=save), \
+                    mock.patch.object(profiles, "load", wraps=profiles.load) as load, \
+                    mock.patch.object(steamvr, "background_client",
+                                      return_value=contextlib.nullcontext(openvr)) as client, \
+                    contextlib.redirect_stdout(io.StringIO()) as out, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                code = cli.main(["overlay", "--key", "ASTAROT0", *save])
+                self.assertEqual(code, 2)
+                load.assert_not_called()
+                client.assert_not_called()
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn("--save", err.getvalue())
+
     def test_probes_exact_image_size_when_function_table_is_present(self):
         calls = []
 

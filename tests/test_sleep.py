@@ -408,7 +408,9 @@ class SleepTest(unittest.TestCase):
         sample = watch.DeviceSample("t", 0, 0, "hmd", "-", True, True, "running_ok", "standby")
         with mock.patch.object(watch, "sample_devices", return_value=[sample]):
             wait = ["sleep", "wait", "--timeout", "0.001"]
-            self.assertEqual(invoke(wait)[0], 1)
+            code, rows, _ = invoke(wait)
+            self.assertEqual(code, 1)
+            self.assertEqual(rows[-1]["wake"], "unknown")
             sample.activity = "user_interaction"
             code, rows, _ = invoke(wait)
             self.assertEqual(code, 0)

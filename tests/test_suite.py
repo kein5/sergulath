@@ -113,16 +113,6 @@ class SuiteTest(unittest.TestCase):
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("--cases", err)
 
-    def test_phase_and_its_entries_must_be_tables(self):
-        for phase in ("false", "{demo = 1}"):
-            self.file.write_text(f"phase = {phase}\n", encoding="utf-8")
-            for action in ("list", "plan", "run"):
-                with self.subTest(phase=phase, action=action):
-                    code, out, err = _run(["suite", action, "--cases", str(self.file)])
-                    self.assertEqual(code, 2)
-                    self.assertEqual(out, "")
-                    self.assertIn("bad case file", err)
-
     def test_only_and_a_clean_run_exits_0(self):
         code, out, _ = _run(["suite", "run", "--cases", str(self.file), "--only", "A-01", "--only", "B-01"])
         self.assertEqual(code, output.OK)
@@ -225,6 +215,16 @@ steps = [{run = ["next"]}]
         error, = rows[-1]["cleanup_errors"]
         self.assertEqual((error["kind"], error["case_id"]), ("reset", "A"))
         self.assertIn("recover", error["problem"])
+
+    def test_phase_and_its_entries_must_be_tables(self):
+        for phase in ("false", "{demo = 1}"):
+            self.file.write_text(f"phase = {phase}\n", encoding="utf-8")
+            for action in ("list", "plan", "run"):
+                with self.subTest(phase=phase, action=action):
+                    code, out, err = _run(["suite", action, "--cases", str(self.file)])
+                    self.assertEqual(code, 2)
+                    self.assertEqual(out, "")
+                    self.assertIn("bad case file", err)
 
     def test_cleanup_without_strict_keeps_case_exit_code(self):
         for check, expected in [(0, output.OK), (3, output.NOT_MET)]:

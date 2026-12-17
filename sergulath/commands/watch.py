@@ -30,7 +30,7 @@ FRAME_OVERLAYS = ["XRService-CameraOverlay", "system.systemui", "valve.steam.gam
 
 
 def _input_path(text: str) -> Path:
-    if not text:
+    if not text or (host.WINDOWS and not text.strip(" ")):
         raise argparse.ArgumentTypeError("expected a non-empty path")
     return Path(text)
 

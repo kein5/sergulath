@@ -54,6 +54,8 @@ def _row(line: str) -> dict:
     if row["source"] == "steamvr":
         if row.get("device_class") not in ("controller", "hmd"):
             raise ValueError("expected a headset or controller")
+        if row["device_class"] == "controller" and "pose_valid" in row and not isinstance(row["pose_valid"], bool):
+            raise ValueError("expected boolean pose_valid for the controller")
         if row["device_class"] == "hmd":
             if (not isinstance(row.get("pose_valid"), bool) or not isinstance(row.get("activity"), str)
                     or not row["activity"].strip()):

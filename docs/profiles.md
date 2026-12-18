@@ -121,9 +121,9 @@ Optional sections:
 
 ## Checking the ASTAROT wrist launcher
 
-**The 0.9.0 overlay keys, rectangles and button actions have not been remeasured.**
-On Windows, confirm the left wrist attachment, laser pitch, UV convention and mapping before running E16.
-The baseline uses the 0.6.0-beta.2 ASTAROT3 log spot and a conservative inner rectangle.
+The bundled `ASTAROT3` coordinates and conservative inner rectangles were remeasured on ASTAROT 0.9.0 (Windows, SteamVR 2.19.7) on 2026-12-19 (`docs/checks/astarot-090.md`).
+On ASTAROT 0.9.0, the left-wrist launcher has two buttons (`log` and `recall`) instead of the eight-button 0.6.0-beta.2 layout.
+When testing another release, confirm the left wrist attachment, laser pitch, UV convention and mapping before running E16.
 It checks the associated ASTAROT2 panel only. It cannot certify other handlers or identify a new panel.
 Use an exclusive session with no existing driver registration or other controller clients.
 During a suite run, independent commands requiring the SteamVR lease are blocked even

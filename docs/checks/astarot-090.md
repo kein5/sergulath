@@ -1,8 +1,7 @@
-# ASTAROT 0.9.0 preflight on Windows, 2026-12-18
+# ASTAROT 0.9.0 checks on Windows, 2026-12-18 to 2026-12-19
 
-**Blocked before launch.** No new button coordinates or headset results are available.
-The bundled ASTAROT3 points still come from 0.6.0-beta.2. The [earlier suite result](e2e-suite.md)
-used a different release.
+**I1 passed on ASTAROT 0.9.0; S1 on the unworn physical Steam Frame is inconclusive and requires an attended re-measurement.**
+The 2026-12-12 VR View lease was recovered on 2026-12-19. The bundled `ASTAROT3` coordinates and bounds now match ASTAROT 0.9.0 (`[target_versions.ASTAROT3] = "0.9.0"`). The [earlier 26-case suite result](e2e-suite.md) used 0.7.0-beta.3.
 
 - SERGULATH develop at `d1bae72`, Windows build 26320, SteamVR 2.19.7. The intended physical
   headset was a Steam Frame. Its connection and firmware were not verified.
@@ -59,3 +58,45 @@ plan retained the virtual phase, repeated the open/close pair three times and
 omitted the normal-profile relaunch. Neither plan ran. I1 has zero presses and no
 new texture, ray or rectangle measurements. All three S1 rows above remain at zero
 recorded and evaluable seconds. There are no watch samples, gap or freeze measurements.
+
+## Lease recovery, I1 pass and unworn Frame hold, 2026-12-19 JST
+
+### 1. Lease recovery
+
+After confirming no other active VR threads or VR/ASTAROT processes, the pending December 12 VR View snapshot (`steamvr.showMirrorView: false -> true`) was restored from its originating directory with `sergulath view close --format json` (exit 0, no forced release).
+The snapshot was renamed to `.restored.json`, `steamvr.vrsettings` returned to `"showMirrorView": false` with `"turnOffScreensTimeout": 300` and `power.pauseCompositorOnStandby` absent, and `sergulath lock status --format json` returned exit 0 with `held: false`.
+
+### 2. Unworn Steam Frame state and S1
+
+With SteamVR 2.19.7 running on the physical Steam Frame (`Deckard MP`, Valve, tracking system `cv`, Steam Link driver `SL,0.5.11 (20261201.6121205)`):
+
+- `sergulath frame overlays --format json` reached the headset over SSH and found all 7 system overlays, all with `visible: false`.
+- A 10-second continuous `sergulath watch --profile astarot --interval 0.5 --count 20` recorded 20/20 HMD samples with `connected: true`, `pose_valid: false`, `tracking: "calibrating_out_of_range"`, and `activity: "idle"` (`sergulath watch summary`: `invalid_runs: 1`, samples 0–19).
+- `sergulath sleep status --format json` reported `wake: "unknown"`, and `vrserver.txt` logged `vrlink: [ProblemAttribution]` holding off encoding on ~1,190 of 1,350 frames (`Holdoff`).
+
+Because the unworn headset does not track actively and display illumination cannot be inferred from tracking state, all three S1 conditions remain at 0 recorded / 0 evaluable seconds and are classified **inconclusive — attended re-measurement required** (per Decision Set 399 Q8 and [windows-020.md](windows-020.md)).
+
+| S1 condition, physical Frame (2026-12-19) | Status | Recorded s | Evaluable s | Watch samples | Longest gap | Longest freeze |
+| --- | --- | ---: | ---: | ---: | --- | --- |
+| Baseline (`turnOffScreensTimeout` 300 s, pause key absent) | Inconclusive (attended required) | 0 | 0 | 20 (unworn precheck, 20/20 invalid pose) | Unmeasured | Unmeasured |
+| `turnOffScreensTimeout` 1800 s only | Inconclusive (attended required) | 0 | 0 | 0 | Unmeasured | Unmeasured |
+| `pauseCompositorOnStandby = false` only | Inconclusive (attended required) | 0 | 0 | 0 | Unmeasured | Unmeasured |
+
+### 3. I1 recalibration and 6/6 guarded transitions on ASTAROT 0.9.0
+
+The official Windows `ASTAROT.zip` (`e5c616ac3317a8f10c46b206937f9a82788f77d1a91fcb2ec72c2876f32357ca`) was freshly unpacked and `astarot.exe` verified at version `0.9.0` (`0eec4d09afc0bdc6aff11cacde126625257bcbb72a5e9eb98fa7aaef64d798b8`).
+All launches used a fresh empty settings folder with `--require-isolation --verify-isolation --fresh --set OVERLAY_VR_PANEL=true` (`isolation.verified: true`).
+
+1. **Calibration**: Under the virtual headset (`hmd on --with-driver --window 0 0 1920 1080`), `ASTAROT3` attached to `controller/left` with `width_m = 0.1834`, shared texture `2128x1136`, and visible crop `u = [0.004699, 0.418233]`, `v = [0.623239, 0.735915]` (`880x128 px` at `(10, 708)`).
+   Visual inspection before reading coordinates showed that ASTAROT 0.9.0 replaced the 0.6.0-beta.2 8-button launcher with two buttons: left **「ログ」** (`log`, crop px `x=32..411, y=44..83`, UV `0.0364..0.4682`, `0.3438..0.6562`, center `[0.252, 0.500]`, conservative inner bounds `[0.08, 0.40, 0.42, 0.60]`) and right **「呼び戻す」** (`recall`, crop px `x=436..815, y=44..83`, UV `0.4955..0.9273`, `0.3438..0.6562`, center `[0.711, 0.500]`, conservative inner bounds `[0.54, 0.40, 0.88, 0.60]`).
+   The legacy 0.6.0-beta.2 `log` point `(0.580, 0.5)` now falls on the right-hand `recall` button, and the old `language` button is absent from `ASTAROT3`.
+2. **Coordinate-convention fix caught by `--dry-run`**: Initial `--dry-run` on SteamVR 2.19.7 returned raw full-texture bottom-left OpenVR `vUVs` (`[0.1089, 0.3204]` for `log` at `[0.252, 0.5]`, confirmed vertically with `v=0.25 -> 0.3355` and `v=0.75 -> 0.3054`). `sergulath/core/press.py` was fixed to normalize `ComputeOverlayIntersection` `vUVs` through `getOverlayTextureBounds` into overlay-local top-left `(u, v)`.
+3. **Acceptance run (6/6 passed)**: Using the measured 0.9.0 profile, `suite run --strict-cleanup` executed `--dry-run` (`hit_uv = [0.252, 0.5]`, `hit_distance_m = 0.12`) followed by six guarded alternating `log` presses (`PID 33424`, `ASTAROT2` starting hidden: `false -> true -> false -> true -> false -> true -> false`, every step `hit: true`, `pressed: true`, `hit_uv = [0.252, 0.5]`, `hit_distance_m = 0.12`, transition within 3 s of release, `cleanup_errors: []`, exit 0, post-run `lock status` free and driver unregistered).
+   Note: `view save --headset` found no `"Headset Window"` under `vrcompositor.exe` on SteamVR 2.19.7; overlay textures were captured directly with `overlay --placement --save`. The stock 26-case suite was not run because its teardown restarts the user's normal ASTAROT profile and E17 references the removed 0.6.x `language` button.
+
+### 4. Driver build (MSVC absence vs GNU and Windows CI)
+
+- Default `x86_64-pc-windows-msvc` fails locally (`link.exe` not found; no MSVC Build Tools or Windows SDK installed).
+- Windows CI (`windows-latest`) verifies MSVC `cargo test --locked`, `sergulath driver build`, and staging of `bin/win64/driver_sergulath.dll` without SteamVR or a headset.
+- The pre-installed `1.100.0-x86_64-pc-windows-gnu` toolchain (released 2026-11-09, no new installs) passed all 5 Rust driver tests, built `driver_sergulath.dll` (exporting `HmdDriverFactory` and importing only Windows system DLLs), and loaded cleanly into live SteamVR 2.19.7 for all I1 sessions.
+- Live SteamVR loading of the MSVC-built DLL remains unverified locally; 0.2.0 remains source-only.

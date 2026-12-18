@@ -34,8 +34,28 @@ Align video timestamps to the PC clock and compare with HMD and overlay samples 
 `watch` every 0.5 s. Require at least 900 continuous evaluable seconds per condition.
 A missing or unchanged counter for 3 s or longer during confirmed active rendering fails.
 If tracking is invalid or activity indicates standby, treat a dark or static mirror as
-inconclusive. Restart the observation window after recovery or any capture or timing ambiguity.
+inconclusive. Preserve that observation separately. Never extend it to mask a failed interval.
 Neither the mirror nor a successful power trial establishes that the displays are lit.
 
 Local evidence is in the operator's work folder `sergulath-v020-real-machine` under
 `lease.json`, `power.json`, `plan.json` and `report.md`. No video or live watch log exists.
+
+## Follow-up on the 0.2.0 candidate, 17:07 JST
+
+The [acceptance procedure](windows-020.md) remains blocked at exclusive access.
+On develop base `25b72f7` with the candidate version applied, a new download of the
+[Windows ZIP](https://github.com/kein5/astarot/releases/download/v0.9.0/ASTAROT.zip)
+matched both hashes above. The executable metadata says 0.9.0. It was never launched.
+
+After the CPU measurement ended, `lock status` returned 1 with a foreign view
+snapshot and no running PIDs. Steam was running alone. The read-only power check
+reported 300 seconds, the pause key absent and no virtual headset keys. Its empty
+local pending list does not clear the other directory's hold. No snapshot was
+released or restored here. No settings changed.
+
+The bundled overlay profile passed five offline field checks. The default plan
+selected 26 cases (21 planned, 3 skipped, 1 manual, 1 unsupported). A private E16
+plan retained the virtual phase, repeated the open/close pair three times and
+omitted the normal-profile relaunch. Neither plan ran. I1 has zero presses and no
+new texture, ray or rectangle measurements. All three S1 rows above remain at zero
+recorded and evaluable seconds. There are no watch samples, gap or freeze measurements.

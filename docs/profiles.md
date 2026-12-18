@@ -104,7 +104,7 @@ Optional sections:
 
 ## Checking the ASTAROT wrist launcher
 
-**The 0.9.0-beta.1 overlay keys, rectangles and button actions have not been remeasured.**
+**The 0.9.0 overlay keys, rectangles and button actions have not been remeasured.**
 On Windows, confirm the left wrist attachment, laser pitch, UV convention and mapping before running E16.
 The baseline uses the 0.6.0-beta.2 ASTAROT3 log spot and a conservative inner rectangle.
 It checks the associated ASTAROT2 panel only. It cannot certify other handlers or identify a new panel.

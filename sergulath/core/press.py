@@ -48,6 +48,22 @@ def overlay_size(overlay, handle) -> tuple[float, float]:
     return width, width
 
 
+def _to_overlay_uv(overlay, handle, raw_u: float, raw_v: float) -> list[float]:
+    """Convert OpenVR's full-texture bottom-left vUVs to overlay-local top-left (u, v)."""
+    u_min, v_min, u_max, v_max = 0.0, 0.0, 1.0, 1.0
+    try:
+        b = overlay.getOverlayTextureBounds(handle)
+        du = float(b.uMax) - float(b.uMin)
+        dv = float(b.vMax) - float(b.vMin)
+        if math.isfinite(du) and math.isfinite(dv) and du != 0.0 and dv != 0.0:
+            u_min, v_min, u_max, v_max = float(b.uMin), float(b.vMin), float(b.uMax), float(b.vMax)
+    except Exception:  # noqa: BLE001 - fall back to uncropped bounds when unavailable
+        pass
+    u = (float(raw_u) - u_min) / (u_max - u_min)
+    v = ((1.0 - float(raw_v)) - v_min) / (v_max - v_min)
+    return [u, v]
+
+
 def intersect(openvr, overlay, handle, ray: placement.Matrix):
     """SteamVR's own test of a laser along the ray's -z (ComputeOverlayIntersection)."""
     params = openvr.VROverlayIntersectionParams_t()
@@ -59,7 +75,8 @@ def intersect(openvr, overlay, handle, ray: placement.Matrix):
     ok, results = overlay.computeOverlayIntersection(handle, params)
     if not ok:
         return None
-    return [results.vUVs.v[0], results.vUVs.v[1]], float(results.fDistance)
+    uv = _to_overlay_uv(overlay, handle, results.vUVs.v[0], results.vUVs.v[1])
+    return uv, float(results.fDistance)
 
 
 def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance_m: float = 0.12,

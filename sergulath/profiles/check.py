@@ -16,8 +16,9 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
 
     def table(parent, key, path, *, optional=False):
         if key not in parent:
-            if not optional:
-                record(path, "table", "missing")
+            if optional:
+                return {}
+            record(path, "table", "missing")
         elif not isinstance(parent[key], dict):
             record(path, "table", "invalid")
         else:
@@ -37,6 +38,24 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
     def strings(value, path):
         valid = isinstance(value, list) and all(isinstance(s, str) and s.strip() for s in value)
         record(path, "list of strings", "ok" if valid else "invalid")
+
+    # A profile can mix releases across overlays and between points and bounds.
+    measured = {}
+    for section in ("buttons", "button_bounds"):
+        overlays = table(profile, section, section, optional=True)
+        for key in overlays or {}:
+            if table(overlays, key, f"{section}.{key}"):
+                measured.setdefault(key, []).append(section)
+    if measured:
+        versions = table(profile, "target_versions", "target_versions", optional=True)
+        if versions is not None:
+            for key, sections in measured.items():
+                prefix = f"target_versions.{key}"
+                entry = table(versions, key, prefix, optional=True)
+                if entry is None:
+                    continue
+                for section in sections:
+                    string(entry, section, prefix)
 
     if target == "overlay":
         overlays = table(profile, "overlays", "overlays")

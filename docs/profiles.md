@@ -45,6 +45,22 @@ sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en -
 
 Output includes the OS, field paths, missing or invalid values (including type errors) and totals. Exit codes are 0 for a match, 1 for unmet requirements, 2 for an unknown selection or malformed TOML and 4 for a read failure. This cannot verify actual UI names, executable existence or settings isolation.
 
+### Record the app version behind each measurement
+
+Existing profiles still load. If yours contains button points or rectangles, add a table for each affected overlay.
+
+```toml
+[target_versions.MYAPP0]
+buttons = "1.2.0"
+button_bounds = "1.2.0"
+```
+
+Replace `MYAPP0` with the overlay key. Set `buttons` to the app version you measured and `button_bounds` to the version you used to derive the rectangles. For points alone, keep only the `buttons` entry. If the version is unknown, measure again on a known build.
+
+For every `--for` target, `profiles check` requires a nonblank version string for each nonempty measurement table. It reports the field path as `missing` or `invalid` and exits with 1. It does not compare versions with the installed app.
+
+The bundled ASTAROT3 points were measured on 0.6.0-beta.2. The rectangles use those points as their basis. The [0.9.0 preflight](checks/astarot-090.md) produced no new measurements.
+
 ## The smallest profile
 
 The default `overlay` listing only needs this table.
@@ -99,6 +115,7 @@ Optional sections:
 | `[laser]` | `overlay press` | `pitch_up_deg`: how far the app's laser tilts up from the controller's tip, in degrees. |
 | `[buttons.<KEY>]` | `overlay press --button` | Button name = `[u, v]`, the spot on that overlay in 0..1 from the left and the top. |
 | `[button_bounds.<KEY>]` | `overlay press --button` | Optional inner rectangle per button as `[left, top, right, bottom]` in the same UV coordinates. Without one, including `--at`, the tolerance is 0.01 on each axis. |
+| `[target_versions.<KEY>]` | `profiles check` | App version strings. Require `buttons` for points and `button_bounds` for rectangles. |
 | `[holders]` | `overlay press` | Optional overlay key to virtual hand mapping, e.g. `ASTAROT3 = "left"`. |
 | `[upgrade]` | `upgrade` | Update channels and package facts. **ASTAROT only in practice**: the implementation assumes ASTAROT's packaging (see below). |
 

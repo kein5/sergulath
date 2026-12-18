@@ -127,6 +127,42 @@ class ProfileTest(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(requirements({"overlays": value}, "overlay")[0]["status"], status)
 
+    def test_bundled_measurements_have_target_versions(self):
+        for name in profiles.names():
+            with self.subTest(name=name):
+                profile = profiles.load_bundled(name)
+                for section in ("buttons", "button_bounds"):
+                    for key, values in profile.get(section, {}).items():
+                        if values:
+                            version = profile["target_versions"][key][section]
+                            self.assertIsInstance(version, str)
+                            self.assertTrue(version.strip(), (key, section))
+
+    def test_measurement_versions_use_platform_overrides_for_all_targets(self):
+        profile = {"buttons": {"linux": {"A": {"go": [0.5, 0.5]}}},
+                   "target_versions": {"A": "wrong type", "windows": {"A": {"buttons": "1"}}}}
+        for target in ("overlay", "app-status", "caption-sample"):
+            with self.subTest(target=target):
+                items = requirements(profiles.for_platform(profile, "linux"), target)
+                self.assertEqual([i["path"] for i in items if i["status"] == "invalid"], ["target_versions.A"])
+                items = requirements(profiles.for_platform(profile, "windows"), target)
+                self.assertFalse(any(i["path"].startswith("target_versions") for i in items))
+
+    def test_target_versions_follow_each_measured_table(self):
+        profile = {"overlays": {"A": "main", "B": "other"},
+                   "buttons": {"A": {"go": [0.5, 0.5]}, "B": {}},
+                   "button_bounds": {"A": {"go": [0, 0, 1, 1]}, "B": {"back": [0, 0, 1, 1]}},
+                   "target_versions": {"A": {"buttons": "1", "button_bounds": "2"}}}
+        items = requirements(profile, "overlay")
+        self.assertEqual({i["path"]: i["status"] for i in items if i["path"].startswith("target_versions")},
+                         {"target_versions.A.buttons": "ok", "target_versions.A.button_bounds": "ok",
+                          "target_versions.B.button_bounds": "missing"})
+        for value in ("", "  ", 3, False, []):
+            with self.subTest(value=value):
+                profile["target_versions"]["B"] = {"button_bounds": value}
+                errors = [i["path"] for i in requirements(profile, "overlay") if i["status"] == "invalid"]
+                self.assertEqual(errors, ["target_versions.B.button_bounds"])
+
     def test_status_needs_an_executable_unless_overridden(self):
         profile = {"app": {"process": "example.exe"}}
         with mock.patch.dict("os.environ", SERGULATH_APP_EXE=" "):

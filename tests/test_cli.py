@@ -506,6 +506,22 @@ class ProfilesCommandTest(unittest.TestCase):
                     self.assertEqual(result["summary"]["invalid"], int(system == "linux"))
                     self.assertEqual(result["items"][-1]["path"], "app.exe")
 
+    def test_check_reports_missing_versions_without_breaking_profile_loading(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "profile.toml"
+            path.write_text('[overlays]\nA = "main"\n[buttons.A]\ngo = [0.5, 0.5]\n'
+                            '[button_bounds.A]\ngo = [0, 0, 1, 1]\n', encoding="utf-8")
+            argv = ["profiles", "check", "--profile", str(path), "--for", "overlay"]
+            code, out, _ = _run(argv)
+            self.assertEqual(code, output.NOT_MET)
+            self.assertIn("missing: target_versions.A.buttons", out)
+            self.assertIn("missing: target_versions.A.button_bounds", out)
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write('[target_versions.A]\nbuttons = "1.0"\nbutton_bounds = "1.1"\n')
+            code, out, _ = _run([*argv, "--format", "json"])
+            self.assertEqual(code, output.OK)
+            self.assertEqual(json.loads(out)["summary"], {"ok": 3, "missing": 0, "invalid": 0})
+
     def test_check_missing_caption_language(self):
         code, out, _ = _run(["profiles", "check", "--profile", "astarot", "--for", "caption-sample",
                              "--lang", "en", "--line", "one"])

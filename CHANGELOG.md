@@ -4,16 +4,20 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.2.0] - Draft
+
+This source-only candidate passed ASTAROT 0.9.0 wrist checks (I1, 6/6) and still needs an attended physical Frame S1 run ([Windows checks](docs/checks/astarot-090.md)).
+
 ### Added
 
-- `suite plan` previews selected cases and phase operations offline. `suite run --strict-cleanup` returns 4 if reset or teardown fails, even when a case fails too.
-- `profiles check` validates the parts of a profile needed by a command without starting SteamVR.
-- `watch --profile` samples an app's current overlays in profile order. `watch summary` finds intervals of invalid headset poses in saved JSON Lines without connecting to SteamVR.
-- The ASTAROT virtual suite checks that controller input reaches apps and that a wrist press opens the VR panel and a second press closes it (E16, #55). `overlay press` can check the ray against button bounds and verify a visibility transition after release. See the [0.9.0 check status](docs/checks/astarot-090.md) before using the bundled coordinates.
+- `suite plan` previews selected cases and phase operations offline (#51). `suite run --strict-cleanup` returns 4 if reset or teardown fails, even when a case fails too (#53).
+- `profiles check` validates the parts of a profile needed by a command without starting SteamVR (#52).
+- `watch --profile` samples an app's current overlays in profile order (#59). `watch summary` finds intervals of invalid headset poses in saved JSON Lines without connecting to SteamVR (#57).
+- The ASTAROT virtual suite checks that controller input reaches apps and that a wrist press opens the VR panel and a second press closes it (E16, #55). `overlay press` can check the ray against button bounds and verify a visibility transition after release. Bundled `ASTAROT3` coordinates and bounds now target ASTAROT 0.9.0 (two-button launcher, [0.9.0 check record](docs/checks/astarot-090.md)).
 - App profiles can declare how to isolate settings (#58). `app start --require-isolation` rejects missing support. The virtual suite also verifies fresh ASTAROT startup and core logs before switching headsets.
-- Linux ARM64 driver builds use `bin/linuxarm64` and look for the matching `vrpathreg`. Linux can fall back to the system OpenVR library if the bundled library fails to load.
-
-- `sleep status`, `sleep run` and `sleep wait` for timed SteamVR power trials, verified restoration and read-only HMD tracking observations.
+- Linux ARM64 driver builds use `bin/linuxarm64` and look for the matching `vrpathreg`. Linux can fall back to the system OpenVR library if the bundled library fails to load (#47, #49).
+- `controller dashboard close --require-input` checks that the dashboard closes and apps regain input within three seconds (#66).
+- `sleep status`, `sleep run` and `sleep wait` for timed SteamVR power trials, verified restoration and read-only HMD tracking observations (#54).
 
 ### Changed
 
@@ -39,6 +43,11 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- SteamVR log timestamps with English month names parse independently of the PC locale, including fractional seconds on Linux (#49).
+- Suite validation catches malformed case tables and command arguments before setup. Duplicate JSON fields and nonstandard numeric constants in step output can no longer satisfy assertions (#217, #218, #226).
+- `watch summary` rejects duplicate fields and invalid device, overlay and Frame records before counting samples (#227–235).
+
+- `overlay press` now normalizes OpenVR `ComputeOverlayIntersection` `vUVs` through `getOverlayTextureBounds` into overlay-local top-left `(u, v)` coordinates so `button_bounds` guards work on cropped shared-texture overlays.
 - `overlay press --button ""` now lists the available buttons and exits 2 when the profile has no empty button name. Previously it reported a `TypeError` and exited 4.
 
 - `controller pose` now exits 2 before connecting to SteamVR if any `--position` coordinate is non-finite.

@@ -1,6 +1,6 @@
 [package]
 name = "sergulath-driver"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "A SteamVR driver with two virtual controllers that SERGULATH moves and presses during a check"
 license = "MIT"

@@ -10,7 +10,7 @@
 
 <p align="center"><strong><a href="#クイックスタート">クイックスタート</a></strong> &nbsp; · &nbsp; <a href="#特長">特長</a> &nbsp; · &nbsp; <a href="#コマンド一覧">コマンド一覧</a> &nbsp; · &nbsp; <a href="#ドキュメント">ドキュメント</a> &nbsp; · &nbsp; <a href="../README.md">English</a></p>
 
-<p align="center"><a href="https://github.com/kein5/sergulath/actions/workflows/tests.yml?query=branch%3Adevelop"><img src="images/ci.svg" alt="CI · Tests on develop"></a> <a href="../LICENSE"><img src="images/license.svg" alt="License · MIT"></a> <a href="https://github.com/kein5/sergulath/releases/tag/v0.1.0"><img src="images/release.svg" alt="Release · v0.1.0"></a> <a href="#linux"><img src="images/platform.svg" alt="CLI · Windows and Linux"></a></p>
+<p align="center"><a href="https://github.com/kein5/sergulath/actions/workflows/tests.yml?query=branch%3Adevelop"><img src="images/ci.svg" alt="CI · Tests on develop"></a> <a href="../LICENSE"><img src="images/license.svg" alt="License · MIT"></a> <a href="../CHANGELOG.md"><img src="images/release.svg" alt="Draft · v0.2.0"></a> <a href="#linux"><img src="images/platform.svg" alt="CLI · Windows and Linux"></a></p>
 
 | 仮想ヘッドセットの両眼映像 | 字幕単体の画素 · ASTAROT1 |
 |:---:|:---:|
@@ -36,7 +36,7 @@
 |---|---|---|
 | **12/12 回** | 仮想ヘッドセットで 2 回に分けて ASTAROT のログボタンを押し、毎回パネルの表示が切り替わりました。 | [ランチャー · 11/23](reference-comparison.md#sergulath-の現状-2) |
 | **480×42 px** | 1920 × 1080 のウィンドウで、左目の映像に 1 行字幕全体が収まりました。 | [両眼映像 · 11/23](checks/headset-view.md#measured-2026-11-23-this-windows-pc-steamvr-2194-astarot-060-beta2-with-its-own-settings) |
-| **21 件成功** | ASTAROT の全 26 件を `--slow` なしで実行。未対応 1 件、手動 1 件、スキップ 3 件で、失敗とエラーは 0 件でした。 | [E2E · 11/27](checks/e2e-suite.md#the-settings-window-2026-11-27) |
+| **0.9.0 で 6/6 回** | ASTAROT 0.9.0 で手首の `log` ボタンを再採寸し、仮想ヘッドセットの防御付き検証で 6 回連続の開閉に合格しました。実機 Frame の S1 は立ち会い再計測待ちです。11 月 27 日に 26 件中 21 件が成功したのは 0.7.0-beta.3 です。 | [0.9.0](checks/astarot-090.md) · [0.7.0-beta.3](checks/e2e-suite.md#the-settings-window-2026-11-27) |
 
 いずれも 2026 年に Windows で個別に検証した結果です。字幕の寸法は冒頭の画像を撮影する前の検証で測りました。
 

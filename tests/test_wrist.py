@@ -43,7 +43,7 @@ class WristTest(unittest.TestCase):
         self.enterContext(patch.object(driver, "state", return_value={
             hand: dict(connected=True, object_id=i, buttons={}) for i, hand in enumerate(("left", "right"), 1)}))
         self.send = self.enterContext(patch.object(driver, "send"))
-        self.hit = ([.58, .5], .12)
+        self.hit = ([.252, .5], .12)
         self.intersect = self.enterContext(patch.object(press, "intersect", return_value=self.hit))
         self.sleep = self.enterContext(patch("time.sleep"))
 
@@ -93,7 +93,7 @@ class WristTest(unittest.TestCase):
         self.assertEqual(self.sleep.call_args_list, [call(.4), call(1.5), call(.3)] * 2)
 
     def test_recheck_after_hover(self):
-        for last in (None, ([.601, .5], .12), ([.58, .71], .12)):
+        for last in (None, ([.421, .5], .12), ([.252, .61], .12)):
             self.intersect.side_effect = [self.hit, last]
             self.assertFalse(self.invoke(self.open))
         self.intersect.side_effect = None

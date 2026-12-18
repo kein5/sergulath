@@ -10,7 +10,7 @@
 
 <p align="center"><strong><a href="#quick-start">Quick start</a></strong> &nbsp; · &nbsp; <a href="#features">Features</a> &nbsp; · &nbsp; <a href="#commands">Commands</a> &nbsp; · &nbsp; <a href="#documentation">Documentation</a> &nbsp; · &nbsp; <a href="docs/README.ja.md">日本語</a></p>
 
-<p align="center"><a href="https://github.com/kein5/sergulath/actions/workflows/tests.yml?query=branch%3Adevelop"><img src="docs/images/ci.svg" alt="CI · Tests on develop"></a> <a href="LICENSE"><img src="docs/images/license.svg" alt="License · MIT"></a> <a href="https://github.com/kein5/sergulath/releases/tag/v0.1.0"><img src="docs/images/release.svg" alt="Release · v0.1.0"></a> <a href="#linux"><img src="docs/images/platform.svg" alt="CLI · Windows and Linux"></a></p>
+<p align="center"><a href="https://github.com/kein5/sergulath/actions/workflows/tests.yml?query=branch%3Adevelop"><img src="docs/images/ci.svg" alt="CI · Tests on develop"></a> <a href="LICENSE"><img src="docs/images/license.svg" alt="License · MIT"></a> <a href="CHANGELOG.md"><img src="docs/images/release.svg" alt="Draft · v0.2.0"></a> <a href="#linux"><img src="docs/images/platform.svg" alt="CLI · Windows and Linux"></a></p>
 
 | Both eyes · Virtual headset | Raw pixels · ASTAROT1 |
 |:---:|:---:|
@@ -36,7 +36,7 @@ SERGULATH is at **stage 2** of development. The [command list](#commands) identi
 |---|---|---|
 | **12/12** | Each press of ASTAROT’s log button toggled the panel across two virtual-headset runs. | [Launcher · Nov 23](docs/reference-comparison.md#sergulath-の現状-2) |
 | **480×42 px** | The one-line caption was fully visible in the left eye at a window size of 1920 × 1080. | [Headset view · Nov 23](docs/checks/headset-view.md#measured-2026-11-23-this-windows-pc-steamvr-2194-astarot-060-beta2-with-its-own-settings) |
-| **21 passed** | Of 26 ASTAROT cases without `--slow`, 1 was unsupported, 1 manual and 3 skipped. No failures or errors. | [E2E · Nov 27](docs/checks/e2e-suite.md#the-settings-window-2026-11-27) |
+| **6/6 on 0.9.0** | On ASTAROT 0.9.0, the remeasured wrist `log` button toggled `ASTAROT2` six times in a guarded virtual-headset run (`--strict-cleanup`). Physical Frame S1 stays held for an attended session; the Nov 27 run passed 21 of 26 cases on 0.7.0-beta.3 without `--slow`. | [0.9.0](docs/checks/astarot-090.md) · [0.7.0-beta.3](docs/checks/e2e-suite.md#the-settings-window-2026-11-27) |
 
 Each result comes from a separate Windows run in 2026. We measured the caption in an earlier run than the one shown above.
 

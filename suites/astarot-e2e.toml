@@ -302,7 +302,7 @@ steps = [
     { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "log", "--hand", "right", "--expect-hidden", "ASTAROT2", "--format", "json"], json = { hit = true, pressed = true, before_visible = true, after_visible = false } },
     { run = ["sergulath", "view", "save", "--headset", "--overlay", "ASTAROT3", "--out", "records/suite/E16/launcher.png"] },
 ]
-note = "0.6.0-beta.2 baseline only. Recheck keys, button rectangles and actions on Windows before relying on 0.9.0-beta.1."
+note = "ASTAROT 0.9.0 coordinates and conservative inner rectangle verified on Windows on 2026-12-19 (6/6 guarded transitions; docs/checks/astarot-090.md)."
 
 [[case]]
 id = "E17"
@@ -315,7 +315,7 @@ steps = [
     { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "language", "--format", "json"], json = { hit = true } },
     { run = ["sergulath", "overlay", "--key", "ASTAROT4", "--format", "json"], json = { visible = false }, wait = 2 },
 ]
-note = "The list says a notification shows ASTAROT4 and it goes away with time. In ASTAROT 0.6, ASTAROT4 is the VR UI's popup window (language, inputs and outputs, VR settings) opened from the launcher, and it does not time out; this case checks that instead until the list is settled."
+note = "The list says a notification shows ASTAROT4 and it goes away with time. In ASTAROT 0.6, ASTAROT4 is the VR UI's popup window (language, inputs and outputs, VR settings) opened from the launcher, and it does not time out; this case checks that instead until the list is settled. Note that ASTAROT 0.9.0 replaced the 8-button wrist launcher with two buttons (log and recall), so --button language applies only to 0.6.x profiles."
 
 [[case]]
 id = "E14"

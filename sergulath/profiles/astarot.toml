@@ -108,6 +108,11 @@ VRCT4 = "popup, up to 0.5.x"
 [laser]
 pitch_up_deg = 12.0
 
+# The bounds use the same layout as the points (docs/checks/astarot-090.md).
+[target_versions.ASTAROT3]
+buttons = "0.6.0-beta.2"
+button_bounds = "0.6.0-beta.2"
+
 # Spots on the VR UI, as (u, v): 0..1 from the left and the top of what the overlay shows.
 # Measured on 0.6.0-beta.2 from the VR page's layout (launcher region 880x128 at the page's
 # (10, 708), buttons 112x104 CSS px); a later version may move them.

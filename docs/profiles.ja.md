@@ -45,6 +45,22 @@ sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en -
 
 出力には対象 OS、項目パス、欠落・型不正などの結果と集計が含まれます。終了コードは適合で 0、要件不足で 1、不明な指定や TOML 構文エラーで 2、読み取り失敗で 4 です。実際の UI 名の一致、実行ファイルの存在、設定の分離は検査しません。
 
+### ボタンの位置を測ったアプリの版を記録する
+
+既存のプロファイルはそのまま読み込めます。ボタンの座標や矩形を記載している場合は、オーバーレイごとに次の表を追加してください。
+
+```toml
+[target_versions.MYAPP0]
+buttons = "1.2.0"
+button_bounds = "1.2.0"
+```
+
+`MYAPP0`を実際のキーに置き換えます。`buttons`には座標を測った版を、`button_bounds`には矩形の根拠にした版を書きます。座標だけを記載する場合は`button_bounds`の行は不要です。測定時の版が分からない場合は、版を確認できる環境で測り直してください。
+
+どの`--for`を選んでも、`profiles check`は値のある表ごとに版を確認します。版が抜けていると`missing`、空文字列や空白だけの文字列、文字列以外の値は`invalid`と表示し、終了コード1を返します。インストール済みの版との照合はしません。
+
+同梱のASTAROT3の座標は0.6.0-beta.2で測り、矩形はその座標を基に決めました。[0.9.0の事前確認](checks/astarot-090.md)では再測定できませんでした。
+
 ## 最小のプロファイル
 
 通常の `overlay` 一覧には次の表だけで十分です。
@@ -98,6 +114,9 @@ MYAPP1 = "secondary overlay"
 | `[overlay_pixels]` | `overlay --save` | `bgra = ["KEY", ...]`：SteamVR が画素を BGRA で返すオーバーレイ。生の画素で設定されたオーバーレイは RGBA で、記載は要らない。 |
 | `[laser]` | `overlay press` | `pitch_up_deg`：アプリのレーザーがコントローラーの先端から何度上を向くか。 |
 | `[buttons.<キー>]` | `overlay press --button` | ボタン名＝`[u, v]`。そのオーバーレイ上の位置を、左と上から 0..1 で。 |
+| `[button_bounds.<キー>]` | `overlay press --button` | ボタン内の矩形を座標と同じ単位で`[左, 上, 右, 下]`の順に指定します。 |
+| `[target_versions.<キー>]` | `profiles check` | 座標があれば`buttons`、矩形があれば`button_bounds`にアプリの版を文字列で指定します。 |
+| `[holders]` | `overlay press` | オーバーレイを取り付ける仮想の手を指定します。例は`ASTAROT3 = "left"`です。 |
 | `[upgrade]` | `upgrade` | 更新チャネルと配布物の情報。**実質 ASTAROT 専用**（実装が ASTAROT の配布形式を前提にしている。下記参照）。 |
 
 ## 設定の保存先を分けて起動する

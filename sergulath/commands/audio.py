@@ -44,7 +44,7 @@ def add_arguments(parser) -> None:
     check = sub.add_parser("check", help="listen to a device and measure it")
     check.add_argument("--device", required=True, help="device name, or a part of it that fits only one device (on Linux also the sink's or source's own name)")
     check.add_argument("--seconds", type=float, default=5.0, help="finite non-negative seconds to listen, after COMMAND if there is one (default 5)")
-    check.add_argument("--threshold", type=float, default=-50.0, help="dBFS a 20 ms frame must exceed (default -50)")
+    check.add_argument("--threshold", type=float, default=-50.0, help="dBFS a 20 ms frame must exceed, at least -120 and below 0 (default -50)")
     check.add_argument("--min-active", type=int, default=300, help="ms above the threshold that count as sound (0 or more, default 300)")
     check.add_argument("--expect", choices=("sound", "silence"), default="sound", help="what passes (default sound)")
     check.add_argument("--save", metavar="FILE", help="also write what was heard as a WAV file")
@@ -63,8 +63,8 @@ def run(args) -> int:
     if not math.isfinite(args.seconds) or args.seconds < 0:
         output.note("--seconds must be finite and non-negative")
         return output.USAGE
-    if not math.isfinite(args.threshold):
-        output.note("--threshold must be finite")
+    if not audio.SILENT_DBFS <= args.threshold < 0:  # outside it, the answer is the same whatever is heard
+        output.note(f"--threshold must be at least {audio.SILENT_DBFS:g} and below 0 (dBFS)")
         return output.USAGE
     if args.min_active < 0:
         output.note("--min-active must be 0 or more")

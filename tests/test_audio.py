@@ -201,6 +201,25 @@ class AudioCommandTest(unittest.TestCase):
                     self.assertEqual((code, out), (output.USAGE, ""), err)
                     self.assertIn(option, err)
 
+    def test_a_threshold_that_no_or_every_sound_exceeds_is_rejected_before_device_lookup(self):
+        """`--threshold 50 --expect silence` passed whatever was playing."""
+        for value in ("50", "0", "-0.0", "-120.1", "-200"):
+            with self.subTest(value=value):
+                code, out, err = _run(["audio", "check", "--device", "Cable", f"--threshold={value}"])
+                self.assertEqual((code, out), (output.USAGE, ""), err)
+                self.assertIn("--threshold", err)
+                self.devices.assert_not_called()
+
+    def test_any_accepted_threshold_tells_the_loudest_sound_from_silence(self):
+        loudest, nothing = array.array("h", [-32768, 32767] * 500).tobytes(), bytes(2000)
+        for value in ("-120", "-50", "-0.1"):
+            for raw, heard in ((loudest, "sound"), (nothing, "silence")):
+                with self.subTest(value=value, heard=heard):
+                    self.check.side_effect = lambda device, seconds, threshold, min_active, *_: audio.level_of(
+                        device, raw, 1, threshold, min_active, None)
+                    code, _, err = _run(["audio", "check", "--device", "Cable", f"--threshold={value}", "--expect", heard])
+                    self.assertEqual(code, output.OK, err)
+
     def test_negative_min_active_is_rejected_before_device_lookup_and_zero_is_not(self):
         self.check.side_effect = lambda device, seconds, threshold, min_active, *_: audio.level_of(
             device, b"", seconds, threshold, min_active, None)

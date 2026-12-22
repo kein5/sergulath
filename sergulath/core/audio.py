@@ -36,6 +36,7 @@ from pathlib import Path
 from . import host
 
 FRAME_MS = 20
+SILENT_DBFS = -120.0  # the level given to a frame without any sound; the loudest frame has 0
 LATE_S = 5.0  # how much later than due parec may deliver
 
 
@@ -255,7 +256,7 @@ def find(name: str, allow_input: bool = False, found: list[Device] | None = None
 
 
 def dbfs(value: float) -> float:
-    return round(20 * math.log10(value), 1) if value > 0 else -120.0
+    return round(20 * math.log10(value), 1) if value > 0 else SILENT_DBFS
 
 
 def measure(samples: array.array, channels: int, rate: int, expected_frames: int, threshold_dbfs: float,
@@ -273,7 +274,7 @@ def measure(samples: array.array, channels: int, rate: int, expected_frames: int
         total += square
         peak = max(peak, max(abs(v) for v in chunk))
         levels.append(dbfs(math.sqrt(square / len(chunk)) / 32768))
-    levels += [-120.0] * max(0, expected_frames - len(levels))
+    levels += [SILENT_DBFS] * max(0, expected_frames - len(levels))
     count = max(1, len(levels) * per_frame)
     return dbfs(math.sqrt(total / count) / 32768), dbfs(peak / 32768), levels
 

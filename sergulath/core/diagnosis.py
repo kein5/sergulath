@@ -1,10 +1,11 @@
 """Explain a SteamVR lease that stays behind, without touching it (docs/lease-diagnosis.md).
 
-`_scan` reads the lease file, checks each process and snapshot it names, then looks for pending
-snapshots it does not name in this folder and the folders it leads to. `_decide` turns that into one
-status and one next step. Nothing here takes the lease, writes a file, starts a process or talks
-to SteamVR. `lock.read()` and `lock.live()` stay out of it: the first accepts any JSON object as a
-lease, the second drops missing snapshots and probes the command markers.
+`_scan` reads the lease file, checks each process and snapshot it names, looks for pending snapshots
+it does not name in this folder and the folders it leads to, then for temporary driver registrations
+that were not removed. `_decide` turns that into one status and one next step. Nothing here takes the
+lease, writes a file, starts a process or talks to SteamVR. `lock.read()` and `lock.live()` stay out
+of it: the first accepts any JSON object as a lease, the second drops missing snapshots and probes
+the command markers.
 """
 
 from __future__ import annotations
@@ -16,12 +17,13 @@ import stat
 from contextlib import suppress
 from pathlib import Path
 
-from . import chaperone, lock, settings, watch_summary
+from . import chaperone, driver, lock, registration, settings, watch_summary
 
 MAX_BYTES = 2 ** 20
 EXIT = {"clear_in_scope": 0, "blocked": 1, "review": 1, "error": 4}
-# What this version leaves to the reader. Even a clear result is only about the lease and `roots`.
-LIMITS = ("play_area_not_compared", "other_folders_unsearched", "driver_registration_unsearched",
+# What this version leaves to the reader. Even a clear result is only about the lease, `roots` and the
+# driver registrations recorded in the state folder. `driver register` keeps no such record.
+LIMITS = ("play_area_not_compared", "other_folders_unsearched", "other_driver_registrations_unsearched",
           "temporary_files_unsearched", "runtime_not_probed")
 ROLES = {"registration_pid": "registration", "input_pid": "input", "hmd_wrapper_pid": "hmd_wrapper"}
 # Whether a value now equals the one before the change, and the one the change set.
@@ -30,11 +32,24 @@ _TYPES = {"owner": str | None, "command": str | None, "since": str | None, "pids
           "starts": dict, "suite_parents": list}
 
 
+def _read(path: Path) -> bytes:
+    with path.open("rb") as file:
+        raw = file.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError(f"{path.name} is too large")
+    return raw
+
+
+def _object(raw: bytes) -> dict:
+    record = json.loads(raw.decode("utf-8"), object_pairs_hook=watch_summary._unique_object,
+                        parse_constant=watch_summary._invalid_constant)
+    if not isinstance(record, dict):
+        raise ValueError("not a JSON object")
+    return record
+
+
 def _parse(raw: bytes) -> dict:
-    lease = json.loads(raw.decode("utf-8"), object_pairs_hook=watch_summary._unique_object,
-                       parse_constant=watch_summary._invalid_constant)
-    if not isinstance(lease, dict):
-        raise ValueError("the lease is not a JSON object")
+    lease = _object(raw)
     if isinstance(lease.get("owner"), dict):  # a sleep trial tags its owner
         lease["owner"] = lease["owner"].get("sleep_owner")
     for name, expected in _TYPES.items():
@@ -165,23 +180,65 @@ def _unclaimed(root: Path, holds: list[dict]) -> list[dict]:
     return found
 
 
+def _folder(path: str) -> str:
+    return os.path.normcase(os.path.normpath(path))
+
+
+def _registrations(findings: list[dict]) -> list[dict]:
+    """Drivers still registered that a temporary registration added, by the receipts in the state folder."""
+    try:
+        names = sorted(n for n in os.listdir(lock.state_dir()) if n.startswith("registration-") and n.endswith(".json"))
+    except FileNotFoundError:
+        return []
+    if not names:
+        return []
+    try:
+        drivers = {_folder(f) for f in driver.registered_folders()}
+    except (OSError, ValueError, AttributeError, TypeError):
+        drivers = None
+    ours = drivers is None or any(Path(f).parts[-3:] == driver.STAGE.parts[-3:] for f in drivers)
+    waiting = {f["snapshot"] for f in findings if f["kind"] == "hmd" and f["state"] == "pending"}
+    found = []
+    for path in (lock.state_dir() / name for name in names):
+        finding = {"kind": "registration", "label": None, "state": "unknown", "folder": None, "snapshot": None,
+                   "since": None, "keys": None, "reason": None, "receipt": str(path), "driver": None, "owner": None}
+        try:
+            record = _object(_read(path)) if _exists(path) else {}
+            if not all(isinstance(record.get(name), str) for name in ("path", "registry", "owner", "session")):
+                raise ValueError("incomplete")
+        except (OSError, ValueError):
+            if ours:
+                found.append({**finding, "reason": "receipt_damaged"})
+            continue
+        if registration.settled(record) or record["registry"] != registration._registry():
+            continue
+        session = Path(record["session"])  # the snapshot of an `hmd on`, or the ID of a `driver run`
+        finding.update(driver=record["path"], owner=record["owner"],
+                       folder=str(session.parents[2]) if session.parts[-3:-1] == ("records", "settings") else None)
+        if drivers is None:
+            found.append({**finding, "reason": "drivers_unreadable"})
+        elif _folder(record["path"]) in drivers:
+            handed_over = registration.removable(record, deferred=True) and record["session"] in waiting
+            found.append({**finding, "state": "handed_over" if handed_over else "pending",
+                          "reason": None if handed_over else "driver_left_registered"})
+    return found
+
+
 def _scan() -> dict:
     path = lock.lease_file()
     lease = {}
     raw = None
     if _exists(path):
-        with path.open("rb") as file:
-            raw = file.read(MAX_BYTES + 1)
-        if len(raw) > MAX_BYTES:
-            raise ValueError("the lease is too large")
+        raw = _read(path)
         lease = _parse(raw)
     owner = lease.get("owner")
     holds = [_finding(hold, owner) for hold in lease.get("holds", [])]
     roots = list(dict.fromkeys([Path.cwd().resolve(), *(Path(h["folder"]) for h in holds if h["folder"])]))
+    findings = holds + [snapshot for root in roots for snapshot in _unclaimed(root, holds)]
     return {"raw": raw, "owner": owner, "command": lease.get("command"), "since": lease.get("since"),
             "pids": [_process(lease, pid) for pid in lease.get("pids", [])],
             "roots": [str(root) for root in roots],
-            "findings": holds + [snapshot for root in roots for snapshot in _unclaimed(root, holds)]}
+            "findings": findings + _registrations(findings)}
 
 
 def _stable_scan() -> dict:
@@ -210,8 +267,10 @@ def _decide(seen: dict) -> tuple[str, dict]:
     doubt = next((f for f in seen["findings"] if f["reason"] not in (None, "unclaimed_snapshot")), None)
     if "unverified" in states:
         return "review", _step("wait", "unverified_process")
-    if "running" in states:
-        return "review" if doubt else "blocked", _step("wait", "running_command")
+    if "running" in states:  # it may still remove the driver it registered
+        return ("review" if doubt and doubt["kind"] != "registration" else "blocked"), _step("wait", "running_command")
+    if doubt and doubt["kind"] == "registration":  # before any undo: that starts SteamVR, which loads the driver
+        return "review", _step("owner", doubt["reason"], folder=doubt["folder"], check="sergulath driver status")
     if doubt:
         return "review", _step("owner", doubt["reason"], folder=doubt["folder"])
     newest = next((f for f in reversed(seen["findings"]) if f["state"] == "pending" and not f["reason"]), None)

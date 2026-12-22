@@ -67,6 +67,8 @@ has not been run on Linux yet.
    ```
 
    Exit 0 means sound reached the cable: at least 300 ms of 20 ms frames above -50 dBFS.
+   Exit 4 with `the command after -- exited` means the message could not be sent, so nothing was
+   checked. Step 5 fails the same way.
 
 5. Mute ASTAROT, send again, and check nothing reaches the cable; then unmute:
 

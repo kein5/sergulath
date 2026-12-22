@@ -53,6 +53,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `tts serve --wav ""` now exits 2 before starting the server. Omit `--wav` to serve a tone.
 
+- `audio check ... -- COMMAND` now exits 4 and says why when COMMAND fails. Previously the failure was dropped, so `--expect silence` passed although nothing had been sent to the app.
+
 - When another folder holds SteamVR, the refusal now names the command that undoes each change it holds, newest first, including `settings restore --snapshot FILE` for `settings set`. Previously it always listed `hmd off`, `view close` and `chaperone restore`, none of which undoes `settings set`.
 
 - A command that changed SteamVR and then failed or was interrupted now says that its change is not undone, and names the command that undoes it or points to `lock diagnose`. This covers `hmd on`, `view open` and `settings set --restart`. Previously they printed only the error.

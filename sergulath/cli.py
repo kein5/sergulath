@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import __version__, output
+from . import __version__, output, profiles
 from .commands import COMMANDS
 from .commands.lock import EFFECTS
 from .core import diagnosis, host, lock
@@ -125,6 +125,9 @@ def main(argv: list[str] | None = None) -> int:
             output.emit({"source": args.tool, "status": "unsupported", "unsupported_on": host.system_name(),
                          "feature": e.feature, "reason": str(e)}, "", "json")
         return output.NOT_MET
+    except (profiles.UnknownProfile, profiles.InvalidProfile) as e:
+        output.note(str(e))
+        return output.USAGE
     except KeyboardInterrupt:
         output.note("interrupted")
         _name_undo(args)

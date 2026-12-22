@@ -251,11 +251,7 @@ def _isolation_evidence(folder: Path) -> bool:
 
 
 def _start(args) -> int:
-    try:
-        profile = profiles.load(args.profile)
-    except (profiles.UnknownProfile, ValueError):
-        output.note("unknown or invalid app profile")
-        return output.USAGE
+    profile = profiles.load(args.profile)
     info = profile.get("app")
     if (not isinstance(info, dict) or not _valid_names([info.get("process")])
             or not _valid_names(info.get("legacy_process", []))):

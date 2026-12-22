@@ -17,7 +17,6 @@ from __future__ import annotations
 import argparse
 import math
 import re
-import tomllib
 from dataclasses import asdict
 from pathlib import Path
 
@@ -142,14 +141,7 @@ def run(args) -> int:
         output.note("--overlay requires a non-empty key")
         return output.USAGE
     if args.profile is not None:
-        try:
-            profile, source = profiles.load_with_source(args.profile)
-        except profiles.UnknownProfile:
-            output.note(f"unknown profile or file: {args.profile!r}")
-            return output.USAGE
-        except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
-            output.note(f"{args.profile!r}: {e}")
-            return output.USAGE
+        profile, source = profiles.load_with_source(args.profile)
         overlays = profile.get("overlays", {})
         if not isinstance(overlays, dict) or any(not key.strip() or "\0" in key for key in overlays):
             output.note(f"{args.profile!r}: expected an [overlays] table with non-empty overlay keys")

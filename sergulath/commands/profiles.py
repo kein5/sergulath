@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import tomllib
 
 from .. import output, profiles
 from ..profiles import check
@@ -31,12 +30,8 @@ def _display(value: str) -> str:
 def _check(args) -> int:
     try:
         profile = profiles.load(args.profile)
-    except profiles.UnknownProfile:
-        output.note(f"unknown profile or file: {_display(args.profile)}")
-        return output.USAGE
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
-        output.note(f"{_display(args.profile)}: {_display(str(e))}")
-        return output.USAGE
+    except profiles.UnknownProfile:  # an OSError too, but a wrong name rather than a failed read
+        raise
     except OSError as e:
         output.note(f"cannot read {_display(args.profile)}: {_display(str(e))}")
         return output.FAILED

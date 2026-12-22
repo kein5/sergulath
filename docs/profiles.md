@@ -29,6 +29,8 @@ An empty selection exits with 1 before sampling. A selected overlay that SteamVR
 
 A `--profile` value that names an existing file is read as that file; anything else is looked up as a bundled profile name. The exception is a program with the name of a bundled profile, such as the executable `astarot` in the folder of an unpacked Linux ASTAROT: there, `astarot` still means the bundled profile. `sergulath profiles` lists only the bundled profiles. Use the spelling shown there (for example `astarot`). A case variant such as `ASTAROT` only works if the bundled resource store resolves it.
 
+If the value matches neither, or the file is not valid TOML in UTF-8, a command that uses the profile names it, says what is wrong and exits with 2 before it connects to SteamVR or starts, stops or presses anything.
+
 ## Check a profile before use
 
 `profiles check` applies the current OS overrides and checks one command offline, without starting SteamVR or the app.

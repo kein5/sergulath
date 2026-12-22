@@ -53,13 +53,19 @@ class UnknownProfile(FileNotFoundError):
     """The selection matches neither a regular file nor a bundled name."""
 
 
+class InvalidProfile(ValueError):
+    """The selected file is not TOML in UTF-8."""
+
+
 def load(name: str) -> dict:
     """Load a profile: a bundled profile by name, such as "astarot", or a TOML file by path.
 
     A path is anything that names an existing file (for example `--profile ./myapp.toml` or
     `--profile profiles/myapp.toml`); see docs/profiles.md for the schema. A program does not
     count when its name is also a bundled one: an unpacked ASTAROT on Linux holds `./astarot`. A
-    name that is neither a bundled profile nor an existing file raises UnknownProfile.
+    name that is neither a bundled profile nor an existing file raises UnknownProfile, and a file
+    that is not TOML in UTF-8 raises InvalidProfile. Both messages name it, and the command line
+    exits 2 with them.
     """
     return load_with_source(name)[0]
 
@@ -97,15 +103,19 @@ def load_with_source(name: str) -> tuple[dict, tuple[Path, os.stat_result] | Non
     else:
         resource = bundled()
         if resource is None:
-            raise UnknownProfile(name)
+            raise UnknownProfile(f"unknown profile or file: {name!r}")
     source = None
-    if isinstance(resource, Path):
-        with resource.open(encoding="utf-8-sig") as stream:
-            source = (resource, os.fstat(stream.fileno()))
-            text = stream.read()
-    else:
-        text = resource.read_text(encoding="utf-8")
-    return for_platform(tomllib.loads(text)), source
+    try:
+        if isinstance(resource, Path):
+            with resource.open(encoding="utf-8-sig") as stream:
+                source = (resource, os.fstat(stream.fileno()))
+                text = stream.read()
+        else:
+            text = resource.read_text(encoding="utf-8")
+        profile = tomllib.loads(text)
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+        raise InvalidProfile(f"{name!r}: {e}") from e
+    return for_platform(profile), source
 
 
 def overlay_keys(profile: dict, legacy: bool = False) -> list[str]:

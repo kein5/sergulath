@@ -139,6 +139,25 @@ class AudioLevelTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "several devices"):
             audio.find("cab", found=found)
 
+    def test_a_name_that_fits_several_recording_devices_picks_none(self):
+        """The first one listed is not the microphone the user agreed to."""
+        mics = [audio.Device(2, "Mic A", "input", 1, 1000), audio.Device(3, "Mic B", "input", 1, 1000)]
+        with self.assertRaisesRegex(ValueError, "several devices: Mic A, Mic B$"):
+            audio.find("mic", True, mics)
+        self.assertIs(audio.find("mic b", True, mics), mics[1])
+        self.assertIs(audio.find("mic", True, mics[1:]), mics[1])
+        with self.assertRaisesRegex(PermissionError, "--allow-input"):
+            audio.find("mic", False, mics)
+        self.assertIs(audio.find("c", True, [*mics, self.device]), self.device)  # a playback device still goes first
+
+    def test_devices_of_one_name_are_told_apart_by_their_own_names(self):
+        for kind in ("input", "output"):
+            with self.subTest(kind=kind):
+                twins = [audio.Device(i, "USB Audio", kind, 1, 1000, f"usb.{i}", f"usb.{i}") for i in (1, 2)]
+                with self.assertRaisesRegex(ValueError, r"several devices: USB Audio \(usb\.1\), USB Audio \(usb\.2\)$"):
+                    audio.find("USB Audio", True, twins)
+                self.assertIs(audio.find("usb.2", True, twins), twins[1])
+
     def test_empty_name_is_rejected_before_device_lookup_and_whitespace_still_matches(self):
         spaced = audio.Device(2, "Cable Two", "output", 1, 1000)
         with mock.patch.object(audio, "devices", return_value=[self.device]) as devices:

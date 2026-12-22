@@ -1,0 +1,223 @@
+"""`lock diagnose`: what an interrupted session left, and who can undo it. It must change nothing."""
+
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from sergulath import cli, output
+from sergulath.core import driver, lock, settings
+from tests.test_lock import _run
+
+
+class DiagnoseTest(unittest.TestCase):
+    """Folder `a` leaves something behind, folder `b` diagnoses it."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.a, self.b, self.state = self.root / "a dir", self.root / "b", self.root / "state"
+        self.a.mkdir()
+        self.b.mkdir()
+        self.vrsettings = self.root / "steamvr.vrsettings"
+        self.enterContext(mock.patch.dict(os.environ, SERGULATH_STATE_DIR=str(self.state)))
+        os.environ.pop("SERGULATH_OWNER", None)
+        self.enterContext(mock.patch.object(settings, "settings_file", lambda: self.vrsettings))
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.b)
+
+    def leave(self, command, folder=None):
+        """What `command` leaves pending once its process has ended. Returns the snapshot."""
+        os.chdir(folder or self.a)
+        try:
+            with lock.steamvr(command):
+                if command == "chaperone apply":
+                    saved = Path("records/chaperone/20261222T000000.json").resolve()
+                    saved.parent.mkdir(parents=True, exist_ok=True)
+                    saved.write_text("{}")
+                    lock.hold("chaperone", saved)
+                    return saved
+                keys, label = {"settings set": ({"power.turnOffScreensTimeout": 1800}, ""),
+                               "view open": ({"steamvr.showMirrorView": True}, "view"),
+                               "hmd on": ({"steamvr.forcedDriver": "null"}, "hmd"),
+                               "sleep run": ({"power.turnOffScreensTimeout": 1800}, "sleep")}[command]
+                return settings.apply(keys, self.vrsettings, label=label, reserve=True)[1].resolve()
+        finally:
+            os.chdir(self.b)
+
+    def write(self, **fields):
+        self.state.mkdir(exist_ok=True)
+        lease = {"owner": os.path.normcase(str(self.a)), "command": "steamvr start", "since": "t", "pids": [],
+                 "holds": [], **fields}
+        lock.lease_file().write_text(json.dumps(lease), encoding="utf-8")
+
+    def files(self):
+        return {p: (p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None) for p in self.root.rglob("*")}
+
+    def diagnose(self, status, code):
+        """Both formats agree, nothing on disk changes, and a forced release is never suggested."""
+        before = self.files()
+        with (mock.patch.object(driver, "quit_steamvr", side_effect=AssertionError("must not stop SteamVR")),
+              mock.patch.object(driver, "start_steamvr", side_effect=AssertionError("must not start SteamVR")),
+              mock.patch.object(lock, "_try_lock", side_effect=AssertionError("must not probe markers"))):
+            text = _run(["lock", "diagnose"])
+            result = _run(["lock", "diagnose", "--format", "json"])
+        self.assertEqual(self.files(), before)
+        self.assertEqual((text[0], result[0]), (code, code), text[1] + text[2])
+        self.assertEqual(len(result[1].splitlines()), 1)
+        record = json.loads(result[1])
+        self.assertEqual((record["status"], record["exit"]), (status, code), record)
+        self.assertTrue(record["limits"])
+        self.assertIn(status, text[1])
+        self.assertNotIn("lock release", text[1] + result[1])
+        command = record["next"]["command"]
+        if command:
+            self.assertIn(command, text[1])
+            cli.build_parser().parse_args(shlex.split(command.replace("\\", "/"))[1:])
+        return record, text[1]
+
+    def test_no_lease_is_clear_and_creates_nothing(self):
+        record, _ = self.diagnose("clear_in_scope", output.OK)
+        self.assertFalse(self.state.exists())
+        self.assertEqual((record["owner"], record["mine"], record["pids"], record["findings"]), (None, None, [], []))
+        self.assertIsNone(record["next"]["command"])
+
+    def test_a_pending_change_names_the_folder_and_the_command_that_undoes_it(self):
+        for command, kind, undo in (("settings set", "settings", 'sergulath settings restore --snapshot "{}"'),
+                                    ("view open", "view", "sergulath view close"),
+                                    ("hmd on", "hmd", "sergulath hmd off"),
+                                    ("chaperone apply", "chaperone", "sergulath chaperone restore")):
+            with self.subTest(command):
+                saved = self.leave(command)
+                record, text = self.diagnose("blocked", output.NOT_MET)
+                self.assertEqual(record["owner"], os.path.normcase(str(self.a)))
+                self.assertIs(record["mine"], False)
+                finding, = record["findings"]
+                self.assertEqual((finding["kind"], finding["state"], finding["folder"], finding["snapshot"]),
+                                 (kind, "pending", str(self.a), str(saved)))
+                self.assertEqual((record["next"]["actor"], record["next"]["folder"], record["next"]["command"]),
+                                 ("owner", str(self.a), undo.format(saved)))
+                self.assertIn(str(self.a), text)
+                saved.unlink()
+
+    def test_changes_are_undone_newest_first(self):
+        older = self.leave("settings set")
+        newer = self.leave("view open")
+        record, _ = self.diagnose("blocked", output.NOT_MET)
+        self.assertEqual(len(record["findings"]), 2)
+        self.assertEqual(record["next"]["command"], "sergulath view close")
+        newer.rename(newer.with_suffix(".restored.json"))
+        record, _ = self.diagnose("blocked", output.NOT_MET)
+        self.assertEqual(sorted(f["state"] for f in record["findings"]), ["pending", "restored"])
+        self.assertEqual(record["next"]["command"], f'sergulath settings restore --snapshot "{older}"')
+
+    def test_a_restored_change_is_history(self):
+        saved = self.leave("settings set")
+        saved.rename(saved.with_suffix(".restored.json"))
+        record, _ = self.diagnose("clear_in_scope", output.OK)
+        self.assertEqual(record["findings"][0]["state"], "restored")
+
+    def test_the_owner_sees_its_own_lease(self):
+        self.leave("view open", folder=self.b)
+        record, _ = self.diagnose("blocked", output.NOT_MET)
+        self.assertIs(record["mine"], True)
+        self.assertEqual(record["next"]["command"], "sergulath view close")
+
+    def test_a_process_that_may_hold_the_lease_withholds_the_undo(self):
+        saved = self.leave("view open")
+        holds = lock.read()["holds"]
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        start = lock._process(child.pid)[1]
+        gone = 2 ** 22 + 12345
+        cases = {
+            "running": ([child.pid], {str(child.pid): start}, "running", "blocked", "wait"),
+            "start not recorded": ([child.pid], {}, "unverified", "review", "wait"),
+            "reused": ([child.pid], {str(child.pid): start + "0"}, "reused", "blocked", "owner"),
+            "exited": ([gone], {str(gone): "1"}, "exited", "blocked", "owner"),
+            "exited parent, running child": ([gone, child.pid], {str(gone): "1", str(child.pid): start},
+                                             "running", "blocked", "wait"),
+        }
+        for name, (pids, starts, state, status, actor) in cases.items():
+            with self.subTest(name):
+                self.write(holds=holds, pids=pids, starts=starts, input_pid=pids[-1])
+                record, _ = self.diagnose(status, output.NOT_MET)
+                self.assertEqual((record["pids"][-1]["state"], record["pids"][-1]["roles"]), (state, ["input"]))
+                self.assertEqual(record["next"]["actor"], actor)
+                self.assertEqual(record["next"]["command"], None if actor == "wait" else "sergulath view close")
+        self.assertTrue(saved.is_file())
+
+    def test_unclear_evidence_withholds_the_undo(self):
+        def hold(label, snapshot):
+            return [{"label": label, "snapshot": str(snapshot), "since": "t"}]
+
+        saved = self.leave("view open")
+        elsewhere = self.root / "notes" / "20261222T000000-view.json"
+        elsewhere.parent.mkdir()
+        elsewhere.write_text("{}")
+        odd = self.root / 'a"$(x)' / "records" / "settings" / "1.json"
+        cases = {
+            "snapshot_missing": {"holds": hold("view", saved.with_name("gone-view.json"))},
+            "owner_mismatch": {"holds": hold("view", saved), "owner": "C"},
+            "owner_missing": {"holds": hold("view", saved), "owner": None},
+            "unrecognized_hold": {"holds": hold("view", elsewhere)},
+            "interrupted_command": {"pids": [2 ** 22 + 12345], "starts": {}},
+        }
+        if os.name == "posix":  # Windows forbids the quote in a file name
+            odd.parent.mkdir(parents=True)
+            odd.write_text("{}")
+            cases["unsafe_path"] = {"holds": hold("settings 1.json", odd), "owner": str(odd.parents[2])}
+        for reason, fields in cases.items():
+            with self.subTest(reason):
+                self.write(**fields)
+                record, _ = self.diagnose("review", output.NOT_MET)
+                self.assertEqual((record["next"]["reason"], record["next"]["command"]), (reason, None))
+        with self.subTest("a newer snapshot the command would pick instead"):
+            self.write(holds=hold("view", saved))
+            saved.with_name("29991231T000000-view.json").write_text("{}")
+            record, _ = self.diagnose("review", output.NOT_MET)
+            self.assertEqual((record["next"]["reason"], record["next"]["command"]), ("another_snapshot", None))
+
+    def test_a_sleep_trial_points_to_its_own_check(self):
+        self.leave("sleep run")
+        record, _ = self.diagnose("blocked", output.NOT_MET)
+        self.assertEqual(record["owner"], os.path.normcase(str(self.a)))
+        self.assertEqual((record["next"]["check"], record["next"]["command"]), ("sergulath sleep status", None))
+
+    def test_a_lease_that_cannot_be_read_is_an_error_not_free(self):
+        self.state.mkdir()
+        for name, content in {
+            "truncated": '{"owner": "A"', "not an object": "[]", "duplicate key": '{"owner": "A", "owner": "B"}',
+            "pids of text": '{"owner": "A", "pids": ["1"]}', "hold without a snapshot": '{"holds": [{"label": "view"}]}',
+            "not a number": '{"owner": "A", "extra": NaN}', "too large": '"' + "x" * 2 ** 20 + '"',
+        }.items():
+            with self.subTest(name):
+                lock.lease_file().write_text(content, encoding="utf-8")
+                record, _ = self.diagnose("error", output.FAILED)
+                self.assertTrue(record["reason"])
+                self.assertIsNone(record["next"]["command"])
+
+    def test_a_lease_that_keeps_changing_is_an_error(self):
+        self.write()
+        real, count = lock._process, iter(range(100))
+
+        def process(pid):  # another client replaces the lease during every scan
+            self.write(pids=[pid], since=str(next(count)))
+            return real(pid)
+
+        self.write(pids=[2 ** 22 + 12345])
+        with mock.patch.object(lock, "_process", process):
+            code, out, _ = _run(["lock", "diagnose", "--format", "json"])
+        self.assertEqual((code, json.loads(out)["status"]), (output.FAILED, "error"))
+        self.assertIn("changed", json.loads(out)["reason"])
+
+
+if __name__ == "__main__":
+    unittest.main()

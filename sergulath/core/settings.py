@@ -1,7 +1,8 @@
 """SteamVR's settings file (steamvr.vrsettings): read, change with a snapshot, and restore.
 
 A key is written `section.name`, such as `power.turnOffScreensTimeout`. Values are JSON
-(`300`, `false`, `"null"`); anything that is not JSON is taken as a string.
+(`300`, `false`, `"null"`); anything that is not JSON is taken as a string. NaN and infinite
+numbers are refused: JSON has none, and SteamVR's file has to stay JSON.
 
 SteamVR reads most settings when it starts and writes the file itself while it runs, so the
 file is changed only while SteamVR is stopped (`--restart` stops it first and starts it after).
@@ -56,9 +57,14 @@ def split(key: str) -> tuple[str, str]:
 
 def parse_value(text: str):
     try:
-        return json.loads(text)
+        value = json.loads(text)
     except json.JSONDecodeError:
         return text
+    try:
+        json.dumps(value, allow_nan=False)
+    except ValueError as e:  # Python also reads NaN and Infinity, and 1e999 as infinite
+        raise ValueError(f"a number must be finite, not {text!r} (for text, add JSON quotes)") from e
+    return value
 
 
 def read(path: Path | None = None) -> dict:

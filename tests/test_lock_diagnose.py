@@ -76,10 +76,10 @@ class DiagnoseTest(unittest.TestCase):
         self.assertTrue(record["limits"])
         self.assertIn(status, text[1])
         self.assertNotIn("lock release", text[1] + result[1])
-        command = record["next"]["command"]
-        if command:
-            self.assertIn(command, text[1])
-            cli.build_parser().parse_args(shlex.split(command.replace("\\", "/"))[1:])
+        for command in (record["next"]["check"], record["next"]["command"]):
+            if command and record["next"]["actor"] == "owner":
+                self.assertIn(command, text[1])
+                cli.build_parser().parse_args(shlex.split(command.replace("\\", "/"))[1:])
         return record, text[1]
 
     def test_no_lease_is_clear_and_creates_nothing(self):
@@ -179,6 +179,10 @@ class DiagnoseTest(unittest.TestCase):
                 self.write(**fields)
                 record, _ = self.diagnose("review", output.NOT_MET)
                 self.assertEqual((record["next"]["reason"], record["next"]["command"]), (reason, None))
+        with self.subTest("a network path is not looked up"):
+            self.write(holds=hold("view", r"\\server\share\records\settings\1-view.json"))
+            record, _ = self.diagnose("review", output.NOT_MET)
+            self.assertEqual((record["findings"][0]["state"], record["next"]["reason"]), ("unknown", "unrecognized_hold"))
         with self.subTest("a newer snapshot the command would pick instead"):
             self.write(holds=hold("view", saved))
             saved.with_name("29991231T000000-view.json").write_text("{}")
@@ -196,12 +200,12 @@ class DiagnoseTest(unittest.TestCase):
         for name, content in {
             "truncated": '{"owner": "A"', "not an object": "[]", "duplicate key": '{"owner": "A", "owner": "B"}',
             "pids of text": '{"owner": "A", "pids": ["1"]}', "hold without a snapshot": '{"holds": [{"label": "view"}]}',
-            "not a number": '{"owner": "A", "extra": NaN}', "too large": '"' + "x" * 2 ** 20 + '"',
+            "not a number": '{"owner": "A", "extra": NaN}', "too large": json.dumps({"extra": "x" * 2 ** 20}),
         }.items():
             with self.subTest(name):
                 lock.lease_file().write_text(content, encoding="utf-8")
                 record, _ = self.diagnose("error", output.FAILED)
-                self.assertTrue(record["reason"])
+                self.assertEqual("too large" in record["reason"], name == "too large", record["reason"])
                 self.assertIsNone(record["next"]["command"])
 
     def test_a_lease_that_keeps_changing_is_an_error(self):

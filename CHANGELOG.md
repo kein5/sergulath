@@ -33,6 +33,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `frame overlays` now exits 3 for headset OpenVR initialization errors and 4 for interface errors. Exit 1 still means no overlay was found. Custom suite steps that matched these errors with `unsupported_when` now fail by default. See [troubleshooting](docs/troubleshooting.md#frame-overlays-cannot-reach-the-headset).
 
+- `lock diagnose` explains why a lease stays and names the folder and command that undo the held change. It only reads, withholds the command while a recorded process may still run, and exits 4 for a damaged lease that `lock status` reports as free.
+
 - `suite run` now exits 2 before setup if `--record` receives an empty directory name.
 
 - `steamvr start` now exits 2 before launching SteamVR when `--timeout` is negative or non-finite. Zero remains valid.

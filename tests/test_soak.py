@@ -73,6 +73,16 @@ class MemoryEvaluationTest(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertIn("grew by 120.00 MiB", report.reason)
 
+    def test_one_sample_after_warmup_is_judged_with_the_warmup(self):
+        """Compared with itself, a single sample never grows, whatever leaked."""
+        for warmup, judged, left_out in ((60.0, 2, 1), (61.0, 3, 0), (120.0, 3, 0), (121.0, 3, 0)):
+            with self.subTest(warmup=warmup):
+                samples = [_sample(i, i * 60.0, 200.0 + i * 500.0) for i in range(3)]
+                report = soak.evaluate_memory(samples, warmup_s=warmup, max_growth_mb=100.0)
+                self.assertFalse(report.ok)
+                self.assertEqual((report.evaluated_samples, report.warmup_samples), (judged, left_out))
+                self.assertEqual(report.growth_mb, 500.0 * (judged - 1))
+
 
 class SoakLoopTest(unittest.TestCase):
     def test_process_exit_stops_early_and_fails(self):
@@ -127,6 +137,23 @@ class SoakLoopTest(unittest.TestCase):
 
 
 class SoakCommandTest(unittest.TestCase):
+    def test_a_leak_in_a_run_as_long_as_the_default_warmup_fails(self):
+        ticks, leak = [0.0], iter(range(200, 9000, 500))
+        with mock.patch.object(app_core, "running_pid", lambda name: 42), \
+                mock.patch.object(soak, "sample_process_tree",
+                                  lambda pid: soak.ProcessMemory(pid, True, 1, 1.0, 1.0, float(next(leak)), 1.0)), \
+                mock.patch.object(soak.time, "monotonic", lambda: ticks[0]), \
+                mock.patch.object(soak.time, "sleep", lambda s: ticks.__setitem__(0, ticks[0] + s)):
+            for options, judged, left_out in (((), 3, 0), (("--warmup", "60"), 2, 1)):
+                with self.subTest(options=options):
+                    code, out, _ = _run(["soak", "--duration", "120", *options, "--format", "json"])
+                    record = json.loads(out.splitlines()[-1])
+                    self.assertEqual((code, record["memory_ok"]), (output.NOT_MET, False))
+                    self.assertEqual((record["evaluated_samples"], record["warmup_samples"]), (judged, left_out))
+                    code, out, _ = _run(["soak", "--duration", "120", *options])
+                    self.assertEqual(code, output.NOT_MET)
+                    self.assertIn(f"memory judged on {judged} of 3 samples", out)
+
     def test_cli_json_and_csv_pass(self):
         with tempfile.TemporaryDirectory() as root:
             csv_path = Path(root) / "soak.csv"

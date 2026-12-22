@@ -125,6 +125,31 @@ class ControllerTest(unittest.TestCase):
         steamvr.background_client.assert_not_called()
         self.driver.set_pose.assert_not_called()
 
+    def test_rotation_turns_the_same_way_at_any_length(self):
+        self.driver.read_pose.return_value = controller.aim.IDENTITY
+        for length in ("0.7", "0.5", "3", "0.70710678"):  # a quarter turn about x: -z ends up pointing up
+            with self.subTest(length=length):
+                code, _, _ = _run(["controller", "pose", "--hand", "left", "--position", "1", "2", "3",
+                                   "--rotation", length, length, "0", "0"])
+                self.assertEqual(code, output.OK)
+                standing = self.driver.set_pose.call_args.args[2]
+                for got, wanted in [(controller.aim.axis(standing, 2), [0, -1, 0]), (controller.aim.axis(standing, 3), [1, 2, 3])]:
+                    for a, b in zip(got, wanted, strict=True):
+                        self.assertAlmostEqual(a, b)
+
+    def test_pose_rejects_numbers_that_name_no_pose_before_connecting(self):
+        at = ["--position", "1", "2", "3"]
+        for option in (["--rotation", "0", "0", "0", "0"], ["--rotation", "nan", "0", "0", "1"], ["--rotation", "1", "0", "0", "inf"],
+                       ["--look-at", "nan", "0", "0"], ["--look-at", "0", "0", "1e999"],
+                       ["--distance", "nan"], ["--distance", "inf"], ["--below", "nan"], ["--below=-inf"]):
+            with self.subTest(option=option):
+                where = at if option[0] in ("--rotation", "--look-at") else ["--show", "key"]
+                code, out, err = _run(["controller", "pose", "--hand", "left", *where, *option])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn(option[0].split("=")[0], err)
+        steamvr.background_client.assert_not_called()
+        self.driver.set_pose.assert_not_called()
+
     def test_pose_without_tracking_is_unmet(self):
         self.driver.read_pose.return_value = None
         code, out, _ = _run(["controller", "pose", "--hand", "left", "--position", "1", "2", "3", "--format", "json"])

@@ -54,7 +54,8 @@ def add_arguments(parser) -> None:
     turn = pose.add_mutually_exclusive_group()
     turn.add_argument("--look-at", nargs=3, type=float, metavar=("X", "Y", "Z"),
                       help="with --position: point its -z at this point")
-    turn.add_argument("--rotation", nargs=4, type=float, metavar=("W", "X", "Y", "Z"), help="with --position: quaternion")
+    turn.add_argument("--rotation", nargs=4, type=float, metavar=("W", "X", "Y", "Z"),
+                      help="with --position: quaternion, of any length but zero")
     output.add_format(pose)
     button = sub.add_parser("button", help="press or release a button")
     _hand(button)
@@ -189,8 +190,13 @@ def run(args) -> int:
                     f"{args.hand} {args.button} {args.state}", args.format)
         return output.OK
     # pose
-    if args.position is not None and not all(math.isfinite(x) for x in args.position):
-        output.note("--position coordinates must be finite")
+    for option, values in (("--position", args.position), ("--look-at", args.look_at),
+                           ("--distance", [args.distance]), ("--below", [args.below])):
+        if values and not all(math.isfinite(x) for x in values):
+            output.note(f"{option} must be finite")
+            return output.USAGE
+    if args.rotation and not 0 < math.hypot(*args.rotation) < math.inf:
+        output.note("--rotation must be finite and not all zero")
         return output.USAGE
     with steamvr.background_client() as openvr:
         if args.show:

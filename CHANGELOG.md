@@ -51,6 +51,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `controller pose` now exits 2 before connecting to SteamVR if any `--position` coordinate is non-finite.
 
+- `controller pose --rotation` now turns the controller the way a quaternion says whatever its length. Previously one that was not of length 1 could give another orientation without a warning: `0.7 0.7 0 0` was 2 degrees off and `0.5 0.5 0 0` was 53. A rotation of all zeros exits 2, and so do non-finite values for `--rotation`, `--look-at`, `--distance` and `--below`, before connecting to SteamVR.
+
 - `overlay press` now exits 2 before connecting to SteamVR if the profile's holder, laser angle, point or rectangle for that press is invalid. Previously `--dry-run` accepted a bad holder and the press failed only after moving the hand, and a laser angle of `nan` was sent to the virtual controller.
 
 - `logs` now reads back to the start of the requested period, and `--minutes 0` reads each log in full. Previously it read only the last 8 MiB of each file and left out older lines without a warning.

@@ -17,7 +17,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import driver
+from . import driver, lock
 
 SNAPSHOTS = Path("records") / "chaperone"
 WALL_HEIGHT = 2.43  # SteamVR's room setup draws walls this high
@@ -103,7 +103,8 @@ def walls(openvr, width: float, depth: float, height: float = WALL_HEIGHT):
 
 
 def snapshot(openvr, path: Path | None = None, snapshot_dir: Path | None = None) -> Path:
-    """Keep the chaperone file as it is now (None when absent) and the live chaperone's export."""
+    """Keep the chaperone file as it is now (None when absent) and the live chaperone's export.
+    The lease names it before it is there, like a settings snapshot, and until `chaperone restore`."""
     path = path or chaperone_file()
     snapshot_dir = snapshot_dir or SNAPSHOTS
     snapshot_dir.mkdir(parents=True, exist_ok=True)
@@ -111,7 +112,13 @@ def snapshot(openvr, path: Path | None = None, snapshot_dir: Path | None = None)
     record = {"taken": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "file": str(path),
               "content": path.read_text(encoding="utf-8") if path.is_file() else None,
               "state": read(openvr).to_dict(), "live": export_live(openvr)}
-    out.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+    temporary = out.with_suffix(".tmp")
+    try:
+        temporary.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+        with lock.reserving("chaperone", out):
+            temporary.replace(out)
+    finally:
+        temporary.unlink(missing_ok=True)
     return out
 
 

@@ -17,6 +17,10 @@ gives review. If the held change is newer, its undo command stays and the status
 is blocked, because newest first is the right order. A sleep trial points to
 `sergulath sleep status` instead of a restore command.
 
+A hold is written before its snapshot is saved, and the change comes after that.
+If only the temporary file of the snapshot is there, the state is `not_started`
+and there is nothing to undo.
+
 Each changed setting is compared with the settings now, and `keys` maps its name
 to `before`, `after`, `both` or `neither`. It is null when they cannot be
 compared. The comparison does not change the status yet. SteamVR rewrites its
@@ -209,7 +213,7 @@ relevant siblings for incomplete follow-up. Never replay history by default.
 | [HMD](../sergulath/commands/hmd.py) hold `hmd` or `<token>-hmd`, `*-hmd.json` | Inspect `steamvr.forcedDriver`, `driver_null.enable` and `driver_null.windowX`, `windowY`, `windowWidth` and `windowHeight` in the same section. Pair with universe and registration below. `sergulath hmd off` stops SteamVR, restores the latest HMD settings and pending HMD universes, handles registration and starts SteamVR if permitted. A generic settings restore misses the other steps. |
 | Virtual configuration without a matching session, or virtual values already in saved keys | Flag forced driver string `null` or `asvr` and enabled null driver independently. Inspect `sergulath settings show steamvr.forcedDriver driver_null.enable`. Recompute virtual-before from changes. Locate the original session and trusted baseline. Never suggest an override or infer ownership from window values. |
 | [Universe](../sergulath/core/chaperone.py) `records/chaperone/universe/*-hmd.json`, no separate hold | Check universe 2, `before`, `added`, `file_existed` and the actual entry. An existing area stays. Undo removes an added entry and may remove a newly created empty file. `hmd off` processes **all** pending HMD universes in reverse order, even after settings-only restore. Require attribution for every one. A bare universe 2 is insufficient evidence to remove it. |
-| [Chaperone](../sergulath/commands/chaperone.py) hold `chaperone`, `records/chaperone/*.json` | A whole-file snapshot with content or absence, state and live export precedes the hold and API commit. Area, walls and standing/seated origins can change. After the owner confirms no intervening edits, `sergulath chaperone restore` writes back or deletes the file and restarts. Check `matches_snapshot`. A mismatch exits 1 **after** marking restored. Preserve evidence and stop. |
+| [Chaperone](../sergulath/commands/chaperone.py) hold `chaperone`, `records/chaperone/*.json` | The hold, then a whole-file snapshot with content or absence, state and live export precede the API commit. Area, walls and standing/seated origins can change. After the owner confirms no intervening edits, `sergulath chaperone restore` writes back or deletes the file and restarts. Check `matches_snapshot`. A mismatch exits 1 **after** marking restored. Preserve evidence and stop. |
 
 For multiple changes, list every dependency. Undo a proven inner boundary
 change before removing the HMD universe it captured, or whole-file recovery

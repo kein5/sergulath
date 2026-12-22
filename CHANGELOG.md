@@ -35,7 +35,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `frame overlays` now exits 3 for headset OpenVR initialization errors and 4 for interface errors. Exit 1 still means no overlay was found. Custom suite steps that matched these errors with `unsupported_when` now fail by default. See [troubleshooting](docs/troubleshooting.md#frame-overlays-cannot-reach-the-headset).
 
-- `lock diagnose` explains why a lease stays and names the folder and command that undo the held change. It also lists pending changes that are no longer in the lease, such as after a forced release, in the current folder and the folders the lease names, and tells whether each changed setting still has the value it was given and whether the play area is the one from before. A driver that an interrupted `driver run` or `hmd` command left registered is reported from any folder, and so is SteamVR if it is not running. If `hmd off` stopped halfway, with the settings back but not the virtual headset's play area, it says to run `hmd off` again. It only reads, withholds the command while a recorded process may still run or when the undo could not read its snapshot, and exits 4 for a damaged lease.
+- `lock diagnose` explains why a lease stays and names the folder and command that undo the held change. It also lists pending changes that are no longer in the lease, such as after a forced release, in the current folder and the folders the lease names, and tells whether each changed setting still has the value it was given and whether the play area is the one from before. A driver that an interrupted `driver run` or `hmd` command left registered is reported from any folder, and so is SteamVR if it is not running. If `hmd off` stopped halfway, with the settings back but not the virtual headset's play area, it says to run `hmd off` again. If a command stopped before it changed anything, it says so instead of asking where the snapshot went. It only reads, withholds the command while a recorded process may still run or when the undo could not read its snapshot, and exits 4 for a damaged lease.
 
 - `suite run` now exits 2 before setup if `--record` receives an empty directory name.
 
@@ -58,6 +58,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 - `tts serve --wav ""` now exits 2 before starting the server. Omit `--wav` to serve a tone.
 
 - `soak` no longer passes the memory check without comparing anything. When only one sample was left after `--warmup`, as with `--duration 120` and the defaults, any leak passed. Now all samples are judged then, and the summary says how many were used.
+
+- `chaperone apply` now reserves SteamVR before it saves its snapshot, like the other commands that change it. If it was interrupted in between, it left a snapshot that no lease named. The next `chaperone apply` was refused until a `chaperone restore`, although nothing had changed.
 
 - `chaperone restore` no longer brings back the virtual headset's play area if `hmd off` ran first. That area stayed in SteamVR's file for good, because the next `hmd on` took it for the user's own. It is now left out, and the output says so (`left_out` in JSON). A play area left by an earlier version is not removed.
 

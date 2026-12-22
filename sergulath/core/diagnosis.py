@@ -151,6 +151,8 @@ def _finding(hold: dict, owner: str | None) -> dict:
     finding["state"] = "pending"
     if not _exists(snapshot):
         if not _exists(snapshot.with_suffix(".restored.json")):
+            if _exists(snapshot.with_suffix(".tmp")):  # the change comes after this file is renamed to the snapshot
+                return {**finding, "state": "not_started"}
             return {**finding, "state": "missing", "reason": "snapshot_missing"}
         if kind != "hmd" or not chaperone.universe_pending(snapshot.parents[1] / "chaperone/universe", label=kind):
             return {**finding, "state": "restored"}

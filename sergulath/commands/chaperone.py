@@ -84,7 +84,6 @@ def _apply(args) -> int:
                         "use `sergulath hmd on` or pass --real-headset")
             return output.FAILED
         snapshot = chaperone.snapshot(openvr)
-        lock.hold("chaperone", snapshot)  # until `chaperone restore`
         width, depth = args.size
         try:
             chaperone.apply(openvr, width, depth, args.walls)

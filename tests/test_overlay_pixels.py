@@ -176,5 +176,70 @@ class OverlayPixelsTest(unittest.TestCase):
         self.assertEqual(_read_png_pixel(second.image), AMBER_RGBA)
 
 
+class InvalidTexture(Exception):
+    """What SteamVR answers for the pixels of an overlay drawn from a GPU texture."""
+
+
+class SaveVerdictTest(unittest.TestCase):
+    """`--save` asks for files: the exit code says whether they are there."""
+
+    def _run(self, argv, images, unwritable=(), save=True):
+        """`images` maps each overlay to its pixels, b"" (no image yet), an exception, or None (not found)."""
+        class Overlay(FakeOverlay):
+            def findOverlay(self, key):
+                if self.images[key] is None:
+                    raise LookupError("UnknownOverlay")
+                return key
+
+            def getOverlayImageData(self, handle, buffer, size):
+                if isinstance(self.images[handle], Exception):
+                    raise self.images[handle]
+                return super().getOverlayImageData(handle, buffer, size) if self.images[handle] else (0, 0)
+
+        openvr = SimpleNamespace(IVROverlay=lambda: Overlay(images), error_code=SimpleNamespace(OverlayError=LookupError))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for key in unwritable:
+            (root / f"{key}.png").mkdir()
+        with mock.patch.object(steamvr, "background_client", return_value=contextlib.nullcontext(openvr)), \
+                mock.patch.object(overlay, "_MAX_BYTES", 4), mock.patch.object(overlay.time, "sleep"), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = cli.main([*argv, *(["--save", str(root)] if save else [])])
+        return code, out.getvalue(), err.getvalue(), sorted(f.stem for f in root.glob("*.png") if f.is_file())
+
+    def test_overlay_save_that_saves_nothing_is_not_done(self):
+        texture = InvalidTexture()
+        for images in ({"a": texture}, {"a": b""}, {"a": texture, "b": b""}, {"a": None, "b": texture}):
+            with self.subTest(images=images):
+                argv = ["overlay", *(arg for key in images for arg in ("--key", key))]
+                code, out, err, saved = self._run(argv, images)
+                self.assertEqual((code, saved), (1, []))
+                self.assertEqual(len(out.splitlines()), len(images), "every overlay is still listed")
+                self.assertIn("no pixels were saved", err)
+                self.assertEqual(self._run(argv, images, save=False)[::2], (0, ""), "a plain listing asks for no pixels")
+
+    def test_overlay_save_is_done_when_an_overlay_was_saved(self):
+        code, out, err, saved = self._run(["overlay", "--key", "a", "--key", "b"], {"a": InvalidTexture(), "b": AMBER_RGBA})
+        self.assertEqual((code, err, saved), (0, "", ["b"]))
+        self.assertIn("InvalidTexture", out)
+
+    def test_overlay_save_without_any_overlay_says_nothing_about_pixels(self):
+        self.assertEqual(self._run(["overlay", "--key", "a"], {"a": None})[::2], (1, ""))
+
+    def test_a_file_that_cannot_be_written_fails_the_command(self):
+        for argv, images, saved in ((["overlay", "--key", "ASTAROT0"], {"ASTAROT0": AMBER_RGBA}, []),
+                                    (["overlay", "--key", "ASTAROT0", "--key", "b"], {"ASTAROT0": AMBER_RGBA, "b": AMBER_RGBA}, ["b"]),
+                                    (["caption", "check"], {"ASTAROT0": AMBER_RGBA}, [])):
+            with self.subTest(argv=argv):
+                code, out, err, written = self._run(argv, images, unwritable=["ASTAROT0"])
+                self.assertEqual((code, written), (4, saved))
+                self.assertIn("ASTAROT0", out)
+                self.assertIn("could not save ASTAROT0", err)
+
+    def test_caption_check_keeps_its_verdict_when_the_file_is_there_or_not_asked_for(self):
+        self.assertEqual(self._run(["caption", "check"], {"ASTAROT0": AMBER_RGBA})[::2], (0, ""))
+        self.assertEqual(self._run(["caption", "check"], {"ASTAROT0": AMBER_RGBA}, save=False)[::2], (0, ""))
+        self.assertEqual(self._run(["caption", "check"], {"ASTAROT0": InvalidTexture()})[0], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

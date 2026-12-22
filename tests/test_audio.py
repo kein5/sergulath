@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.request
 import wave
@@ -267,7 +268,7 @@ class BackendTest(unittest.TestCase):
                         with self.assertRaisesRegex(RuntimeError, "callback failed"):
                             audio._record_pulse(device, 0.02, during=mock.Mock(side_effect=RuntimeError("callback failed")))
                     else:
-                        self.assertEqual(audio._record_pulse(device, 0.02), bytes(40))
+                        self.assertEqual(audio._record_pulse(device, 0.02), (bytes(40), 0.02))
                 self.assertTrue(proc.stdout.closed)
                 self.assertTrue(proc.stderr.closed)
                 self.assertIsNotNone(proc.returncode)
@@ -289,6 +290,44 @@ class BackendTest(unittest.TestCase):
                     audio.check(device, 0.02, during=during)
                 during.assert_called_once_with()
                 self.assertIsNotNone(proc.returncode)
+
+    def test_parec_hears_what_follows_a_command_that_outlasts_the_seconds(self):
+        """The stand-in for parec delivers in real time: silence, and a tone from 0.1 s after the command is done."""
+        script = ("import array, pathlib, sys, time\n"
+                  "done = None\n"
+                  "while True:\n"
+                  "    now = time.monotonic()\n"
+                  "    if done is None and pathlib.Path(sys.argv[1]).exists(): done = now\n"
+                  "    loud = done is not None and now - done > 0.1\n"
+                  "    sys.stdout.buffer.write(array.array('h', [16384 * loud] * 20).tobytes()); sys.stdout.buffer.flush()\n"
+                  "    time.sleep(0.02)\n")
+        device = audio.Device(1, "Cable", "output", 1, 1000, "cable.monitor")
+        with tempfile.TemporaryDirectory() as root:
+            sent = Path(root) / "sent"
+
+            def during():
+                time.sleep(0.8)
+                sent.touch()
+
+            proc = self.enterContext(subprocess.Popen([sys.executable, "-c", script, str(sent)],
+                                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+            with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
+                    mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
+                    mock.patch.object(subprocess, "Popen", return_value=proc):
+                level = audio.check(device, 0.6, min_active_ms=200, during=during)
+        self.assertTrue(level.sound, level)
+        self.assertGreaterEqual(level.seconds, 1.4)
+        self.assertLess(level.active_ms, 700)
+
+    def test_without_a_command_the_seconds_are_those_asked_for(self):
+        device = audio.Device(1, "Cable", "output", 1, 1000, "cable.monitor")
+        command = [sys.executable, "-c", "import array, sys; sys.stdout.buffer.write(array.array('h', [16384] * 20 + [0] * 180).tobytes())"]
+        proc = self.enterContext(subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+        with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
+                mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
+                mock.patch.object(subprocess, "Popen", return_value=proc):
+            level = audio.check(device, 0.123)
+        self.assertEqual((level.seconds, len(level.frames), level.active_ms), (0.123, 7, 20))
 
     def test_pactl_failure_reports_the_source_and_stderr(self):
         with mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
@@ -323,7 +362,8 @@ class BackendTest(unittest.TestCase):
 
             level = audio.check(audio.Device(1, "Cable", "output", 1, 1000), 0.02, during=during)
             self.assertEqual(level.active_ms, 20)
-            clock.sleep.assert_called_once_with(0)
+            clock.sleep.assert_called_once_with(0.02)  # the command took 1 s: the seconds count from its end
+            self.assertEqual(level.seconds, 1.02)
             stream.close.assert_called_once_with()
             pa.terminate.assert_called_once_with()
 

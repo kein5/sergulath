@@ -6,7 +6,8 @@
                                           play area (and four walls around it with --walls) through
                                           the chaperone setup API. It takes effect at once.
   chaperone restore                       Stop SteamVR, write the file back as the snapshot kept it,
-                                          start SteamVR through Steam, and compare.
+                                          start SteamVR through Steam, and compare. If `hmd off` ran
+                                          first, the virtual headset's play area is left out.
 
 The API's "temporary" commit is meant to last for the session only, but SteamVR 2.19.4 writes it
 to chaperone_info.vrchap at once, so a change lasts until `chaperone restore`; a snapshot left
@@ -115,9 +116,11 @@ def _restore(args) -> int:
     same = chaperone.same_areas(now, kept["content"])
     done = chaperone.mark_restored(snapshot)
     lock.unhold("chaperone")
-    output.emit({"file": str(path), "snapshot": str(done), "matches_snapshot": same},
+    output.emit({"file": str(path), "snapshot": str(done), "matches_snapshot": same, "left_out": kept["left_out"]},
                 f"{path} written back from {snapshot.name}; SteamVR restarted; "
-                + ("same as the snapshot" if same else "DIFFERS from the snapshot"), args.format)
+                + ("same as the snapshot" if same else "DIFFERS from the snapshot")
+                + (", without the virtual headset's play area that `hmd off` took out" if kept["left_out"] else ""),
+                args.format)
     return output.OK if same else output.NOT_MET
 
 

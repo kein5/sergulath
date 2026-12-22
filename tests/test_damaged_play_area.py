@@ -1,4 +1,4 @@
-"""A damaged play area file, or a damaged snapshot of it, must be found while SteamVR still runs."""
+"""SteamVR's play area file ends as it began, and damage to it or a snapshot is found while SteamVR still runs."""
 
 import json
 import os
@@ -17,7 +17,7 @@ DAMAGED = {"cut off": '{"universes": [', "empty": "", "a list": "[]", "universes
            "no list of universes": '{"universes": {}}', "not UTF-8": b"\xff\xfe"}
 
 
-class DamagedPlayAreaTest(unittest.TestCase):
+class PlayAreaCase(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -55,6 +55,17 @@ class DamagedPlayAreaTest(unittest.TestCase):
     def damage(self, path, content):
         path.write_bytes(content if isinstance(content, bytes) else content.encode())
 
+    def keep(self, content):
+        self.kept = getattr(self, "kept", 0) + 1  # each snapshot has a name of its own
+        path = Path(f"records/chaperone/20261222T{self.kept:06}.json").resolve()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content if isinstance(content, str) else json.dumps(content))
+        with lock.steamvr("chaperone apply"):
+            lock.hold("chaperone", path)
+        return path
+
+
+class DamagedPlayAreaTest(PlayAreaCase):
     def test_a_damaged_play_area_stops_the_virtual_headset_before_anything_changes(self):
         for name, content in DAMAGED.items():
             self.damage(self.area, content)
@@ -92,14 +103,6 @@ class DamagedPlayAreaTest(unittest.TestCase):
         self.assertEqual(_run(["hmd", "on"])[0], output.OK)  # the play area left behind does no harm
         self.assertEqual(_run(["hmd", "off"])[0], output.OK)
 
-    def keep(self, content):
-        path = Path("records/chaperone/20261222T000000.json").resolve()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content if isinstance(content, str) else json.dumps(content))
-        with lock.steamvr("chaperone apply"):
-            lock.hold("chaperone", path)
-        return path
-
     def test_a_damaged_whole_file_snapshot_is_found_before_steamvr_stops(self):
         record = {"file": str(self.area), "content": "{}"}
         for name, content in {"cut off": '{"file": ', "a list": "[]", "no file": {**record, "file": 5},
@@ -124,6 +127,100 @@ class DamagedPlayAreaTest(unittest.TestCase):
         code, out, _ = _run(["chaperone", "restore", "--format", "json"])
         self.assertEqual((code, json.loads(out)["matches_snapshot"]), (output.NOT_MET, False))
         self.assertIsNone(lock.live(lock.read()))
+
+
+class PlayAreaOrderTest(PlayAreaCase):
+    """`chaperone apply` keeps the whole file. Under the virtual headset that has the area `hmd on` added in it."""
+
+    OWN = {"universeID": "2", "play_area": [5, 6]}  # someone's own play area for the virtual headset
+
+    def do(self, *steps):
+        for step in steps:
+            if step == "apply":  # what it leaves: a snapshot, and a changed play area
+                before = self.area.read_text() if self.area.exists() else None
+                self.keep({"file": str(self.area), "content": before})
+                data = json.loads(before) if before else {"universes": []}
+                data["universes"] = [{**u, "play_area": [4, 4]} for u in data["universes"]] or [{"universeID": "9"}]
+                self.area.write_text(json.dumps(data))
+                continue
+            code, out, err = _run([*step.split(), "--format", "json"])
+            self.assertEqual(code, output.OK, err)
+        return json.loads(out) if step != "apply" else None
+
+    def areas(self):
+        return chaperone.universes(self.area.read_text()) if self.area.exists() else None
+
+    def test_the_file_ends_as_it_began_whatever_is_undone_first(self):
+        on, off, restore = "hmd on", "hmd off", "chaperone restore"
+        for name, begin in {"real": AREA["universes"], "own virtual": [*AREA["universes"], self.OWN], "none": [], "no file": None}.items():
+            for steps in ((on, "apply", off, restore), (on, "apply", restore, off), ("apply", on, off, restore),
+                          (on, "apply", off, on, restore, off), (on, "apply", off, on, off, restore), (on, "apply", off, restore, on, off)):
+                with self.subTest(name, steps=steps):
+                    self.area.unlink(missing_ok=True)
+                    if begin is not None:
+                        self.area.write_text(json.dumps({**AREA, "universes": begin}))
+                    before = self.areas()
+                    self.do(*steps)
+                    self.assertEqual(self.areas(), before)
+                    self.assertFalse(chaperone.pending() or chaperone.universe_pending())
+
+    def test_the_virtual_play_area_stays_while_the_virtual_headset_is_on_again(self):
+        self.do("hmd on", "apply", "hmd off", "hmd on")
+        self.assertEqual(self.do("chaperone restore")["left_out"], [])
+        self.assertIn("2", self.areas())  # without one, SteamVR opens Room Setup
+
+    def test_restore_says_what_it_left_out(self):
+        self.do("hmd on", "apply", "hmd off")
+        finding, = json.loads(_run(["lock", "diagnose", "--format", "json"])[1])["findings"]
+        self.assertEqual(finding["keys"], {self.area.name: "differs"})
+        self.area.write_text(json.dumps(AREA))  # only the virtual play area had been changed
+        finding, = json.loads(_run(["lock", "diagnose", "--format", "json"])[1])["findings"]
+        self.assertEqual(finding["keys"], {self.area.name: "before"})
+        record = self.do("chaperone restore")
+        self.assertEqual((record["matches_snapshot"], record["left_out"]), (True, ["2"]))
+        self.do("hmd on", "apply", "hmd off")
+        self.assertIn("without the virtual headset's play area", _run(["chaperone", "restore"])[1])
+        self.do("apply")
+        self.assertNotIn("without", _run(["chaperone", "restore"])[1])
+
+    def test_only_a_play_area_that_hmd_off_took_out_since_is_left_out(self):
+        self.do("hmd on", "hmd off")
+        self.area.write_text(json.dumps({**AREA, "universes": [*AREA["universes"], self.OWN]}))  # made by hand since
+        own = self.areas()
+        self.do("apply", "chaperone restore")
+        self.assertEqual(self.areas(), own)
+        self.area.write_text(json.dumps(AREA))
+        self.do("hmd on", "apply", "hmd off")
+        noted = sorted(chaperone.UNIVERSE_SNAPSHOTS.glob("*.restored.json"))[-1]
+        record, kept = json.loads(noted.read_text()), chaperone.pending()[0]
+        whole = json.loads(kept.read_text())["content"]
+        for name, other in {"another snapshot": {**record, "also_in": ["20200101T000000.json"]}, "another file": {**record, "file": "elsewhere"},
+                            "from an older version": {k: v for k, v in record.items() if k != "also_in"}, "unusable": {**record, "also_in": 5},
+                            "damaged": None}.items():
+            with self.subTest(name):
+                noted.write_text(json.dumps(other) if other else "{")
+                self.assertEqual((chaperone.load_snapshot(kept)["content"], chaperone.load_snapshot(kept)["left_out"]), (whole, []))
+        noted.write_text(json.dumps(record))
+        loaded = chaperone.load_snapshot(kept)
+        self.assertEqual((loaded["left_out"], json.loads(loaded["content"])), (["2"], AREA))
+        for content in ('{"universes": [', "[]", '{"universes": [1]}', None):  # as the file was before `chaperone apply`
+            with self.subTest(content):
+                kept.write_text(json.dumps({"file": str(self.area), "content": content}))
+                self.assertEqual(chaperone.load_snapshot(kept), {"file": str(self.area), "content": content, "left_out": []})
+
+    def test_what_steamvr_added_to_the_file_meanwhile_is_kept(self):
+        self.area.unlink()
+        self.do("hmd on")  # makes the file
+        data = json.loads(self.area.read_text())
+        self.area.write_text(json.dumps({**data, "universes": [*data["universes"], *AREA["universes"]]}))
+        self.do("apply", "hmd off")
+        self.assertEqual(self.do("chaperone restore")["left_out"], ["2"])
+        self.assertEqual(self.areas(), chaperone.universes(json.dumps(AREA)))
+
+    def test_a_snapshot_from_before_the_virtual_headset_is_put_back_whole(self):
+        self.do("apply", "hmd on", "hmd off")
+        self.assertEqual(self.do("chaperone restore")["left_out"], [])
+        self.assertEqual(self.area.read_text(), json.dumps(AREA))
 
 
 if __name__ == "__main__":

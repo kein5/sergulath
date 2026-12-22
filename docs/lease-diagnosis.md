@@ -205,7 +205,10 @@ relevant siblings for incomplete follow-up. Never replay history by default.
 
 For multiple changes, list every dependency. Undo a proven inner boundary
 change before removing the HMD universe it captured, or whole-file recovery
-can recreate the virtual area. For overlapping keys require a verified chain
+can recreate the virtual area. If `hmd off` ran first, it notes the pending
+whole-file snapshots, and `chaperone restore` leaves the area out of them.
+
+For overlapping keys require a verified chain
 of changes and undo newest first. Never rely on filenames alone. If chronology,
 ownership, the implicit latest selection or restart safety is unclear, suppress
 the mutation and show the conflict. Recompute after each step.

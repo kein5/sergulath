@@ -59,6 +59,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `soak` no longer passes the memory check without comparing anything. When only one sample was left after `--warmup`, as with `--duration 120` and the defaults, any leak passed. Now all samples are judged then, and the summary says how many were used.
 
+- `chaperone restore` no longer brings back the virtual headset's play area if `hmd off` ran first. That area stayed in SteamVR's file for good, because the next `hmd on` took it for the user's own. It is now left out, and the output says so (`left_out` in JSON). A play area left by an earlier version is not removed.
+
 - `overlay --save` now exits 1 when it saved no image at all, and 4 when a PNG could not be written. `caption check --save` also exits 4 then. Previously both exited 0, and a PNG from an earlier run could be taken for the new one. If at least one image was saved, overlays without readable pixels still only show their error.
 
 - `upgrade check` no longer passes without reading the updated version. It took the expected version (from `--expect-version` or the update channel) for the one it could not read, and reported it as `to_version`. It now fails and leaves `to_version` empty. For a local package without version information, use `--allow-same-version` without `--expect-version`.

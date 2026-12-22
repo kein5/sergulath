@@ -98,9 +98,9 @@ MYAPP1 = "secondary overlay"
 |---|---|---|---|
 | `process` | 文字列 | `app`、`--pid` を省いた `soak`、`upgrade`、`caption sample` | 現在のプロセス名。 |
 | `legacy_process` | 文字列のリスト | 同上 | 改名後の旧プロセス名。 |
-| `exe` | 文字列 | `app status`、`app start`、`app press`、`app type`、`app home`、`caption sample stop`、`upgrade` | 実行ファイルのインストール先。 |
+| `exe` | 文字列 | `app status`、`app start`、`app press`、`app type`、`app home`、`caption sample stop` | 実行ファイルのインストール先。 |
 | `legacy_exe` | 文字列のリスト | 同上 | 旧版のインストール先。`exe` が無ければ順に試す。 |
-| `main_window_title` | 文字列 | `app press`、`app type`、`app home`、`caption sample` | メイン画面のタイトル。 |
+| `main_window_title` | 文字列 | `app press`、`app type`、`app home`、`upgrade`、`caption sample` | メイン画面のタイトル。 |
 | `log` | 文字列 | `logs` | アプリのログファイル。 |
 | `legacy_log` | 文字列のリスト | `logs` | 旧版のログの場所。 |
 | `other_windows` | 文字列またはリストの表 | `app press`、`app type`、`app home`、`caption sample` | ボタンを探す対象の、メイン画面以外のトップレベル画面。役割ごと：`settings = ["Settings", "設定"]`（UI言語ごとのタイトル）。 |
@@ -156,6 +156,6 @@ WEBVIEW2_USER_DATA_FOLDER = "webview"
 
 ## まだ ASTAROT 固有な部分
 
-- `sergulath upgrade` は `[upgrade]`（`repository`、`package_asset`、`legacy_package_assets`、`installer_asset`、`stable_manifest`、`beta_manifest`、`models_dir`、`registry_keys`、`base_version`、`sentinel_settings`）を読むものの、確認自体が ASTAROT の NSIS インストーラーの配置（`.upd/new`、`.upd/old`）をなぞり、Linux の版を `build-manifest.json` から読み、プロファイルに無い項目は ASTAROT の既定値（`kein5/astarot`、`ASTAROT.zip`、基準版 `0.6.0`）に落ちます。`upgrade` は ASTAROT 用のコマンドとして扱ってください。
+- `sergulath upgrade` は `[upgrade]`（`repository`、`package_asset`、`legacy_package_assets`、`stable_manifest`、`beta_manifest`、`models_dir`、`registry_keys`、`base_version`、`sentinel_settings`）を読むものの、確認自体が ASTAROT の NSIS インストーラーの配置（`.upd/new`、`.upd/old`）をなぞり、Linux の版を `build-manifest.json` から読み、プロファイルに無い項目は ASTAROT の既定値（`kein5/astarot`、`ASTAROT.zip`、基準版 `0.6.0`）に落ちます。`upgrade` は ASTAROT 用のコマンドとして扱ってください。
 
 それ以外（`overlay`、`watch`、`view`、`steamvr`、`settings`、`chaperone`、`driver`、`controller`、`hmd`、`asr`、`tts`、`audio`）は、プロファイル自体が不要か、上記の節だけを読みます。

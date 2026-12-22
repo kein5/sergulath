@@ -27,8 +27,8 @@ SCHEMA = {
     "button_bounds": None,
     "target_versions": {"*": dict.fromkeys(("buttons", "button_bounds"))},
     "holders": None,
-    "upgrade": dict.fromkeys(("repository", "package_asset", "legacy_package_assets", "installer_asset", "stable_manifest",
-                              "beta_manifest", "models_dir", "registry_keys", "base_version", "sentinel_settings")),
+    "upgrade": dict.fromkeys(("repository", "package_asset", "legacy_package_assets", "stable_manifest", "beta_manifest",
+                              "models_dir", "registry_keys", "base_version", "sentinel_settings")),
 }
 
 

@@ -23,6 +23,10 @@ sergulath caption sample stop
 sergulath suite run --cases suites/astarot-e2e.toml --only E25 --slow --record records/suite/e25
 ```
 
+The samples are always `--interval` apart and cover at least `--duration`. If that is not a whole
+number of intervals, the run goes on to the end of the last one: `--duration 110 --interval 60`
+takes 120 s.
+
 What it checks:
 
 1. **Process liveness (`alive`)**: the initial PID stays alive across every sample (a crash or

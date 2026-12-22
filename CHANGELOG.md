@@ -61,6 +61,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `tts serve --wav ""` now exits 2 before starting the server. Omit `--wav` to serve a tone.
 
+- `soak` now watches the app for at least `--duration`, rounded up to a whole number of intervals. Previously it dropped the part left over: `--duration 110 --interval 60` ended after 60 s, and a crash or a leak after that passed.
+
 - `soak` no longer passes the memory check without comparing anything. When only one sample was left after `--warmup`, as with `--duration 120` and the defaults, any leak passed. Now all samples are judged then, and the summary says how many were used.
 
 - `steamvr wait` now also waits while SteamVR is starting. Previously it exited 4 at once if SteamVR's processes ran but did not take connections yet, with only the name of an OpenVR error. On a timeout it says what was missing (`reason` in JSON). Other commands that connect too early still exit 4, and now say that SteamVR may still be starting.

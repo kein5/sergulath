@@ -85,6 +85,15 @@ class MemoryEvaluationTest(unittest.TestCase):
 
 
 class SoakLoopTest(unittest.TestCase):
+    def test_samples_cover_the_whole_duration(self):
+        for duration, interval, samples in (
+                (0.0, 60.0, 1), (1e-9, 60.0, 2), (50.0, 60.0, 2), (60.0, 60.0, 2), (61.0, 60.0, 3),
+                (110.0, 60.0, 3), (120.0, 60.0, 3), (1790.0, 60.0, 31), (1800.0, 60.0, 31),
+                # Divided as floats these are just below or just above a whole number.
+                (0.3, 0.1, 4), (1.0, 0.1, 11), (2.7, 0.3, 10)):
+            with self.subTest(duration=duration, interval=interval):
+                self.assertEqual(soak.planned_samples(duration, interval), samples)
+
     def test_process_exit_stops_early_and_fails(self):
         ticks = [0.0]
         responses = [
@@ -137,6 +146,26 @@ class SoakLoopTest(unittest.TestCase):
 
 
 class SoakCommandTest(unittest.TestCase):
+    def test_a_failure_in_the_last_part_of_an_interval_is_seen(self):
+        """`--duration 110` with a minute between samples stopped looking after 60 s."""
+        def exited(now):
+            return None if now >= 90 else soak.ProcessMemory(42, True, 1, 1.0, 1.0, 200.0, 1.0)
+
+        def leaked(now):
+            return soak.ProcessMemory(42, True, 1, 1.0, 1.0, 700.0 if now >= 90 else 200.0, 1.0)
+
+        for name, read, alive, memory_ok in (("exit", exited, False, True), ("leak", leaked, True, False)):
+            with self.subTest(name):
+                ticks, slept = [0.0], []
+                with mock.patch.object(soak, "sample_process_tree", lambda pid: read(ticks[0])), \
+                        mock.patch.object(soak.time, "monotonic", lambda: ticks[0]), \
+                        mock.patch.object(soak.time, "sleep",
+                                          lambda s: (slept.append(s), ticks.__setitem__(0, ticks[0] + s))):
+                    code, out, _ = _run(["soak", "--pid", "42", "--duration", "110", "--format", "json"])
+                record = json.loads(out.splitlines()[-1])
+                self.assertEqual((code, record["alive"], record["memory_ok"]), (output.NOT_MET, alive, memory_ok))
+                self.assertEqual((record["elapsed_s"], slept), (120.0, [60.0, 60.0]))
+
     def test_a_leak_in_a_run_as_long_as_the_default_warmup_fails(self):
         ticks, leak = [0.0], iter(range(200, 9000, 500))
         with mock.patch.object(app_core, "running_pid", lambda name: 42), \

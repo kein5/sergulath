@@ -157,5 +157,91 @@ class FrameTransferTest(unittest.TestCase):
         self.assertFalse(json.loads(out)["visible"])
 
 
+class FrameIncompleteTest(unittest.TestCase):
+    """What was asked for did not all arrive: the exit code and the output have to say so."""
+
+    def setUp(self):
+        self.remote = self.enterContext(mock.patch.object(frame, "_run"))
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / "shots"
+
+    @staticmethod
+    def state(key, image=False):
+        rec = {"key": key, "found": True, "visible": True, "alpha": 1.0, "image_error": 0 if image else 24,
+               "width": 2, "height": 1, "drawn_px": 2 if image else 0}
+        return {**rec, "remote_file": f"/tmp/probe/{key}.png"} if image else rec
+
+    @staticmethod
+    def answer(*records, code=0, stderr="", before=""):
+        return subprocess.CompletedProcess(["ssh"], code, before + "".join(json.dumps(r) + "\n" for r in records), stderr)
+
+    def overlays(self, *keys, save=False):
+        argv = ["frame", "overlays", "--format", "json"]
+        for key in keys:
+            argv += ["--key", key]
+        code, out, err = _run(argv + (["--save", str(self.folder)] if save else []))
+        return code, [json.loads(line) for line in out.splitlines()], err
+
+    def test_an_image_that_is_not_copied_back_fails_and_is_named(self):
+        lost = subprocess.CompletedProcess(["scp"], 255, "", "Warning: a banner\nscp: Connection closed\n")
+        self.remote.side_effect = [_ok("/tmp/probe\n"), self.answer(self.state("a", True), self.state("b", True)),
+                                   _ok(""), lost, _ok("")]
+        code, (first, second), err = self.overlays("a", "b", save=True)
+        self.assertEqual(code, output.FAILED)
+        self.assertEqual(first["file"], str(self.folder / "a.png"))
+        self.assertNotIn("copy_error", first)
+        self.assertIsNone(second["file"])
+        self.assertEqual(second["copy_error"], "exit 255: scp: Connection closed")
+        self.assertIn("b (exit 255: scp: Connection closed)", err)
+        self.assertNotIn("a (", err)
+
+    def test_saving_no_image_at_all_is_not_met(self):
+        reply = self.answer(self.state("a"), {"key": "b", "found": False, "error": 10})
+        self.remote.side_effect = [_ok("/tmp/probe\n"), reply, _ok(""), reply]
+        code, records, err = self.overlays("a", "b", save=True)
+        self.assertEqual((code, len(records)), (output.NOT_MET, 2))
+        self.assertIn("no image was saved", err)
+        # Without --save the same answer is complete.
+        code, records, err = self.overlays("a", "b")
+        self.assertEqual((code, len(records), err), (output.OK, 2, ""))
+
+    def test_overlays_that_were_not_found_are_not_said_to_hold_no_image(self):
+        self.remote.side_effect = [_ok("/tmp/probe\n"), self.answer({"key": "a", "found": False, "error": 10}), _ok("")]
+        code, records, err = self.overlays("a", save=True)
+        self.assertEqual((code, len(records), err), (output.NOT_MET, 1, ""))
+
+    def test_one_saved_image_is_enough(self):
+        self.remote.side_effect = [_ok("/tmp/probe\n"), self.answer(self.state("a", True), self.state("b")), _ok(""), _ok("")]
+        code, _, err = self.overlays("a", "b", save=True)
+        self.assertEqual((code, err), (output.OK, ""))
+
+    def test_a_probe_that_stops_midway_fails_and_names_what_was_not_read(self):
+        full = "Traceback (most recent call last):\n  File \"<stdin>\"\nOSError: [Errno 28] No space left on device\n"
+        for status, stderr, reason in [(1, full, "exit 1: OSError: [Errno 28] No space left on device"),
+                                       (255, "", "exit 255"), (124, "", "no answer within 60 s")]:
+            with self.subTest(status=status):
+                self.remote.side_effect = [self.answer(self.state("a"), code=status, stderr=stderr)]
+                code, (read, stopped), err = self.overlays("a", "b", "c")
+                self.assertEqual((code, read["key"]), (output.FAILED, "a"))
+                self.assertEqual(stopped, {"error": reason, "unread": ["b", "c"]})
+                self.assertIn(f"b, c ({reason})", err)
+
+    def test_images_read_before_the_probe_stopped_are_still_copied(self):
+        self.remote.side_effect = [_ok("/tmp/probe\n"), self.answer(self.state("a", True), code=1), _ok(""), _ok("")]
+        code, (read, _), _ = self.overlays("a", "b", save=True)
+        self.assertEqual((code, read["file"]), (output.FAILED, str(self.folder / "a.png")))
+        self.assertEqual(self.remote.call_args.args[0][-1], "rm -rf /tmp/probe")
+
+    def test_a_probe_that_fails_after_its_last_overlay_has_answered_everything(self):
+        self.remote.side_effect = [self.answer(self.state("a"), self.state("b"), code=139)]
+        code, records, err = self.overlays("a", "b")
+        self.assertEqual((code, len(records), err), (output.OK, 2, ""))
+
+    def test_a_login_banner_does_not_hide_a_failed_probe(self):
+        self.remote.side_effect = [self.answer(code=127, stderr="python3: not found\n", before="Welcome\n")]
+        code, records, err = self.overlays("a")
+        self.assertEqual((code, records), (output.FAILED, []))
+        self.assertIn("python3: not found", err)
+
+
 if __name__ == "__main__":
     unittest.main()

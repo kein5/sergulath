@@ -26,7 +26,8 @@ STEAMVR_RESTARTS = (
 
 EPILOG = f"""exit codes: 0 done, 1 ran but found nothing (or not available on this OS),
 2 usage error, 3 SteamVR is unavailable, 4 failed
-frame overlays returns 3 for headset OpenVR initialization errors and 4 for interface errors.
+frame overlays returns 3 for headset OpenVR initialization errors and 4 for interface errors,
+overlays it could not read and images it could not copy back.
 Read-only commands never start SteamVR.
 These commands can start SteamVR through Steam:
   {", ".join(STEAMVR_STARTS)}

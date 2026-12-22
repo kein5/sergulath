@@ -90,7 +90,14 @@ def _frame_part(target: frame.Target, sample: int, when: str, fmt: str) -> str:
     if fmt == "json":
         for s in states:
             output.emit({"source": "frame", "time": when, "sample": sample, **s}, "", "json")
-    return "frame: " + (", ".join(shown) + " shown" if shown else "no system screen shown")
+    parts = [", ".join(shown) + " shown"] if shown else []
+    for s in states:
+        # Without a key it is an error of the probe: a screen it did not read may be shown.
+        if "unread" in s:
+            parts.append(f"{', '.join(s['unread'])} not read ({s['error']})")
+        elif "key" not in s:
+            parts.append(f"not read ({', '.join(f'{name} {value}' for name, value in s.items())})")
+    return "frame: " + (", ".join(parts) or "no system screen shown")
 
 
 def _summary(args) -> int:

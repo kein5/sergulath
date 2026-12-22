@@ -121,7 +121,7 @@ If HMD rows share a sample number, the summary counts them once when `time`, `po
 
 When no devices are present, live `watch` assigns sample number 0 and an empty time to the auxiliary rows. Repeated rounds then share the same number.
 
-The summary counts standby and Frame probe failures (SSH, initialization or interface errors) separately, each at most once per sample number. A missing individual overlay doesn't count as a probe failure. The summary draws no conclusions about cause when events coincide.
+The summary counts standby and Frame probe failures (SSH, initialization or interface errors, or a probe that stopped early) separately, each at most once per sample number. A missing individual overlay doesn't count as a probe failure. The summary draws no conclusions about cause when events coincide.
 
 With `--format json`, each run gets one `invalid_pose` row. A single `summary` row comes last, even when the exit code is 1. In that case, `hmd_samples` is 0, but `missing_hmd` and `frame_errors` can still be nonzero. Exit codes are 0 for success, 1 for no HMD samples, 2 for malformed input (including a truncated JSON line) and 4 for a file error.
 
@@ -164,7 +164,7 @@ All commands follow the same conventions.
 | Exit codes | When they apply |
 |---|---|
 | Default | Exit codes are `0` for success, `1` for an unmet check or unavailable feature, `2` for usage errors, `3` when SteamVR is unavailable and `4` for failure. `driver run` and `hmd run` pass through the child command’s exit code by default. If recovery fails, stderr reports the reason and the child’s code (`child_exit`). Add `--strict-restore` before `--` to return `4` on recovery failure. |
-| `frame overlays` | `frame overlays` returns `1` if none of the requested overlays were found, `3` if OpenVR initialization failed on the headset (`init_error`) and `4` if the overlay interface could not be obtained (`interface_error`). |
+| `frame overlays` | `frame overlays` returns `1` if none of the requested overlays were found or `--save` had no image to save, `3` if OpenVR initialization failed on the headset (`init_error`) and `4` if the overlay interface could not be obtained (`interface_error`), the probe stopped before it read every overlay (`unread`) or an image could not be copied back (`copy_error`). |
 | `suite run` | `suite run` returns `1` if a case fails or encounters an error. With `--strict-cleanup`, a failed reset or teardown takes precedence and returns `4`. Without the flag, the command reports cleanup problems without changing the exit code. |
 
 When a run gets stuck, see [docs/troubleshooting.md](docs/troubleshooting.md).

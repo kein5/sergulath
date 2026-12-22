@@ -60,7 +60,8 @@ has not been run on Linux yet.
    ```
 
 4. Listen while a message is sent and read aloud (the command after `--` runs once listening has
-   begun):
+   begun, and the 8 seconds count from its end, so a slow `app type` leaves as much time to hear
+   the voice):
 
    ```sh
    sergulath audio check --device "CABLE Input" --seconds 8 --save records/tts-check/heard.wav -- sergulath app type --field "メッセージ" --text "読み上げの確認です" --then "メッセージを送信"

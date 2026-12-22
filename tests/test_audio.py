@@ -268,7 +268,7 @@ class BackendTest(unittest.TestCase):
                         with self.assertRaisesRegex(RuntimeError, "callback failed"):
                             audio._record_pulse(device, 0.02, during=mock.Mock(side_effect=RuntimeError("callback failed")))
                     else:
-                        self.assertEqual(audio._record_pulse(device, 0.02), bytes(40))
+                        self.assertEqual(audio._record_pulse(device, 0.02), (bytes(40), 0.02))
                 self.assertTrue(proc.stdout.closed)
                 self.assertTrue(proc.stderr.closed)
                 self.assertIsNotNone(proc.returncode)
@@ -321,13 +321,13 @@ class BackendTest(unittest.TestCase):
 
     def test_without_a_command_the_seconds_are_those_asked_for(self):
         device = audio.Device(1, "Cable", "output", 1, 1000, "cable.monitor")
-        command = [sys.executable, "-c", "import sys; sys.stdout.buffer.write(bytes(400))"]
+        command = [sys.executable, "-c", "import array, sys; sys.stdout.buffer.write(array.array('h', [16384] * 20 + [0] * 180).tobytes())"]
         proc = self.enterContext(subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
         with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
                 mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
                 mock.patch.object(subprocess, "Popen", return_value=proc):
             level = audio.check(device, 0.123)
-        self.assertEqual((level.seconds, len(level.frames)), (0.123, 7))
+        self.assertEqual((level.seconds, len(level.frames), level.active_ms), (0.123, 7, 20))
 
     def test_pactl_failure_reports_the_source_and_stderr(self):
         with mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \

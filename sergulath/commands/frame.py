@@ -12,7 +12,8 @@
 Needs SSH on the headset and a registered key (default ~/.ssh/id_ed25519_steamframe for
 steamos@10.35.78.1; the address is the original author's Frame, pass --host for yours).
 One-time setup: docs/frame-setup.md. Read-only: nothing is installed or changed on the
-headset; temporary images are removed after they are copied back.
+headset; temporary images are removed after they are copied back. If they could not be removed,
+stderr names their folder on the headset and the exit code stays the same.
 """
 
 from __future__ import annotations
@@ -43,6 +44,10 @@ def add_arguments(parser) -> None:
     output.add_format(o)
 
 
+def _note_left(folder: str, reason: str) -> None:
+    output.note(f"could not remove the temporary folder {folder} from the headset ({reason}). It may still hold images")
+
+
 def run(args) -> int:
     if not args.host.strip():
         output.note("--host requires a non-empty address")
@@ -51,7 +56,8 @@ def run(args) -> int:
         output.note("--save requires a non-empty folder")
         return output.USAGE
     target = frame.Target(args.host, args.user, Path(args.identity))
-    records = frame.overlay_states(target, args.key or SYSTEM_OVERLAYS, Path(args.save) if args.save else None)
+    records = frame.overlay_states(target, args.key or SYSTEM_OVERLAYS, Path(args.save) if args.save else None,
+                                   _note_left)
     for rec in records:
         if not rec.get("found", True) or "key" not in rec:
             text = f"{rec.get('key', '?')}: not found" if "key" in rec else str(rec)

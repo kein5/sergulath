@@ -14,9 +14,9 @@ Linux runs the same steps through AT-SPI with the system's Python and its GObjec
 gir1.2-atspi-2.0 on Debian), again with no package in SERGULATH's own environment. A GTK app such
 as ASTAROT (WebKitGTK) shows its page's controls there; a push button is pressed with its first
 action, a toggle button or check box toggled, a radio button or tab selected unless it already
-is, and a text field set through its editable text. The app has to run without NO_AT_BRIDGE=1
-(`sergulath app start` takes it out). The Python is SERGULATH_ATSPI_PYTHON, else this one when it
-has `gi`, else /usr/bin/python3.
+is, and a text field set through its editable text. A disabled control is not pressed: the step
+fails. The app has to run without NO_AT_BRIDGE=1 (`sergulath app start` takes it out). The Python
+is SERGULATH_ATSPI_PYTHON, else this one when it has `gi`, else /usr/bin/python3.
 """
 
 from __future__ import annotations
@@ -289,6 +289,9 @@ for s in req["steps"]:
             continue
         if kind in SELECT and st and (st.contains(S.SELECTED) or st.contains(S.CHECKED)):
             done = "already selected"
+        elif st and not st.contains(S.SENSITIVE):  # GTK 3 says it did the action, but the control ignores it
+            results.append({"name": s["name"], "ok": False, "done": "disabled", "window": role})
+            break
         elif kind in SELECT:
             done = "select" if act(el) else None
         elif kind in TOGGLE:

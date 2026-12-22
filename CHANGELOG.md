@@ -67,6 +67,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `app start` now recognizes an app started through an AppImage or a script (Linux). It looked only for a process with the file name of `--exe` or `SERGULATH_APP_EXE`, which the app inside does not have. `--verify-isolation` therefore exited 4 with an AppImage while the app ran, and without it the result depended on timing. An app that ends right away is now reported at once instead of after `--wait`.
 
+- `app press`, and the other commands that press the app's buttons, now fail on Linux when a control is disabled, and say `disabled`. GTK 3 answers that the press was done although nothing happens, so `app press` exited 0. A web page's disabled control already failed, with `no usable pattern` as the reason.
+
 - Commands now work in the folder of an unpacked Linux ASTAROT. Previously `astarot`, the default for `--profile`, meant the executable of that name there, and they failed because it is not TOML. A profile file named `astarot` is still read, and `./astarot` still means the file.
 
 - `controller button` no longer reports a press as done when the virtual controller is not connected. No app got the press, and `--state down` stayed held until the controller was connected later. It now exits 4 and says how to connect; `--state up` still works without a controller. `controller pose` no longer takes a real controller's pose for the virtual one: when a real controller has that hand, it exits 1.

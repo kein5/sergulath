@@ -78,6 +78,8 @@ What `upgrade check` does:
    ASTAROT 0.7.0 renamed the executable (`vrct-vox.exe` to `astarot.exe`) and the assets
    (`ASTAROT.zip`, `ASTAROT_setup.exe`); the profile lists the new names first and the old ones as
    `legacy_*`, so an update across the rename finds the right file on both sides.
+   `<work-dir>/install` is cleared first, so a `--from` or `--to` package inside it is refused. A
+   package folder that holds `<work-dir>` is refused too, because it would be copied into itself.
 3. **Seed state**: writes `config.json` from the profile's `[app.check_settings]` plus non-default
    sentinel values (`SELECTED_RELEASE_CHANNEL = "beta"`, `RELEASE_CHANNEL_CHOSEN = true`,
    `TRANSPARENCY = 87`, `MIC_THRESHOLD = 456`) and creates synthetic sentinel model files under

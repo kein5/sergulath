@@ -859,12 +859,16 @@ def run_upgrade_check(
 
     # 2. Resolve and stage the old version (0.6.0) into a fresh sandbox folder.
     source_old = from_path.resolve() if from_path is not None else None
-    if source_old is not None:
+    for label, package in (("old", source_old), ("new", target_source)):
+        if package is None:
+            continue
         problem = ""
-        if not source_old.exists():
-            problem = f"old package does not exist: {source_old}"
-        elif source_old.is_relative_to(install_dir):
-            problem = f"old package is inside the install folder that this check clears: {source_old}"
+        if not package.exists():
+            problem = f"{label} package does not exist: {package}"
+        elif package.is_relative_to(install_dir):
+            problem = f"{label} package is inside the install folder that this check clears: {package}"
+        elif install_dir.is_relative_to(package):  # copying it into the install folder would never end
+            problem = f"{label} package holds the install folder that it is copied into: {package}"
         if problem:
             return UpgradeResult(
                 status="fail", ok=False, from_version=from_version, delivery=delivery, channel=channel,

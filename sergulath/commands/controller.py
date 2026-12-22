@@ -8,7 +8,8 @@
                                             y up, -z forward). It points along its -z.
   controller button --hand H --button trigger|grip|menu|system --state down|up|click [--hold S]
                                             Press or release a button. A click holds it for S seconds
-                                            (finite and non-negative, default 0.3).
+                                            (finite and non-negative, default 0.3). Pressing needs the
+                                            controller connected; releasing does not.
   controller dashboard status|close          SteamVR's dashboard. While it is open (SteamVR opens it
                                             when no game runs) apps get no buttons; close presses the
                                             virtual system button, which toggles it.
@@ -16,7 +17,8 @@
                                             Require both a closed dashboard and input for apps.
   controller state                          What the driver holds for both controllers.
 
-Positions are checked by reading the controller back through OpenVR, as an app would.
+Positions are checked by reading the controller back through OpenVR, as an app would: `pose` exits 1
+when apps do not see the virtual controller, also when a real one has that hand.
 """
 
 from __future__ import annotations
@@ -102,8 +104,17 @@ def _holding_to_show(openvr, key: str, distance: float, below: float):
     return aim.holder_for(placement.to_rows(relative), aim.facing(spot, eye))
 
 
+def _connected(hand) -> dict:
+    """What the driver holds for the hand. It accepts a press for an unconnected controller too, but no app gets it."""
+    held = driver.state()[hand]
+    if not held["connected"]:
+        raise driver.DriverError(f"the virtual {hand} controller is not connected, so no app would get the button: "
+                                 f"run `sergulath controller connect --hand {hand}` first")
+    return held
+
+
 def _click(hand, button, hold):
-    if driver.state()[hand]["buttons"][button]:
+    if _connected(hand)["buttons"][button]:
         raise driver.DriverError(f"{hand} {button} is already held")
     driver.click(hand, button, hold)
 
@@ -185,6 +196,8 @@ def run(args) -> int:
         if args.state == "click":
             _click(args.hand, args.button, args.hold)
         else:
+            if args.state == "down":
+                _connected(args.hand)
             driver.send(f"button {args.hand} {args.button} {1 if args.state == 'down' else 0}")
         output.emit({"hand": args.hand, "button": args.button, "state": args.state},
                     f"{args.hand} {args.button} {args.state}", args.format)
@@ -216,5 +229,6 @@ def run(args) -> int:
     record = {"hand": args.hand, "position": position,
               "seen": [round(seen[r][3], 4) for r in range(3)] if seen else None}
     output.emit(record, f"{args.hand} at {position}; apps see " +
-                (str(record["seen"]) if seen else "no valid pose (is it connected?)"), args.format)
+                (str(record["seen"]) if seen else
+                 "no valid pose from it (is it connected? does a real controller have that hand?)"), args.format)
     return output.OK if seen else output.NOT_MET

@@ -69,6 +69,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - Commands now work in the folder of an unpacked Linux ASTAROT. Previously `astarot`, the default for `--profile`, meant the executable of that name there, and they failed because it is not TOML. A profile file named `astarot` is still read, and `./astarot` still means the file.
 
+- `controller button` no longer reports a press as done when the virtual controller is not connected. No app got the press, and `--state down` stayed held until the controller was connected later. It now exits 4 and says how to connect; `--state up` still works without a controller. `controller pose` no longer takes a real controller's pose for the virtual one: when a real controller has that hand, it exits 1.
+
 - `tts serve --wav ""` now exits 2 before starting the server. Omit `--wav` to serve a tone.
 
 - `soak` now watches the app for at least `--duration`, rounded up to a whole number of intervals. Previously it dropped the part left over: `--duration 110 --interval 60` ended after 60 s, and a crash or a leak after that passed.

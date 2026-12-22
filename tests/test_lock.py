@@ -212,6 +212,35 @@ class LeaseTest(unittest.TestCase):
         self.assertEqual(json.loads(out)["status"], "busy")
         self.assertIn("lock release --force", err)
 
+    def test_a_refusal_names_the_commands_that_undo_what_is_held(self):
+        folder = Path(self.dir.name).resolve()
+        saved = folder / "20261222T000000.json"
+        restore = f'`sergulath settings restore --snapshot "{saved}"`'
+        off, close, chaperone = "`sergulath hmd off`", "`sergulath view close`", "`sergulath chaperone restore`"
+        cases = {
+            "settings": ([f"settings {saved.name}"], [restore]),
+            "headset": (["hmd"], [off]),
+            "headset of a suite": (["0123456789abcdef0123456789abcdef-hmd"], [off]),
+            "view": (["view"], [close]),
+            "boundary": (["chaperone"], [chaperone]),
+            "newest change first": ([f"settings {saved.name}", "hmd", "chaperone"], [chaperone, off, restore]),
+            "running command only": ([], []),
+        }
+        saved.touch()
+        for name, (labels, expected) in cases.items():
+            with self.subTest(name):
+                lock._write(None)
+                with mock.patch.dict(os.environ, SERGULATH_OWNER="B"):
+                    for label in labels:
+                        lock.hold(label, saved)
+                if not labels:
+                    self._other_live_process()
+                code, _, err = _run(["steamvr", "stop"])
+                self.assertEqual(code, output.FAILED)
+                named = sorted((c for c in (restore, off, close, chaperone) if c in err), key=err.index)
+                self.assertEqual(named, expected, err)
+                self.assertEqual("undo" in err, bool(expected), err)
+
     def test_read_only_commands_need_no_lease(self):
         self._other_live_process()
         code, out, _ = _run(["lock", "status", "--format", "json"])

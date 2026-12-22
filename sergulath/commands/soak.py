@@ -25,6 +25,7 @@ from .. import output, profiles
 from ..core import app as app_core
 from ..core import soak as soak_core
 from ..core import host, steamvr
+from ..profiles import check
 
 NAME = "soak"
 HELP = "check a running app over time: process stays alive, memory stays bounded, overlays stay shown"
@@ -109,6 +110,10 @@ def run(args) -> int:
     profile = profiles.load(args.profile)
     pid = args.pid
     if pid is None:
+        problems = check.unusable(profile, "caption-sample", *check.PROCESS_FIELDS)
+        if problems:
+            output.note(f"soak without --pid cannot use profile {args.profile}: " + "; ".join(problems))
+            return output.USAGE
         app_info = profile["app"]
         pid = app_core.running_pid_for(app_info)
         if pid is None:

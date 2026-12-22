@@ -7,6 +7,9 @@ import math
 from ..core import app
 
 TARGETS = ("overlay", "overlay-press", "app-status", "caption-sample")
+# What commands read from [app] to find the app's process, and to work in its windows.
+PROCESS_FIELDS = ("app.process", "app.legacy_process")
+WINDOW_FIELDS = (*PROCESS_FIELDS, "app.main_window_title", "app.other_windows", "app.exe", "app.legacy_exe")
 
 
 def _is_point(value) -> bool:
@@ -144,3 +147,14 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
                 string(labels, key, prefix)
             string(labels, "close_settings", prefix, optional=True)
     return items
+
+
+def unusable(profile: dict, target: str, *fields: str, lang: str = "ja", line: str = "one") -> list[str]:
+    """What stops a command from reading these fields, under the rules of `target`.
+
+    A problem counts when it is at a field, inside it, or in a table around it."""
+    def concerns(path):
+        return any(f"{path}.".startswith(f"{field}.") or f"{field}.".startswith(f"{path}.") for field in fields)
+
+    return [f"{item['path']}: expected {item['expected']}" for item in requirements(profile, target, lang, line)
+            if item["status"] != "ok" and concerns(item["path"])]

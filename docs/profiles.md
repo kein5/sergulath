@@ -45,6 +45,8 @@ sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en -
 - `app-status` checks `app.process` and, unless `SERGULATH_APP_EXE` overrides it, `app.exe`.
 - `caption-sample` checks `app.process`, `app.main_window_title` and the selected language's labels for both start and stop. Defaults are `--lang ja --line one`. Only the selected tab (`tab_one` or `tab_multi`) is required. Stop needs `back`, while `close_settings` is optional. You can omit `[captions]`. If the main window is hidden, bringing it back requires `SERGULATH_APP_EXE` on start and either that variable or `app.exe` on stop.
 
+`app status`, `app stop`, `app press`, `app type`, `app home`, `soak` without `--pid` and `caption sample` apply these rules to the fields they read, and exit with 2 before they end, start or press anything. Fields they do not read cannot stop them. If the main window is hidden and `app.exe` is missing, the window commands still fail with 4 when they try to show it.
+
 Output includes the OS, field paths, missing or invalid values (including type errors) and totals. Exit codes are 0 for a match, 1 for unmet requirements, 2 for an unknown selection or malformed TOML and 4 for a read failure. This cannot verify actual UI names, executable existence or settings isolation.
 
 ### Record the app version behind each measurement

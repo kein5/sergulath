@@ -45,6 +45,8 @@ sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en -
 - `app-status` は `app.process` と、環境変数 `SERGULATH_APP_EXE` で指定していない場合は `app.exe` を確認します。
 - `caption-sample` は `app.process`、`app.main_window_title` と、指定言語の開始・停止両方の名前を確認します。既定は `--lang ja --line one` です。`tab_one` と `tab_multi` は選んだ方だけが必要です。`back` は必須、`close_settings` は任意です。`[captions]` は不要です。メイン画面が隠れていると、再表示には開始時に `SERGULATH_APP_EXE`、停止時に同変数か `app.exe` が必要です。
 
+`app status`、`app stop`、`app press`、`app type`、`app home`、`--pid` を省いた `soak`、`caption sample` も、自分が読む項目に同じ規則を当てます。不正や不足があれば、アプリの終了、起動、ボタン操作の前に終了コード 2 で止まります。読まない項目の間違いでは止まりません。メイン画面が隠れていて `app.exe` がない場合だけは、画面を出そうとした時点で終了コード 4 になります。
+
 出力には対象 OS、項目パス、欠落・型不正などの結果と集計が含まれます。終了コードは適合で 0、要件不足で 1、不明な指定や TOML 構文エラーで 2、読み取り失敗で 4 です。実際の UI 名の一致、実行ファイルの存在、設定の分離は検査しません。
 
 ### ボタンの位置を測ったアプリの版を記録する

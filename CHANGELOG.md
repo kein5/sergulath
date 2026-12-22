@@ -37,6 +37,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `suite run` now exits 2 before setup if `--record` receives an empty directory name.
 
+- `suite list`, `plan` and `run` now exit 2 if the case file has an unknown key, and `list` and `run` name it. Previously only the keys of a step were checked: a misspelled `teardown` did not run, a misspelled `manual` started the case, and `[[cases]]` passed with no case. Put free text in a case's `note`.
+
 - `steamvr start` now exits 2 before launching SteamVR when `--timeout` is negative or non-finite. Zero remains valid.
 
 - Dropping a pending non-sleep reservation with `lock release --force` now requires `--lease-id ID` from `lock status`. A running command with a verified identity cannot be released. Sleep reservations remain until recovery succeeds.

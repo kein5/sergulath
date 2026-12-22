@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -624,6 +625,37 @@ steps = [{{ run = {say("C")} }}]
             path.write_text(f"[suite]\nsetup = []\nteardown = [{ok}]\nreset = []\n\n[phase.p]\nsetup = []\n{case}",
                             encoding="utf-8")
             self.assertEqual(suite.load(path).teardown, [[sys.executable, "-c", "pass", ""]])
+
+    def test_a_misspelled_key_stops_every_action_before_any_command(self):
+        """Left out, a teardown would not run, a manual case would, and `[[cases]]` would pass with no case."""
+        ok = f'["{PY}", "-c", "pass"]'
+        good = (f'[suite]\nname = "demo"\nsetup = [{ok}]\nteardown = [{ok}]\nreset = [{ok}]\n\n[phase.p]\nsetup = [{ok}]\n'
+                f'teardown = [{ok}]\n\n[[case]]\nid = "X"\ntitle = "x"\ngroup = "g"\nphase = "p"\nnote = "n"\nslow = false\n'
+                f'stop_on_failure = true\nsteps = [{{ run = {ok} }}]\n\n[[case]]\nid = "Y"\ntitle = "y"\nmanual = "m"\n\n'
+                '[[case]]\nid = "Z"\ntitle = "z"\nunsupported = "u"\n')
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "cases.toml"
+            for old, new, where, known in (
+                    ("[suite]", "[suites]", "the file", "suite, phase, case"),
+                    ("[[case]]", "[[cases]]", "the file", "suite, phase, case"),
+                    ("reset =", "resett =", "[suite]", "name, setup, teardown, reset"),
+                    ("teardown = [{ok}]\n\n[[", "teardwon = [{ok}]\n\n[[", "[phase.p]", "setup, teardown"),
+                    ("manual =", "manaul =", "case Y", "id, title, group"),
+                    ("slow =", "slwo =", "case X", "stop_on_failure")):
+                old, new = old.replace("{ok}", ok), new.replace("{ok}", ok)
+                self.assertIn(old, good)
+                path.write_text(good.replace(old, new), encoding="utf-8")
+                for action in ("run", "list", "plan"):
+                    with self.subTest(new=new, action=action), \
+                            mock.patch("subprocess.run", wraps=subprocess.run) as run:
+                        code, out, err = _run(["suite", action, "--cases", str(path)])
+                        self.assertEqual((code, out), (output.USAGE, ""))
+                        self.assertIn("bad case file", err)
+                        if action != "plan":  # it keeps the file's own text out of its errors
+                            self.assertRegex(err, f"{re.escape(where)} has an unknown key .*\\(known: .*{known}")
+                        run.assert_not_called()
+            path.write_text(good, encoding="utf-8")
+            self.assertEqual([case.id for case in suite.load(path).cases], ["X", "Y", "Z"])
 
     def test_an_empty_hook_executable_is_a_bad_file(self):
         with tempfile.TemporaryDirectory() as root:

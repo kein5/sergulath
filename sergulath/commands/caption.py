@@ -104,12 +104,16 @@ def _check(args, profile) -> int:
             record["view"] = {"file": args.view, "blank": window_capture.vr_view_is_blank(rgba, width, height)}
         else:
             record["view"] = {"file": None, "error": "the VR View window is not open"}
-    text = f"{args.line}-line caption ({key}): " + ("rendered" if rendered else "not rendered") + \
-        f" (visible={state.visible} alpha={state.alpha:.2f} drawn_px={state.drawn_px})"
+    seen = (f"visible={state.visible} alpha={state.alpha:.2f} drawn_px={state.drawn_px}" if state.found
+            else "overlay not found")
+    text = f"{args.line}-line caption ({key}): " + ("rendered" if rendered else "not rendered") + f" ({seen})"
     if state.standby:
         text += "; pixels not read: the headset is in standby"
+    elif state.found and state.error and not state.write_failed:
+        text += f"; pixels not read: {overlay._display(state.error.removeprefix('image: '))}"
     if "view" in record:
         text += f"; VR View -> {record['view'].get('file') or record['view'].get('error')}"
+        text += " (blank)" if record["view"].get("blank") else ""
     output.emit(record, text, args.format)
     if problem := overlay.unwritten([state]):
         output.note(problem)

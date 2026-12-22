@@ -65,6 +65,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `frame overlays` now exits 4 when it did not get everything from the headset. If the probe there stops early, such as on a dropped connection, the overlays it did not read are listed (`unread` in JSON). If an image cannot be copied back, the record says why (`copy_error`). `--save` exits 1 when there was no image to save. Previously all of these exited 0. `watch --frame` no longer says that no system screen is shown when it could not read them.
 
+- `caption check` now says in its text output that the overlay was not found or why its pixels could not be read, and that the image saved with `--view` is blank. Previously only the JSON output did, and the text looked like that of a hidden or empty caption.
+
 - `overlay --save` now exits 1 when it saved no image at all, and 4 when a PNG could not be written. `caption check --save` also exits 4 then. Previously both exited 0, and a PNG from an earlier run could be taken for the new one. If at least one image was saved, overlays without readable pixels still only show their error.
 
 - `upgrade check` no longer passes without reading the updated version. It took the expected version (from `--expect-version` or the update channel) for the one it could not read, and reported it as `to_version`. It now fails and leaves `to_version` empty. For a local package without version information, use `--allow-same-version` without `--expect-version`.

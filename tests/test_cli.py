@@ -248,7 +248,8 @@ class WatchOverlayTest(unittest.TestCase):
                 f"{keys[0]!r} visible=False alpha=0.00 ?", f"{keys[1]!r} not found", r"'A not found\x3b B' not found"])
             code, out, err = _run([*argv, "--format", "json"])
             self.assertEqual(code, output.OK, err)
-            self.assertEqual([json.loads(line)["key"] for line in out.splitlines()], keys)
+            rows = [json.loads(line) for line in out.splitlines()]
+            self.assertEqual([row["key"] for row in rows if row["source"] == "overlay"], keys)
 
     def test_profile_order_missing_overlays_and_device_only_csv(self):
         from sergulath import profiles

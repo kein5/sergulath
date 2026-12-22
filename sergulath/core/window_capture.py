@@ -331,16 +331,18 @@ def _x11_capture(window: int) -> tuple[int, int, bytes]:
             x.lib.XDestroyImage(image)
 
 
-def is_blank(rgba: bytes, width: int = 0, skip_top_rows: int = 0) -> bool:
+def is_blank(rgba: bytes, width: int = 0, skip_top_rows: int = 0, every_pixel: bool = False) -> bool:
     """True when every sampled pixel has the same colour (a black, grey or empty capture).
 
     `skip_top_rows` (with the image's `width`) leaves out a band at the top, such as the VR View's
     own toolbar, which vrmonitor draws over the mirror even when the mirror is empty.
+    `every_pixel` looks at all of them: in a small image the samples can miss a line of text.
     """
     start = 4 * width * skip_top_rows if width else 0
     body = rgba[start:]
     step = max(1, len(body) // 4 // 50_000)
-    return len(set(body[i:i + 3] for i in range(0, len(body), 4 * (97 * step)))) <= 1
+    stride = 1 if every_pixel else 97 * step
+    return len(set(body[i:i + 3] for i in range(0, len(body), 4 * stride))) <= 1
 
 
 # The VR View's toolbar (menu, "dock", "full screen") covers about the top 6% of the window;

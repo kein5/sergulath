@@ -20,7 +20,7 @@ sergulath hmd off
 It writes the cut-out (`--out`) and the whole window next to it (`*-window.png`). The JSON record
 gives the overlay's size in metres, the pixel box, the share of the overlay in the eye's view
 (`inside`), and `visible` and `blank`. Exit 0 when the overlay is shown, in view and not one flat
-colour; 1 otherwise.
+colour; 1 otherwise. `blank` is true only when every pixel of the cut-out has the same colour.
 
 ## How the box is found
 

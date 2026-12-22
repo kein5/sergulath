@@ -173,7 +173,7 @@ def _save_overlay(args, window) -> int:
         return output.NOT_MET
     cw, ch, part = headset_view.cut(width, rgba, crop.box)
     png.write_rgba(out, cw, ch, part)
-    blank = window_capture.is_blank(part)
+    blank = window_capture.is_blank(part, every_pixel=True)
     record.update({"file": str(out), "box": crop.box, "inside": crop.inside, "blank": blank,
                    "width": cw, "height": ch})
     text = (f"{out}: {args.overlay} in the {args.eye} eye, {cw}x{ch} px at {crop.box[:2]}"

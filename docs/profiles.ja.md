@@ -92,7 +92,7 @@ MYAPP1 = "secondary overlay"
 
 | キー | 型 | 必要なコマンド | 意味 |
 |---|---|---|---|
-| `process` | 文字列 | `app`、`soak`、`upgrade`、`caption sample` | 現在のプロセス名。 |
+| `process` | 文字列 | `app`、`--pid` を省いた `soak`、`upgrade`、`caption sample` | 現在のプロセス名。 |
 | `legacy_process` | 文字列のリスト | 同上 | 改名後の旧プロセス名。 |
 | `exe` | 文字列 | `app status`、`app start`、`app press`、`app type`、`app home`、`caption sample stop`、`upgrade` | 実行ファイルのインストール先。 |
 | `legacy_exe` | 文字列のリスト | 同上 | 旧版のインストール先。`exe` が無ければ順に試す。 |
@@ -116,9 +116,9 @@ MYAPP1 = "secondary overlay"
 | `[overlay_pixels]` | `overlay --save` | `bgra = ["KEY", ...]`：SteamVR が画素を BGRA で返すオーバーレイ。生の画素で設定されたオーバーレイは RGBA で、記載は要らない。 |
 | `[laser]` | `overlay press` | `pitch_up_deg`：アプリのレーザーがコントローラーの先端から何度上を向くか。 |
 | `[buttons.<キー>]` | `overlay press --button` | ボタン名＝`[u, v]`。そのオーバーレイ上の位置を、左と上から 0..1 で。 |
-| `[button_bounds.<キー>]` | `overlay press --button` | ボタン内の矩形を座標と同じ単位で`[左, 上, 右, 下]`の順に指定します。 |
+| `[button_bounds.<キー>]` | `overlay press --button` | 省略可。ボタン内の矩形を座標と同じ単位で`[左, 上, 右, 下]`の順に指定します。矩形がない場合と`--at`を使う場合は、上下左右とも 0.01 までのずれを許容します。 |
 | `[target_versions.<キー>]` | `profiles check` | 座標があれば`buttons`、矩形があれば`button_bounds`にアプリの版を文字列で指定します。 |
-| `[holders]` | `overlay press` | オーバーレイを取り付ける仮想の手を指定します。例は`ASTAROT3 = "left"`です。 |
+| `[holders]` | `overlay press` | 省略可。オーバーレイを取り付ける仮想の手を指定します。例は`ASTAROT3 = "left"`です。 |
 | `[upgrade]` | `upgrade` | 更新チャネルと配布物の情報。**実質 ASTAROT 専用**（実装が ASTAROT の配布形式を前提にしている。下記参照）。 |
 
 ## 設定の保存先を分けて起動する

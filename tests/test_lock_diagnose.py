@@ -202,8 +202,8 @@ class DiagnoseTest(unittest.TestCase):
         key = "power.turnOffScreensTimeout"
         for now, comparison, said in (({"power": {"turnOffScreensTimeout": 1800}}, "after", "still changed"),
                                       ({"power": {"turnOffScreensTimeout": 300}}, "before", "already back"),
-                                      ({"power": {"turnOffScreensTimeout": 777}}, "neither", "changed again since"),
-                                      ({}, "neither", "changed again since")):
+                                      ({"power": {"turnOffScreensTimeout": 777}}, "neither", "now a different value"),
+                                      ({}, "neither", "now a different value")):
             with self.subTest(now):
                 self.vrsettings.write_text(json.dumps(now))
                 record, text = self.diagnose("blocked", output.NOT_MET)
@@ -231,11 +231,12 @@ class DiagnoseTest(unittest.TestCase):
         other = self.root / "other.vrsettings"
         for name, change in {"another settings file": lambda: mock.patch.object(settings, "settings_file", lambda: other),
                              "no SteamVR": lambda: mock.patch.object(settings, "settings_file", side_effect=RuntimeError("none")),
-                             "damaged settings": lambda: mock.patch.object(settings, "read", side_effect=ValueError("bad"))}.items():
+                             "damaged settings": lambda: mock.patch.object(settings, "read", side_effect=ValueError("bad")),
+                             "settings of another shape": lambda: mock.patch.object(settings, "read", return_value=[])}.items():
             with self.subTest(name), change():
                 record, text = self.diagnose("blocked", output.NOT_MET)
                 self.assertIsNone(record["findings"][0]["keys"])
-                self.assertIn("not compared", text)
+                self.assertIn("not compared with the current values", text)
                 self.assertIn(str(saved), record["next"]["command"])
 
     def test_a_damaged_snapshot_withholds_the_undo_that_would_fail(self):

@@ -214,12 +214,12 @@ def _save(args) -> int:
 def _screenshot(args) -> int:
     folder = Path(args.dir).resolve()  # the compositor writes from its own process: an absolute path
     with steamvr.background_client() as openvr:
-        files = screenshots.take_stereo(openvr, folder, args.name)
+        files, missing = screenshots.take_stereo(openvr, folder, args.name)
     for f in files:
         output.emit({"file": str(f)}, str(f), args.format)
-    if not files:
-        output.note(screenshots.nothing_written(folder))
-    return output.OK if files else output.NOT_MET
+    if missing:
+        output.note(screenshots.not_written(folder, missing))
+    return output.NOT_MET if missing else output.OK
 
 
 def run(args) -> int:

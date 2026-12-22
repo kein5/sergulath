@@ -501,7 +501,7 @@ class SteamVRWaitCommandTest(unittest.TestCase):
         self.assertEqual(code, output.NOT_MET)
         self.assertFalse(json.loads(out)["ready"])
 
-    def wait(self, *looks, timeout="60", load=None):
+    def wait(self, *looks, fmt="json", load=None):
         """Run `steamvr wait` on a clock that only `sleep` moves. Each look is what SteamVR is like then, and the last one
         stays: "stopped", "starting" (its processes run, but openvr.init raises), or a headset, connected or not."""
         state = {"now": 0.0, "looks": list(looks)}
@@ -522,8 +522,8 @@ class SteamVRWaitCommandTest(unittest.TestCase):
                 mock.patch.object(steamvr, "import_openvr", load or (lambda: client)), \
                 mock.patch.object(watch, "sample_devices", headset), \
                 mock.patch("sergulath.commands.steamvr.time", SimpleNamespace(monotonic=lambda: state["now"], sleep=sleep)):
-            code, out, err = _run(["steamvr", "wait", "--timeout", timeout, "--format", "json"])
-        return code, json.loads(out) if out else None, err
+            code, out, err = _run(["steamvr", "wait", "--timeout", "60", "--format", fmt])
+        return code, json.loads(out) if out and fmt == "json" else out, err
 
     def test_goes_on_waiting_while_steamvr_starts(self):
         for looks in (["stopped", "starting", "starting", "off", "connected"], ["starting", "connected"],
@@ -534,9 +534,11 @@ class SteamVRWaitCommandTest(unittest.TestCase):
                 self.assertTrue(record["ready"])
 
     def test_a_timeout_says_what_was_missing_at_the_end(self):
-        for last, reason in (("starting", "InitError_Init_NoServerForBackgroundApp"), ("stopped", "SteamVR is not running"), ("off", None)):
+        for first, last, reason in (("off", "starting", "InitError_Init_NoServerForBackgroundApp"),
+                                    ("off", "stopped", "SteamVR is not running"), ("starting", "off", None)):
             with self.subTest(last=last):
-                code, record, err = self.wait("off", last)
+                self.assertIn(reason or "connected=False", self.wait(first, last, fmt="text")[1])
+                code, record, err = self.wait(first, last)
                 self.assertEqual((code, err, record["ready"]), (output.NOT_MET, "", False))
                 if reason:
                     self.assertIn(reason, record["reason"])
@@ -547,7 +549,7 @@ class SteamVRWaitCommandTest(unittest.TestCase):
 
     def test_a_library_that_does_not_load_is_not_waited_for(self):
         code, record, err = self.wait("connected", load=mock.Mock(side_effect=OSError("no libopenvr_api.so")))
-        self.assertEqual((code, record), (output.FAILED, None))
+        self.assertEqual((code, record), (output.FAILED, ""))
         self.assertIn("no libopenvr_api.so", err)
 
     def test_other_commands_say_that_steamvr_may_still_be_starting(self):

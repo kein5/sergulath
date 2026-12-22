@@ -61,6 +61,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `soak` no longer passes the memory check without comparing anything. When only one sample was left after `--warmup`, as with `--duration 120` and the defaults, any leak passed. Now all samples are judged then, and the summary says how many were used.
 
+- `steamvr wait` now also waits while SteamVR is starting. Previously it exited 4 at once if SteamVR's processes ran but did not take connections yet, with only the name of an OpenVR error. On a timeout it says what was missing (`reason` in JSON). Other commands that connect too early still exit 4, and now say that SteamVR may still be starting.
+
 - `chaperone apply` now reserves SteamVR before it saves its snapshot, like the other commands that change it. If it was interrupted in between, it left a snapshot that no lease named. The next `chaperone apply` was refused until a `chaperone restore`, although nothing had changed.
 
 - `chaperone restore` no longer brings back the virtual headset's play area if `hmd off` ran first. That area stayed in SteamVR's file for good, because the next `hmd on` took it for the user's own. It is now left out, and the output says so (`left_out` in JSON). A play area left by an earlier version is not removed.

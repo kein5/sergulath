@@ -117,6 +117,29 @@ class ViewSaveBlankTest(unittest.TestCase):
         self.assertNotIn("null driver", out)
 
 
+class ViewMinimizedTest(unittest.TestCase):
+    """A minimized window is open: nothing restarts SteamVR, and the answer says what to do."""
+
+    def _run(self, *argv):
+        windows = [window_capture.Window(1, 2, "vrmonitor.exe", "VR View", True, True),
+                   window_capture.Window(3, 4, "vrcompositor.exe", "Headset Window", True, True)]
+        with mock.patch.object(window_capture, "require_supported"), \
+                mock.patch.object(window_capture, "windows", lambda process: [w for w in windows if w.process == process]), \
+                mock.patch.object(window_capture, "capture_client", side_effect=AssertionError("no capture expected")), \
+                mock.patch.object(driver, "quit_steamvr", side_effect=AssertionError("no restart expected")):
+            return _run(["view", *argv])
+
+    def test_view_open_changes_nothing(self):
+        code, out, _ = self._run("open", "--format", "json")
+        self.assertEqual((code, json.loads(out)["changed"]), (output.OK, False))
+
+    def test_view_save_names_the_window_to_restore(self):
+        for options, name in (([], "the VR View window"), (["--headset"], "the virtual headset's window")):
+            with self.subTest(options=options):
+                self.assertEqual(self._run("save", "--out", "view.png", *options),
+                                 (output.NOT_MET, "", f"sergulath: {name} is minimized; restore it first\n"))
+
+
 class ViewSaveOutTest(unittest.TestCase):
     def test_an_empty_path_is_a_usage_error_on_every_platform(self):
         for windows in (True, False):

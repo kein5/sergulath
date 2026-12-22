@@ -27,6 +27,21 @@ class XWindowTest(unittest.TestCase):
                 capture.Window(4, 42, "vrmonitor.exe", "VR View", True, False),
                 capture.Window(3, 0, "", "Other", False, True)])
 
+    def test_a_minimized_window_is_visible_as_on_windows_and_a_hidden_one_is_not(self):
+        """Window managers unmap a minimized window, so `view open` took the VR View for closed and restarted SteamVR."""
+        self.x.atom.return_value = 99
+        self.x.lib.XDefaultRootWindow.return_value = 1
+        self.x.children.return_value = [2]
+        self.x.text.return_value = "VR View"
+        for state, mapped, seen in (({"WM_STATE": [3]}, 0, (True, True)), ({"_NET_WM_STATE": [99]}, 0, (True, True)),
+                                    ({"_NET_WM_STATE": [99]}, 2, (True, True)), ({"WM_STATE": [1]}, 2, (True, False)),
+                                    ({"WM_STATE": [0]}, 0, (False, False)), ({}, 1, (False, False))):
+            with self.subTest(state=state, mapped=mapped):
+                self.x.cardinals.side_effect = lambda window, prop: state.get(prop, [])
+                self.x.attributes.return_value = SimpleNamespace(map_state=mapped)
+                window, = capture._x11_windows()
+                self.assertEqual((window.visible, window.minimized), seen)
+
     def test_missing_unmapped_and_zero_size_never_read_pixels(self):
         for attrs, error in [(None, "gone"), (SimpleNamespace(map_state=0), "not shown"),
                              (SimpleNamespace(map_state=2, width=0, height=2), "not shown")]:

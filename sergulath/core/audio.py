@@ -233,7 +233,8 @@ def devices() -> list[Device]:
 
 def find(name: str, allow_input: bool = False, found: list[Device] | None = None) -> Device:
     """The device whose name (or, on Linux, its own id such as vrct.managed.tts) contains `name`
-    (case-insensitive); an exact name wins."""
+    (case-insensitive); an exact name wins, and a playback device goes before a recording device.
+    ValueError when several are left: none of them is known to be the one meant."""
     if not name:
         raise ValueError("audio device name must not be empty")
     want = name.lower()
@@ -241,18 +242,16 @@ def find(name: str, allow_input: bool = False, found: list[Device] | None = None
     candidates = [d for d in found if want in d.name.lower() or (d.id and want in d.id.lower())]
     exact = [d for d in candidates if d.name.lower() == want or d.id.lower() == want]
     pick = exact or candidates
-    outputs = [d for d in pick if d.kind == "output"]
-    if outputs:
-        if len(outputs) > 1:
-            raise ValueError(f"{name!r} matches several devices: " + ", ".join(d.name for d in outputs))
-        return outputs[0]
-    inputs = [d for d in pick if d.kind == "input"]
-    if inputs and not allow_input:
-        raise PermissionError(f"{inputs[0].name!r} is a recording device: reading it is microphone use and needs "
+    pick = [d for d in pick if d.kind == "output"] or pick
+    if not pick:
+        raise LookupError(f"no audio device matches {name!r}")
+    if pick[0].kind == "input" and not allow_input:
+        raise PermissionError(f"{pick[0].name!r} is a recording device: reading it is microphone use and needs "
                               "the user's consent (--allow-input); for a virtual cable, read its input's loopback")
-    if inputs:
-        return inputs[0]
-    raise LookupError(f"no audio device matches {name!r}")
+    if len(pick) > 1:
+        raise ValueError(f"{name!r} matches several devices: "
+                         + ", ".join(f"{d.name} ({d.id})" if d.id else d.name for d in pick))
+    return pick[0]
 
 
 def dbfs(value: float) -> float:

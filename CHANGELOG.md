@@ -137,6 +137,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `audio check --device ""` now exits 2 before looking up devices. Previously the empty name matched every device, so the command could listen to one you did not name.
 
+- `audio check --allow-input` no longer records the first microphone listed when `--device` fits several. Which one was read, and so the result, depended on their order. It now exits 2 and lists them, as it already did for playback devices. On Linux the list has each device's own name, which tells apart two devices of the same description.
+
 - On Windows, `app start --settings-dir` now exits 2 before launching the app if the name contains only spaces. Windows resolved that name to the current folder, so `--fresh` could overwrite its `config.json`. Use `.` to choose the current folder.
 
 ## [0.1.0] - 2026-12-01

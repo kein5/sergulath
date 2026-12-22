@@ -276,7 +276,7 @@ class BackendTest(unittest.TestCase):
         """parec delivers silence too, so missing audio was never heard. The rate gives 40 bytes for 0.02 s."""
         device = audio.Device(1, "Cable", "output", 1, 1000, "cable.monitor")
         write = "import sys, time; sys.stdout.buffer.write(bytes(38)); sys.stdout.flush(); "
-        for name, script, reason in (("dies", write + "sys.exit('banner\\nConnection terminated')", ": .*Connection terminated"),
+        for name, script, reason in (("dies", write + "sys.exit('banner\\nConnection terminated')", ": banner; Connection terminated$"),
                                      ("ends", write, "$"), ("stalls", write + "time.sleep(60)", "$")):
             with self.subTest(name):
                 proc = self.enterContext(subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE))
@@ -285,7 +285,7 @@ class BackendTest(unittest.TestCase):
                 with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
                         mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
                         mock.patch.object(audio, "LATE_S", 5.0), mock.patch.object(subprocess, "Popen", return_value=proc), \
-                        self.assertRaisesRegex(RuntimeError, r"(?s)stopped after 0\.019 of 0\.02 s of cable\.monitor" + reason):
+                        self.assertRaisesRegex(RuntimeError, r"cable\.monitor stopped after 0\.019 of 0\.02 s" + reason):
                     audio.check(device, 0.02, during=during)
                 during.assert_called_once_with()
                 self.assertIsNotNone(proc.returncode)

@@ -36,6 +36,7 @@ from pathlib import Path
 from . import host
 
 FRAME_MS = 20
+LATE_S = 5.0  # how much later than due parec may deliver
 
 
 @dataclass
@@ -136,9 +137,10 @@ def pulse_devices(sinks: list[dict], sources: list[dict]) -> list[Device]:
     return found
 
 
-def _record_pulse(device: Device, seconds: float, during=None, start_timeout: float = 5.0) -> bytes:
+def _record_pulse(device: Device, seconds: float, during=None) -> bytes:
     """`seconds` of 16-bit audio from the device's source. PulseAudio and PipeWire deliver a
-    monitor's silence too, so the clock starts with the first data and stops after that much."""
+    monitor's silence too, so the clock starts with the first data and stops after that much.
+    Getting less means that the recording stopped, not that it was silent."""
     want = int(seconds * device.rate) * device.channels * 2
     command = [_pulse_tool("parec"), f"--device={device.source}", "--raw", "--format=s16le",
                f"--rate={device.rate}", f"--channels={device.channels}", "--latency-msec=20"]
@@ -157,16 +159,26 @@ def _record_pulse(device: Device, seconds: float, during=None, start_timeout: fl
             first.set()
         first.set()
 
+    def last_words() -> str:
+        try:
+            proc.wait(timeout=1)  # its output closes a moment before it exits
+        except subprocess.TimeoutExpired:
+            return ""
+        error = "; ".join(proc.stderr.read().decode("utf-8", "replace").strip().splitlines())
+        return f": {error[:200]}" if error else ""
+
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
         reader = threading.Thread(target=pump, daemon=True)
         try:
             reader.start()
-            if not first.wait(start_timeout) or (not chunks and proc.poll() is not None):
-                error = proc.stderr.read().decode("utf-8", "replace").strip() if proc.poll() is not None else ""
-                raise RuntimeError(f"parec delivered nothing from {device.source}" + (f": {error[:200]}" if error else ""))
+            if not first.wait(LATE_S) or (not chunks and proc.poll() is not None):
+                raise RuntimeError(f"parec delivered nothing from {device.source}" + last_words())
             if during:
                 during()
-            reader.join(seconds + 5.0)
+            reader.join(seconds + LATE_S)
+            if got < want:
+                heard = got / (device.rate * device.channels * 2)
+                raise RuntimeError(f"the recording of {device.source} stopped after {heard:.3g} of {seconds:g} s" + last_words())
         finally:
             proc.terminate()
             try:

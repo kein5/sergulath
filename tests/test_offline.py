@@ -102,6 +102,40 @@ class ProfileTest(unittest.TestCase):
         with mock.patch.object(Path, "stat", stat):
             self.assertIn("ASTAROT0", profiles.load("astarot")["overlays"])
 
+    def test_a_program_named_like_a_bundled_profile_does_not_hide_it(self):
+        """The folder of an unpacked ASTAROT on Linux holds its executable as ./astarot."""
+        import contextlib
+        import tempfile
+        from pathlib import Path
+
+        for program in (b"\x7fELF\x02\x01\x01\x00\xff", b"#!/bin/sh\nexec sleep 1\n"):
+            with self.subTest(program=program), tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
+                for name in ("astarot", "other"):
+                    Path(name).write_bytes(program)
+                profile, source = profiles.load_with_source("astarot")
+                self.assertIn("ASTAROT0", profile["overlays"])
+                self.assertEqual(source[0].name, "astarot.toml")  # what `watch --csv` must not overwrite
+                # A path, or a name that is not a bundled one, can only mean the file.
+                for name in ("./astarot", str(Path("astarot").resolve()), "other"):
+                    with self.subTest(name=name), self.assertRaises(ValueError):
+                        profiles.load(name)
+
+    def test_a_profile_file_named_like_a_bundled_one_is_read(self):
+        import contextlib
+        import tempfile
+        import tomllib
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
+            mine = {"name": "MINE"}
+            for text, expected in (('name = "MINE"\n', mine), ('# a comment\nname = "MINE"\n', mine), ("", {})):
+                with self.subTest(text=text):
+                    Path("astarot").write_text(text, encoding="utf-8")
+                    self.assertEqual(profiles.load("astarot"), expected)
+            Path("astarot").write_text("name = \n", encoding="utf-8")
+            with self.assertRaises(tomllib.TOMLDecodeError):  # reported, not replaced by the bundled one
+                profiles.load("astarot")
+
     def test_known_profile_needs_no_directory_listing(self):
         with mock.patch.object(profiles, "names", side_effect=PermissionError("cannot list")):
             self.assertIn("ASTAROT0", profiles.load("astarot")["overlays"])

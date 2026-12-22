@@ -196,6 +196,51 @@ class UpgradeFlowTest(unittest.TestCase):
                 self.assertTrue(marker.is_file(), "the previous install was deleted")
                 self.assertEqual(marker.read_bytes(), b"original")
 
+    def _update_between_folders(self, root: Path, old: str, new: str, work: str) -> upgrade.UpgradeResult:
+        for folder, version in ((old, "0.6.0"), (new, "0.6.1-beta.1")):
+            (root / folder).mkdir(parents=True)
+            (root / folder / OLD_EXE).write_text(f"VERSION={version}\n", encoding="utf-8")
+        return upgrade.run_upgrade_check(
+            profile=profiles.load("astarot"), work_dir=root / work, from_path=root / old, to_path=root / new,
+            allow_same_version=True, version_reader=_fake_version_reader, boot_runner=lambda *a, **kw: (True, True, ""),
+        )
+
+    def test_a_new_package_in_the_folder_to_clear_is_refused_and_kept(self):
+        """It was deleted with the previous install, and the old version was then compared with itself."""
+        for target in ("work/install", "work/install/build"):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as root:
+                result = self._update_between_folders(Path(root), "old", target, "work")
+                self.assertEqual((result.status, result.to_version), ("fail", ""))
+                self.assertIn("new package is inside the install folder", result.reason)
+                self.assertEqual((Path(root) / target / OLD_EXE).read_text(encoding="utf-8"), "VERSION=0.6.1-beta.1\n")
+
+    def test_a_new_package_in_the_folder_to_clear_is_refused_before_the_old_one_is_downloaded(self):
+        with tempfile.TemporaryDirectory() as root:
+            work = Path(root) / "work"
+            (work / "install").mkdir(parents=True)
+            target = _make_package_zip(work / "install" / "new.zip", "0.6.1-beta.1")
+            download = mock.Mock(side_effect=OSError("offline"))
+            result = upgrade.run_upgrade_check(profile=profiles.load("astarot"), work_dir=work, to_path=target,
+                                               download=download)
+            self.assertIn("new package is inside the install folder", result.reason)
+            self.assertTrue(target.is_file())
+        download.assert_not_called()
+
+    def test_a_package_folder_that_holds_the_install_folder_is_refused(self):
+        """Copying such a folder into the install folder copied the copy, and so on."""
+        for package in ("old", "new"):
+            with self.subTest(package=package), tempfile.TemporaryDirectory() as root:
+                result = self._update_between_folders(Path(root), "old", "new", f"{package}/sandbox")
+                self.assertEqual(result.status, "fail")
+                self.assertIn(f"{package} package holds the install folder", result.reason)
+                self.assertEqual([p.name for p in (Path(root) / package).iterdir()], [OLD_EXE])
+
+    def test_packages_next_to_the_install_folder_are_used(self):
+        with tempfile.TemporaryDirectory() as root:
+            result = self._update_between_folders(Path(root), "work/install-old", "work/install-new", "work")
+        self.assertEqual((result.status, result.from_version, result.to_version), ("pass", "0.6.0", "0.6.1-beta.1"),
+                         result.reason)
+
     def test_local_zip_upgrade_passes_end_to_end(self):
         profile = profiles.load("astarot")
         boots = []

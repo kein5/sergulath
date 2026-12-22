@@ -12,7 +12,8 @@
                          area the one from before. A driver that an interrupted `driver run` or
                          `hmd` left registered is reported from any folder. Exit 0 when nothing is
                          left there, 1 when something is or the evidence is unclear, 4 when it
-                         cannot be read. It lists what it did not check.
+                         cannot be read. It also says whether SteamVR runs, and lists what it did
+                         not check.
   lock release --force   Drop the lease. Only after checking the session that holds it is gone:
                          its change (the virtual headset, say) stays, and must be undone by hand.
                          For pending changes, pass --lease-id ID from lock status.
@@ -97,6 +98,9 @@ def _diagnosis_text(record: dict) -> str:
     for process in record["pids"] or []:
         roles = f" ({', '.join(process['roles'])})" if process["roles"] else ""
         lines.append(f"pid {process['pid']}{roles}: {process['state']}")
+    lines.append("SteamVR: " + {True: "running", False: "not running", None: "unknown"}[record["steamvr_running"]])
+    if record["steamvr_running"] is False and step["reason"] in (None, "interrupted_command"):  # nothing to undo first
+        lines[-1] += "; if it should be, start it with `sergulath steamvr start`"
     for finding in record["findings"] or []:
         if finding["kind"] == "registration":
             lines.append(f"registration: {finding['state'].replace('_', ' ')}, {finding['receipt']}")

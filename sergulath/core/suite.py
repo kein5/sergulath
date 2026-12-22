@@ -32,7 +32,8 @@ A step passes when its exit code is in `exit` (default [0]) and, with `json`, so
 its output has every given key at the given value ("a.b" reaches into objects). `sergulath` at
 the start of a command runs this package with the same Python. `wait` (seconds) pauses before a
 step. A case with `unsupported` (no means yet) or `manual` (needs a person) is not run and is
-counted apart from failures, with its reason.
+counted apart from failures, with its reason. A key that is not part of the format makes the
+whole file bad (exit 2), so a misspelled `teardown` or `manual` is found before anything runs.
 """
 
 from __future__ import annotations
@@ -47,7 +48,7 @@ import time
 import tomllib
 import uuid
 from contextlib import suppress
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from . import chaperone, driver, host, settings
@@ -131,11 +132,20 @@ class CaseFileError(ValueError):
     pass
 
 
+def _refuse_unknown(table: dict, where: str, known: tuple[str, ...]) -> None:
+    """Left out, a misspelled `teardown` would not run and a misspelled `manual` would start the case."""
+    for key in table:
+        if key not in known:
+            raise CaseFileError(f"{where} has an unknown key {key!r} (known: {', '.join(known)})")
+
+
 def load(path: Path) -> Suite:
     data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+    _refuse_unknown(data, "the file", ("suite", "phase", "case"))
     head = data.get("suite", {})
     if not isinstance(head, dict):
         raise CaseFileError("[suite] must be a table")
+    _refuse_unknown(head, "[suite]", ("name", "setup", "teardown", "reset"))
     cases = []
     seen = set()
     raw_cases = data.get("case", [])
@@ -150,6 +160,7 @@ def load(path: Path) -> Suite:
             raise CaseFileError(f"case {raw['id']} needs a string for group")
         if raw["id"] in seen:
             raise CaseFileError(f"case id {raw['id']} appears twice")
+        _refuse_unknown(raw, f"case {raw['id']}", tuple(f.name for f in fields(Case)))
         if not isinstance(raw["title"], str):
             raise CaseFileError(f"case {raw['id']} needs a string title")
         raw_steps = raw.get("steps", [])
@@ -189,6 +200,8 @@ def load(path: Path) -> Suite:
     table = data.get("phase", {})
     if not isinstance(table, dict) or not all(isinstance(p, dict) for p in table.values()):
         raise CaseFileError("expected a table of named phase tables")
+    for name, p in table.items():
+        _refuse_unknown(p, f"[phase.{name}]", ("setup", "teardown"))
     phases = {name: Phase(setup=p.get("setup", []), teardown=p.get("teardown", []))
               for name, p in table.items()}
     if any(not isinstance(step.unsupported_when, dict) for case in cases for step in case.steps):

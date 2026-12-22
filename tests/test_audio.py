@@ -205,13 +205,38 @@ class AudioCommandTest(unittest.TestCase):
 
     def test_during_command_is_deferred_until_recording_and_uses_the_same_python(self):
         self.check.return_value = audio.level_of(self.device, b"", 1, -50, 300, None)
-        with mock.patch.object(subprocess, "run") as run:
+        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
             code, _, _ = _run(["audio", "check", "--device", "Cable", "--", "sergulath", "profiles"])
             self.assertEqual(code, output.NOT_MET)
             run.assert_not_called()
             during = self.check.call_args.args[-1]
             during()
-            run.assert_called_once_with([sys.executable, "-m", "sergulath", "profiles"], capture_output=True)
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args, ([sys.executable, "-m", "sergulath", "profiles"],))
+
+    def test_a_failed_command_never_passes_the_check(self):
+        """Silence proves nothing about the app when the command that should make it speak did not work."""
+        tone = array.array("h", [16384] * 1000).tobytes()
+        for heard, raw in (("silence", b""), ("sound", tone)):
+            def listen(device, *args):
+                args[-1]()
+                return audio.level_of(device, raw, 1, -50, 300, None)
+
+            self.check.side_effect = listen
+            check = ["audio", "check", "--device", "Cable", "--expect", heard, "--", sys.executable, "-c"]
+            for name, script, reason in (
+                    ("last line of stderr", "import sys; print('data'); sys.exit('looking\\nno field x')", "exited 1.*: no field x"),
+                    ("stdout when stderr is empty", "print('not here'); raise SystemExit(3)", "exited 3.*: not here"),
+                    ("silent", "raise SystemExit(4)", "exited 4")):
+                with self.subTest(name, heard=heard):
+                    code, out, err = _run([*check, script])
+                    self.assertEqual((code, out), (output.FAILED, ""), err)
+                    self.assertRegex(err, reason)
+                    self.assertEqual(len(err.splitlines()), 1, err)
+            with self.subTest("works", heard=heard):
+                code, out, err = _run([*check, "print('sent')"])
+                self.assertEqual((code, err), (output.OK, ""))
+                self.assertIn(f": {heard};", out)
 
     def test_listing_reports_device_metadata_without_recording(self):
         code, out, _ = _run(["audio", "devices", "--format", "json"])

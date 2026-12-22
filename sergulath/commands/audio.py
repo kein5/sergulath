@@ -10,7 +10,8 @@ PipeWire through pactl and parec).
                                          "Sound" is at least MIN-ACTIVE ms above it. Exit 0 when
                                          what was heard is what --expect says (default sound),
                                          1 when not. A COMMAND after -- runs once listening
-                                         has begun (to make the sound being checked).
+                                         has begun (to make the sound being checked). If it
+                                         fails, so does the check (exit 4), whatever was heard.
 
 A playback device (such as a virtual cable's input, "CABLE Input") is read through its loopback,
 which needs no microphone permission. A recording device ("CABLE Output", a microphone) is
@@ -81,7 +82,13 @@ def run(args) -> int:
         import sys
 
         command = [sys.executable, "-m", "sergulath", *args.during[1:]] if args.during[0] == "sergulath" else args.during
-        during = lambda: subprocess.run(command, capture_output=True)  # noqa: E731
+
+        def during() -> None:
+            done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if done.returncode:  # then silence says nothing about the app, and sound came from something else
+                last = (done.stderr.strip().splitlines() or done.stdout.strip().splitlines() or [""])[-1]
+                raise RuntimeError(f"the command after -- exited {done.returncode}, so nothing was checked"
+                                   + (f": {last}" if last else ""))
     level = audio.check(device, args.seconds, args.threshold, args.min_active, Path(args.save) if args.save else None,
                         during)
     heard = "sound" if level.sound else "silence"

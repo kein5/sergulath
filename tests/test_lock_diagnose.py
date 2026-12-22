@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from sergulath import cli, output
-from sergulath.core import chaperone, driver, lock, registration, settings
+from sergulath.core import chaperone, driver, lock, registration, settings, steamvr
 from tests.test_lock import _run
 
 
@@ -33,6 +33,8 @@ class DiagnoseTest(unittest.TestCase):
         os.environ.pop("SERGULATH_OWNER", None)
         self.enterContext(mock.patch.object(settings, "settings_file", lambda: self.vrsettings))
         self.enterContext(mock.patch.object(chaperone, "chaperone_file", lambda: self.area))
+        self.running = {"vrserver.exe"}
+        self.enterContext(mock.patch.object(steamvr, "running_processes", lambda: self.running))
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(self.b)
 
@@ -487,6 +489,40 @@ class DiagnoseTest(unittest.TestCase):
                 record, _ = self.diagnose("error", output.FAILED)
                 self.assertEqual("too large" in record["reason"], name == "too large", record["reason"])
                 self.assertIsNone(record["next"]["command"])
+
+    def test_steamvr_left_stopped_is_reported(self):
+        """A command waits for SteamVR to stop and to start, and can be interrupted in between."""
+        start = "`sergulath steamvr start`"
+        for name, prepare, expected, advised in (
+                ("nothing left", lambda: None, ("clear_in_scope", output.OK), True),
+                ("interrupted", lambda: self.write(pids=[2 ** 22 + 12345]), ("review", output.NOT_MET), True),
+                ("a change to undo", lambda: self.leave("view open"), ("blocked", output.NOT_MET), False),
+                ("a driver to check", lambda: self.add_driver("not-for-display"), ("review", output.NOT_MET), False),
+                ("a command at work", lambda: self.write(pids=[os.getpid()], starts={
+                    str(os.getpid()): lock._process(os.getpid())[1]}), ("blocked", output.NOT_MET), False)):
+            with self.subTest(name):
+                prepare()
+                self.running = {"steam.exe"}
+                record, text = self.diagnose(*expected)
+                self.assertIs(record["steamvr_running"], False)
+                self.assertIn("headset_not_probed", record["limits"])
+                self.assertIn("SteamVR: not running", text)
+                self.assertEqual(start in text, advised)
+                self.running = {"vrserver.exe"}
+                record, text = self.diagnose(*expected)
+                self.assertIs(record["steamvr_running"], True)
+                self.assertIn("SteamVR: running", text)
+                self.assertNotIn(start, text)
+
+    def test_the_diagnosis_goes_on_without_a_list_of_processes(self):
+        for name, unreadable in (("denied", {"side_effect": OSError("denied")}),
+                                 ("tasklist failed", {"side_effect": subprocess.CalledProcessError(1, "tasklist")}),
+                                 ("no /proc", {"return_value": set()})):
+            with self.subTest(name), mock.patch.object(steamvr, "running_processes", **unreadable):
+                record, text = self.diagnose("clear_in_scope", output.OK)
+                self.assertIsNone(record["steamvr_running"])
+                self.assertIn("SteamVR: unknown", text)
+                self.assertNotIn("steamvr start", text)
 
     def test_a_lease_that_keeps_changing_is_an_error(self):
         self.write()

@@ -2,7 +2,7 @@
 
 `_scan` reads the lease file and checks each process and snapshot it names. `_decide` turns that into
 one status and one next step. Nothing here takes the lease, writes a file, starts a process or talks
-to SteamVR. `lock.read()` and `lock.live()` stay out of it: the first reports a damaged file as no
+to SteamVR. `lock.read()` and `lock.live()` stay out of it: the first accepts any JSON object as a
 lease, the second drops missing snapshots and probes the command markers.
 """
 

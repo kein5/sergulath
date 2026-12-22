@@ -33,7 +33,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `frame overlays` now exits 3 for headset OpenVR initialization errors and 4 for interface errors. Exit 1 still means no overlay was found. Custom suite steps that matched these errors with `unsupported_when` now fail by default. See [troubleshooting](docs/troubleshooting.md#frame-overlays-cannot-reach-the-headset).
 
-- `lock diagnose` explains why a lease stays and names the folder and command that undo the held change. It only reads, withholds the command while a recorded process may still run, and exits 4 for a damaged lease that `lock status` reports as free.
+- `lock diagnose` explains why a lease stays and names the folder and command that undo the held change. It only reads, withholds the command while a recorded process may still run, and exits 4 for a damaged lease.
 
 - `suite run` now exits 2 before setup if `--record` receives an empty directory name.
 
@@ -54,6 +54,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 - `tts serve --wav ""` now exits 2 before starting the server. Omit `--wav` to serve a tone.
 
 - When another folder holds SteamVR, the refusal now names the command that undoes each change it holds, newest first, including `settings restore --snapshot FILE` for `settings set`. Previously it always listed `hmd off`, `view close` and `chaperone restore`, none of which undoes `settings set`.
+
+- A lease file that exists but cannot be read now stops `lock status`, `sleep status` and every command that needs the lease, with exit 4 and what to do next. Previously it counted as free, so another folder could overwrite it and lose the record of whose change was pending. `lock release --force` no longer deletes such a file. See [troubleshooting](docs/troubleshooting.md#another-command-refuses-to-run-the-pc-lock-exit-4).
 
 - `audio check` now exits 2 before looking up the device if `--save` has an empty path. Omit `--save` to check audio without writing a WAV file.
 

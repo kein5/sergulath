@@ -3,9 +3,9 @@
 `_scan` reads the lease file, checks each process and snapshot it names, looks for pending snapshots
 it does not name in this folder and the folders it leads to, then for temporary driver registrations
 that were not removed. `_decide` turns that into one status and one next step. Nothing here takes the
-lease, writes a file, starts a process or talks to SteamVR. `lock.read()` and `lock.live()` stay out
-of it: the first accepts any JSON object as a lease, the second drops missing snapshots and probes
-the command markers.
+lease, writes a file or talks to SteamVR, and the one program it runs is Windows' own `tasklist`, for
+the list of processes. `lock.read()` and `lock.live()` stay out of it: the first accepts any JSON
+object as a lease, the second drops missing snapshots and probes the command markers.
 """
 
 from __future__ import annotations
@@ -14,16 +14,17 @@ import json
 import os
 import re
 import stat
+import subprocess
 from pathlib import Path
 
-from . import chaperone, driver, lock, registration, settings, watch_summary
+from . import chaperone, driver, lock, registration, settings, steamvr, watch_summary
 
 MAX_BYTES = 2 ** 20
 EXIT = {"clear_in_scope": 0, "blocked": 1, "review": 1, "error": 4}
 # What this version leaves to the reader. Even a clear result is only about the lease, `roots` and the
 # driver registrations recorded in the state folder. `driver register` keeps no such record.
 LIMITS = ("virtual_play_area_not_compared", "other_folders_unsearched", "other_driver_registrations_unsearched",
-          "temporary_files_unsearched", "runtime_not_probed")
+          "temporary_files_unsearched", "headset_not_probed")
 ROLES = {"registration_pid": "registration", "input_pid": "input", "hmd_wrapper_pid": "hmd_wrapper"}
 # Whether a value now equals the one before the change, and the one the change set.
 MATCHES = {(True, False): "before", (False, True): "after", (True, True): "both", (False, False): "neither"}
@@ -304,11 +305,20 @@ def _decide(seen: dict) -> tuple[str, dict]:
     return "clear_in_scope", _step("none", check=None)
 
 
+def _steamvr_running() -> bool | None:
+    """From the list of processes alone. It is often what an interrupted command left undone."""
+    try:
+        running = steamvr.running_processes()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return "vrserver.exe" in running if running else None  # an unreadable /proc gives an empty list
+
+
 def diagnose() -> dict:
     record = {"status": "error", "exit": EXIT["error"], "reason": None, "cwd": str(Path.cwd().resolve()),
               "state_dir": str(lock.state_dir()), "lease_file": str(lock.lease_file()), "owner": None, "mine": None,
               "command": None, "since": None, "pids": None, "roots": None, "findings": None,
-              "next": _step("review", "unreadable"), "limits": list(LIMITS)}
+              "steamvr_running": _steamvr_running(), "next": _step("review", "unreadable"), "limits": list(LIMITS)}
     try:
         seen = _stable_scan()
     except (OSError, ValueError, RuntimeError) as e:

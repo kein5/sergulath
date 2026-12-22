@@ -8,9 +8,11 @@
                          changes are pending, and the one next step, with the folder and command
                          for the session that made the change. It also finds changes that lost
                          their lease, in this folder and the folders the lease names, and tells
-                         whether each changed setting still has the value it was given. Exit 0 when
-                         nothing is left there, 1 when something is or the evidence is unclear, 4
-                         when it cannot be read. It lists what it did not check.
+                         whether each changed setting still has the value it was given. A driver
+                         that an interrupted `driver run` or `hmd` left registered is reported from
+                         any folder. Exit 0 when nothing is left there, 1 when something is or the
+                         evidence is unclear, 4 when it cannot be read. It lists what it did not
+                         check.
   lock release --force   Drop the lease. Only after checking the session that holds it is gone:
                          its change (the virtual headset, say) stays, and must be undone by hand.
                          For pending changes, pass --lease-id ID from lock status.
@@ -44,6 +46,10 @@ REASONS = {
     "another_snapshot": "the undo command would restore a different, newer snapshot; the owner must sort them out",
     "unclaimed_snapshot": "a change was not marked undone and the lease does not name it; whoever made it "
                           "must decide whether to undo it",
+    "driver_left_registered": "a temporary driver registration was not removed and SteamVR would load the driver "
+                              "at its next start; whoever added it must check it first",
+    "receipt_damaged": "a driver registration record cannot be read, so it is unclear who registered the driver",
+    "drivers_unreadable": "SteamVR's list of drivers cannot be read, so a temporary registration may be left in it",
     "unsafe_path": "the snapshot path has characters that are unsafe to paste into a shell",
     "unreadable": "the lease could not be read",
 }
@@ -91,6 +97,12 @@ def _diagnosis_text(record: dict) -> str:
         roles = f" ({', '.join(process['roles'])})" if process["roles"] else ""
         lines.append(f"pid {process['pid']}{roles}: {process['state']}")
     for finding in record["findings"] or []:
+        if finding["kind"] == "registration":
+            lines.append(f"registration: {finding['state'].replace('_', ' ')}, {finding['receipt']}")
+            if finding["reason"] in (None, "driver_left_registered"):
+                lines.append(f"  {finding['driver']} is still registered, by {finding['owner']}"
+                             + ("; `hmd off` removes it" if finding["state"] == "handed_over" else ""))
+            continue
         since = f", since {finding['since']}" if finding["reason"] != "unclaimed_snapshot" else ", not in the lease"
         lines.append(f"{finding['kind'] or finding['label']}: {finding['state']}{since}, {finding['snapshot']}")
         if finding["keys"] is not None:

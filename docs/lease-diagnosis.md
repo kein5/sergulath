@@ -11,17 +11,29 @@ on develop at `25b72f7`.
 the snapshots its holds name. It also lists pending snapshots without a hold in
 the current folder and the folders of those holds (`roots`). It gives one next
 step and exits as described below. `limits` in its output lists what it does not
-check yet: the play area against its snapshot, driver registration and
-temporary files. A held change older than a snapshot without a hold gives
-review. If the held change is newer, its undo command stays and the status is
-blocked, because newest first is the right order. Each changed setting is
-compared with the settings now, and `keys` maps its name to `before`, `after`,
-`both` or `neither`. It is null when they cannot be compared. The comparison
-does not change the status yet. SteamVR rewrites its settings file while it
-runs, and nobody has recorded what it does to these values, so a mismatch alone
-cannot prove a later change. The JSON object leaves out the `owner`, `target`
-and `comparison` of a finding, and the `reason` of a process. A sleep trial points to `sergulath sleep status` instead of a restore
-command. The rest of this page is still the plan.
+check yet: the play area against its snapshot, driver registrations without a
+receipt and temporary files. A held change older than a snapshot without a hold
+gives review. If the held change is newer, its undo command stays and the status
+is blocked, because newest first is the right order. A sleep trial points to
+`sergulath sleep status` instead of a restore command.
+
+Each changed setting is compared with the settings now, and `keys` maps its name
+to `before`, `after`, `both` or `neither`. It is null when they cannot be
+compared. The comparison does not change the status yet. SteamVR rewrites its
+settings file while it runs, and nobody has recorded what it does to these
+values, so a mismatch alone cannot prove a later change.
+
+Every registration receipt in the state directory is read, and the ones whose
+driver is still registered are reported with `receipt`, `driver` and `owner`. A
+receipt handed over to a pending `hmd on` keeps `sergulath hmd off` as the next
+step. Any other gives review without a command and points to
+`sergulath driver status`, because an undo that starts SteamVR would load the
+driver. A receipt for another OpenVR registry cannot be checked and is skipped.
+A driver that `driver register` added is not reported.
+
+The JSON object leaves out the `target` and `comparison` of a finding, the
+`owner` of a snapshot and the `reason` of a process. The rest of this page is
+still the plan.
 
 ## What the next operator sees
 

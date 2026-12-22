@@ -336,7 +336,7 @@ class DiagnoseTest(unittest.TestCase):
             os.chdir(self.b)
 
     def test_a_driver_left_registered_is_reported_even_after_the_lease_moved_on(self):
-        self.add_driver("5e55109")
+        self.add_driver("not-for-display")
         self.write(command="driver run", pids=[2 ** 22 + 12345])
         for lease in ("the interrupted command", "gone"):
             with self.subTest(lease):
@@ -349,8 +349,8 @@ class DiagnoseTest(unittest.TestCase):
                 self.assertEqual((record["next"]["reason"], record["next"]["check"], record["next"]["command"]),
                                  ("driver_left_registered", "sergulath driver status", None))
                 self.assertIn(f"{driver.STAGE} is still registered, by {os.path.normcase(str(self.a))}", text)
-                self.assertNotIn("not compared", text)
-                self.assertNotIn("5e55109", text + json.dumps(record))
+                self.assertNotIn("not compared with the current values", text)
+                self.assertNotIn("not-for-display", text + json.dumps(record))
                 lock.lease_file().unlink(missing_ok=True)
         self.drivers()  # taken out by hand: nothing is left
         self.assertEqual(self.diagnose("clear_in_scope", output.OK)[0]["findings"], [])
@@ -378,7 +378,7 @@ class DiagnoseTest(unittest.TestCase):
         self.assertEqual((record["next"]["reason"], record["next"]["folder"]), ("driver_left_registered", str(self.a)))
 
     def test_a_driver_registered_on_purpose_or_already_removed_is_not_reported(self):
-        added = self.add_driver("5e55109")
+        added = self.add_driver("not-for-display")
         for name, receipt in {"removed, then registered by someone else": {**added, "spent": True, "removed": True},
                               "registered by hand": {**registration._identity("s"), "manual": True},
                               "another list of drivers": {**added, "registry": str(self.root / "other.vrpath")}}.items():
@@ -390,18 +390,18 @@ class DiagnoseTest(unittest.TestCase):
 
     def test_the_driver_of_another_installation_is_reported(self):
         with mock.patch.object(driver, "STAGE", self.root / "other/build/driver/sergulath"):
-            self.add_driver("5e55109")
+            self.add_driver("not-for-display")
         finding, = self.diagnose("review", output.NOT_MET)[0]["findings"]
         self.assertEqual(finding["driver"], str(self.root / "other/build/driver/sergulath"))
 
     def test_a_running_command_may_still_need_its_driver(self):
-        self.add_driver("5e55109")
+        self.add_driver("not-for-display")
         self.write(command="driver run", pids=[os.getpid()], starts={str(os.getpid()): lock._process(os.getpid())[1]})
         record, _ = self.diagnose("blocked", output.NOT_MET)
         self.assertEqual((record["next"]["actor"], record["next"]["reason"]), ("wait", "running_command"))
 
     def test_a_driver_record_that_cannot_be_checked_is_not_clear(self):
-        added = self.add_driver("5e55109")
+        added = self.add_driver("not-for-display")
         whole = registration.receipt().read_text()
         for name, content in {"truncated": whole[:40], "not an object": "[]", "no driver": '{"registry": "x"}',
                               "duplicate key": '{"path": "a", ' + whole[1:]}.items():

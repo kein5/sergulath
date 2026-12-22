@@ -53,6 +53,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `controller pose --rotation` now turns the controller the way a quaternion says whatever its length. Previously one that was not of length 1 could give another orientation without a warning: `0.7 0.7 0 0` was 2 degrees off and `0.5 0.5 0 0` was 53. A rotation of all zeros exits 2, and so do non-finite values for `--rotation`, `--look-at`, `--distance` and `--below`, before connecting to SteamVR.
 
+- `settings set` now exits 2 for `NaN`, `Infinity` and numbers too large to store, before it stops SteamVR. Previously it wrote them to `steamvr.vrsettings` and exited 0, and the whole file was no longer valid JSON. Put such a word in JSON quotes to set it as text.
+
 - `overlay press` now exits 2 before connecting to SteamVR if the profile's holder, laser angle, point or rectangle for that press is invalid. Previously `--dry-run` accepted a bad holder and the press failed only after moving the hand, and a laser angle of `nan` was sent to the virtual controller.
 
 - `view screenshot` now reports the files SteamVR wrote also when they replace those of an earlier shot with the same `--name`. Previously it said that no file was written and exited 1. It exits 1 and names the file if only one of the two was written, and no longer lists files that other tools put in the folder.

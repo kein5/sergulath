@@ -45,6 +45,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `controller pose` now exits 2 before connecting to SteamVR if any `--position` coordinate is non-finite.
 
+- `overlay press` now exits 2 before connecting to SteamVR if the profile's holder, laser angle, point or rectangle for that press is invalid. Previously `--dry-run` accepted a bad holder and the press failed only after moving the hand, and a laser angle of `nan` was sent to the virtual controller.
+
 - `logs` now reads back to the start of the requested period, and `--minutes 0` reads each log in full. Previously it read only the last 8 MiB of each file and left out older lines without a warning.
 
 - `tts serve --wav ""` now exits 2 before starting the server. Omit `--wav` to serve a tone.

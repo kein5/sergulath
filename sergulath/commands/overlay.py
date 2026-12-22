@@ -77,18 +77,26 @@ def _press(args) -> int:
     if not math.isfinite(args.hover) or args.hover < 0:
         output.note("--hover must be finite and non-negative")
         return output.USAGE
+    # Refuse what `profiles check --for overlay-press` calls invalid, among the fields this press reads.
+    fields = ["laser", "laser.pitch_up_deg", "holders", f"holders.{args.overlay}"]
+    if args.button is not None:
+        for section in ("buttons", "button_bounds"):
+            fields += [section, f"{section}.{args.overlay}", f"{section}.{args.overlay}.{args.button}"]
+    invalid = [item for item in check.requirements(profile, "overlay-press")
+               if item["status"] == "invalid" and item["path"] in fields]
+    for item in invalid:
+        output.note(f"{item['path']} in profile {args.profile}: expected {item['expected']}")
+    if invalid:
+        return output.USAGE
+    bounds = None
     if args.button is not None:
         spots = profile.get("buttons", {}).get(args.overlay, {})
         if args.button not in spots:
             output.note(f"no button {args.button!r} for {args.overlay} in profile {args.profile} "
                         f"(known: {', '.join(spots) or 'none'})")
             return output.USAGE
-        spot = spots[args.button]
-        if not check.is_point(spot):
-            output.note(f"button {args.button!r} for {args.overlay} in profile {args.profile} "
-                        "must be [u, v] with two numbers between 0 and 1 inclusive")
-            return output.USAGE
-        u, v = spot
+        u, v = spots[args.button]
+        bounds = profile.get("button_bounds", {}).get(args.overlay, {}).get(args.button)
     else:
         u, v = args.at
         if not (0 <= u <= 1 and 0 <= v <= 1):
@@ -97,8 +105,7 @@ def _press(args) -> int:
     pitch = float(profile.get("laser", {}).get("pitch_up_deg", 0.0))
     with steamvr.background_client() as openvr:
         result = press.press(openvr, args.overlay, u, v, hand=args.hand, distance_m=args.distance,
-                             bounds=profile.get("button_bounds", {}).get(args.overlay, {}).get(args.button),
-                             holder=profile.get("holders", {}).get(args.overlay),
+                             bounds=bounds, holder=profile.get("holders", {}).get(args.overlay),
                              expect_visible=args.expect_visible, expect_hidden=args.expect_hidden,
                              pitch_up_deg=pitch, hold_s=args.hold, hover_s=args.hover, dry_run=args.dry_run)
     record = {**result.to_dict(), "button": args.button}

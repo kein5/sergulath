@@ -44,19 +44,22 @@ def sleep_snapshot(lease: dict | None) -> Path | None:
     return next((Path(h["snapshot"]) for h in (lease or {}).get("holds", []) if h["label"] == "sleep"), None)
 
 
-def _undo_commands(lease: dict) -> list[str]:
-    """What the owner runs to undo the held changes, newest first."""
-    commands = []
-    for h in reversed(lease.get("holds", [])):
-        if h["label"].startswith("settings "):
-            commands.append(f'sergulath settings restore --snapshot "{h["snapshot"]}"')
-        elif h["label"] == "hmd" or h["label"].endswith("-hmd"):  # a suite prefixes its token
-            commands.append("sergulath hmd off")
-        elif h["label"] == "view":
-            commands.append("sergulath view close")
-        elif h["label"] == "chaperone":
-            commands.append("sergulath chaperone restore")
-    return commands
+def hold_kind(label: str) -> str | None:
+    """Which change a hold stands for. `settings` names its file, and a suite prefixes `hmd` with its token."""
+    if label.startswith("settings "):
+        return "settings"
+    if label.endswith("-hmd"):
+        return "hmd"
+    return label if label in ("hmd", "view", "chaperone", "sleep") else None
+
+
+def undo_command(hold: dict) -> str | None:
+    """What the owner runs to undo a held change. A sleep trial has its own verified recovery."""
+    kind = hold_kind(hold["label"])
+    if kind == "settings":
+        return f'sergulath settings restore --snapshot "{hold["snapshot"]}"'
+    return {"hmd": "sergulath hmd off", "view": "sergulath view close",
+            "chaperone": "sergulath chaperone restore"}.get(kind)
 
 
 def describe_pids(lease: dict) -> str:
@@ -81,7 +84,8 @@ class Busy(RuntimeError):
                 f'sergulath settings restore --snapshot "{saved}" --restart')
             return
         holds = ", ".join(h["label"] for h in lease.get("holds", [])) or "none"
-        undo = ", then ".join(f"`{command}`" for command in _undo_commands(lease))
+        commands = filter(None, map(undo_command, reversed(lease.get("holds", []))))
+        undo = ", then ".join(f"`{command}`" for command in commands)
         super().__init__(
             f"SteamVR is in use by another sergulath (owner {lease.get('owner')}, command "
             f"{lease.get('command')!r} since {lease.get('since')}, {describe_pids(lease)}, "

@@ -5,6 +5,17 @@ Design for 0.4.0, decision set 403, question 7 (2026-12-19). The proposed
 It never performs recovery. The commands in the recovery tables already exist
 on develop at `25b72f7`.
 
+## Implemented so far
+
+`lock diagnose` reads the lease, classifies its recorded processes and looks for
+the snapshots its holds name. It gives one next step and exits as described
+below. `limits` in its output lists what it does not check yet: current settings
+against the snapshot, snapshots without a hold, driver registration and
+temporary files. The JSON object leaves out `roots`, the `owner`, `target`,
+`keys` and `comparison` of a finding, and the `reason` of a process. A sleep
+trial points to `sergulath sleep status` instead of a restore command. The rest
+of this page is still the plan.
+
 ## What the next operator sees
 
 A week after the [December 12 VR View session](checks/astarot-090.md),

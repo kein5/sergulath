@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from sergulath import cli, profiles
-from sergulath.core import host, overlay, steamvr
+from sergulath.core import host, overlay, steamvr, window_capture
 
 AMBER_RGBA = bytes((212, 161, 98, 255))
 AMBER_BGRA = bytes((98, 161, 212, 255))
@@ -239,6 +239,30 @@ class SaveVerdictTest(unittest.TestCase):
         self.assertEqual(self._run(["caption", "check"], {"ASTAROT0": AMBER_RGBA})[::2], (0, ""))
         self.assertEqual(self._run(["caption", "check"], {"ASTAROT0": AMBER_RGBA}, save=False)[::2], (0, ""))
         self.assertEqual(self._run(["caption", "check"], {"ASTAROT0": InvalidTexture()})[0], 1)
+
+    def test_caption_check_says_in_text_why_it_saw_no_caption(self):
+        for image, reason in ((None, "(overlay not found)"), (InvalidTexture("lost"), "drawn_px=0); pixels not read: InvalidTexture lost"),
+                              (bytes(4), "drawn_px=0)"), (b"", "drawn_px=0)")):
+            with self.subTest(image=image):
+                code, out, err, _ = self._run(["caption", "check"], {"ASTAROT0": image}, save=False)
+                self.assertEqual((code, err), (1, ""))
+                self.assertTrue(out.strip().endswith(reason), out)
+        # Pixels that were read but not written are a matter of the file, and stderr names it.
+        _, out, err, _ = self._run(["caption", "check"], {"ASTAROT0": AMBER_RGBA}, unwritable=["ASTAROT0"])
+        self.assertIn("could not save", err)
+        self.assertNotIn("not read", out)
+
+    def test_caption_check_says_in_text_that_the_vr_view_was_blank(self):
+        window = SimpleNamespace(visible=True, minimized=False, title="VR View", hwnd=1)
+        view = Path(self.enterContext(tempfile.TemporaryDirectory())) / "view.png"
+        for blank in (True, False):
+            with self.subTest(blank=blank), mock.patch.object(window_capture, "require_supported"), \
+                    mock.patch.object(window_capture, "windows", return_value=[window]), \
+                    mock.patch.object(window_capture, "capture_client", return_value=(1, 1, AMBER_RGBA)), \
+                    mock.patch.object(window_capture, "vr_view_is_blank", return_value=blank):
+                code, out, _, _ = self._run(["caption", "check", "--view", str(view)], {"ASTAROT0": AMBER_RGBA}, save=False)
+                self.assertEqual(code, 0)  # the exit code is about the caption
+                self.assertTrue(out.strip().endswith(f"VR View -> {view}" + (" (blank)" if blank else "")), out)
 
 
 if __name__ == "__main__":

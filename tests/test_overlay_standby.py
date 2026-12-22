@@ -127,6 +127,8 @@ class OverlayStandbyTest(unittest.TestCase):
         record = json.loads(out)
         self.assertFalse(record["rendered"])
         self.assertEqual(record["headset"], "standby")
+        text = _run(["caption", "check"], _openvr([STANDBY])[0])[1]
+        self.assertTrue(text.strip().endswith("drawn_px=0); pixels not read: the headset is in standby"), text)
 
     def test_caption_check_rejects_an_empty_output_path_before_anything_else(self):
         missing, view = str(self.root / "missing.toml"), str(self.root / "view.png")

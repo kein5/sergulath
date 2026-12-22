@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from sergulath import cli, output
@@ -475,6 +476,51 @@ class MatchTest(unittest.TestCase):
                           ("one", 1.0), ("zero", {"eq": 0.0}), ("on", True), ("pair", [1, "a"]), ("nest", {"k": 1.0})):
             with self.subTest(key=key, want=want):
                 self.assertTrue(suite.json_matches(out, {key: want}))
+
+
+class ConditionNotMetTest(unittest.TestCase):
+    """What a step says when its command worked but no JSON line meets the condition."""
+
+    def why(self, wanted, *lines):
+        out = "\n".join(line if isinstance(line, str) else json.dumps(line) for line in lines)
+        with mock.patch("subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=out, stderr="")):
+            result = suite.run_step(suite.Step(run=["tool"], json=wanted))
+        self.assertFalse(result.ok)
+        start = f"no output line with {wanted}; "
+        self.assertTrue(result.why.startswith(start), result.why)
+        return result.why.removeprefix(start)
+
+    def test_it_names_the_values_found_and_only_those_that_differ(self):
+        record = {"visible": True, "blank": True, "inside": 0.42, "size": {"w": 3}, "title": "設定"}
+        for wanted, found in (
+            ({"visible": True, "blank": False}, "the closest line has blank = true"),
+            ({"blank": False, "inside": {"gt": 0.9}}, "the closest line has blank = true, inside = 0.42"),
+            ({"size.w": 4}, "the closest line has size.w = 3"),
+            ({"title": "字幕"}, 'the closest line has title = "設定"'),
+            ({"visble": True}, "the closest line has no visble"),
+            ({"inside": {"present": False}}, "the closest line has inside = 0.42"),
+        ):
+            with self.subTest(wanted=wanted):
+                self.assertEqual(self.why(wanted, "starting", record, "done"), found)
+
+    def test_the_closest_line_agrees_on_the_first_keys_and_is_the_last_of_those(self):
+        lines = [{"key": "A", "visible": True, "alpha": 1.0}, {"key": "B", "visible": False, "alpha": 0.5},
+                 {"key": "B", "visible": False, "alpha": 0.25}, {"key": "C", "visible": True, "alpha": 1.0}]
+        self.assertEqual(self.why({"key": "B", "visible": True, "alpha": 1.0}, *lines),
+                         "the closest line has visible = false, alpha = 0.25")
+        self.assertEqual(self.why({"key": "D", "visible": True}, *lines), 'the closest line has key = "C"')
+
+    def test_a_long_value_is_cut(self):
+        why = self.why({"items": []}, {"items": list(range(500))})
+        self.assertTrue(why.startswith("the closest line has items = [0, 1, 2"), why)
+        self.assertTrue(why.endswith("..."), why)
+        self.assertLess(len(why), 120)
+
+    def test_output_without_a_json_object_points_to_the_format_option(self):
+        for lines in ((), ("overlay ASTAROT0 visible",), ("[1]", "3")):
+            with self.subTest(lines=lines):
+                self.assertEqual(self.why({"found": True}, *lines),
+                                 "the output has no JSON line (sergulath prints JSON with --format json)")
 
 
 class RunStepTimeoutTest(unittest.TestCase):

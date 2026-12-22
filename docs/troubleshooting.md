@@ -77,7 +77,7 @@ If the lease file is there but cannot be read, `lock status`, `sleep status` and
 
 ## `frame overlays` cannot reach the headset
 
-`frame overlays` returns `1` if none of the requested overlays were found, `3` if OpenVR initialization failed on the headset (`init_error`) and `4` if the overlay interface could not be obtained (`interface_error`).
+`frame overlays` returns `1` if none of the requested overlays were found or `--save` had no image to save, `3` if OpenVR initialization failed on the headset (`init_error`) and `4` if the overlay interface could not be obtained (`interface_error`), the probe stopped before it read every overlay (`unread`) or an image could not be copied back (`copy_error`).
 
 If you use a custom `suite run` case, check any `unsupported_when` rule that matches these diagnostics. The runner evaluates that rule only for exit `1`. With the default allowed codes, exits `3` and `4` fail the case and trigger any configured reset. Adding a code to the step’s `exit` list accepts that code, including other failures with the same code. It does not mark the step as unsupported.
 

@@ -98,9 +98,9 @@ Top level:
 |---|---|---|---|
 | `process` | string | `app`, `soak` without `--pid`, `upgrade`, `caption sample` | Current process name. |
 | `legacy_process` | list of string | the same | Older process names (after a rename). |
-| `exe` | string | `app status`, `app start`, `app press`, `app type`, `app home`, `caption sample stop`, `upgrade` | Install path of the executable. |
+| `exe` | string | `app status`, `app start`, `app press`, `app type`, `app home`, `caption sample stop` | Install path of the executable. |
 | `legacy_exe` | list of string | the same | Older install paths, tried in order when `exe` does not exist. |
-| `main_window_title` | string | `app press`, `app type`, `app home`, `caption sample` | The main window's title. |
+| `main_window_title` | string | `app press`, `app type`, `app home`, `upgrade`, `caption sample` | The main window's title. |
 | `log` | string | `logs` | The app's log file. |
 | `legacy_log` | list of string | `logs` | Older log paths. |
 | `other_windows` | table of strings or lists | `app press`, `app type`, `app home`, `caption sample` | Other top-level windows to search for buttons, by role: `settings = ["Settings", "設定"]` (titles in any UI language). |
@@ -192,6 +192,6 @@ Within the optional `[app.isolation]` declaration, the required `[app.isolation.
 
 ## What is still ASTAROT-specific
 
-- `sergulath upgrade` reads `[upgrade]` (`repository`, `package_asset`, `legacy_package_assets`, `installer_asset`, `stable_manifest`, `beta_manifest`, `models_dir`, `registry_keys`, `base_version`, `sentinel_settings`), but the check itself mirrors ASTAROT's NSIS installer staging (`.upd/new`, `.upd/old`), reads the Linux version from `build-manifest.json`, and falls back to ASTAROT defaults (`kein5/astarot`, `ASTAROT.zip`, base version `0.6.0`) when the profile omits them. Treat `upgrade` as an ASTAROT command.
+- `sergulath upgrade` reads `[upgrade]` (`repository`, `package_asset`, `legacy_package_assets`, `stable_manifest`, `beta_manifest`, `models_dir`, `registry_keys`, `base_version`, `sentinel_settings`), but the check itself mirrors ASTAROT's NSIS installer staging (`.upd/new`, `.upd/old`), reads the Linux version from `build-manifest.json`, and falls back to ASTAROT defaults (`kein5/astarot`, `ASTAROT.zip`, base version `0.6.0`) when the profile omits them. Treat `upgrade` as an ASTAROT command.
 
 Everything else — `overlay`, `watch`, `view`, `steamvr`, `settings`, `chaperone`, `driver`, `controller`, `hmd`, `asr`, `tts`, `audio` — either needs no profile at all or reads only the sections above.

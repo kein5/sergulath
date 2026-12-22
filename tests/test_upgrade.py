@@ -6,6 +6,7 @@ import itertools
 import json
 import io as _io
 import os
+import re
 import tarfile
 import tempfile
 import unittest
@@ -15,6 +16,7 @@ from unittest import mock
 
 from sergulath import cli, output, profiles
 from sergulath.core import host, steamvr, suite, upgrade
+from sergulath.profiles import check
 
 
 def _run(argv):
@@ -373,6 +375,46 @@ class LinuxPackageTest(unittest.TestCase):
                                              from_version="0.6.0", version_reader=upgrade.read_manifest_version,
                                              boot_runner=lambda *a, **kw: (True, True, ""),
                                              **({"to_path": new} | options))
+
+    def _keys_read(self):
+        """The keys of [app] and [upgrade] that a whole check and both channel queries ask for."""
+        class Table(dict):
+            def __init__(self, table):
+                super().__init__(table)
+                self.read = set()
+
+            def __getitem__(self, key):
+                self.read.add(key)
+                return super().__getitem__(key)
+
+            def get(self, key, default=None):
+                self.read.add(key)
+                return super().get(key, default)
+
+        profile = {name: Table(table) if name in ("app", "upgrade") else table
+                   for name, table in profiles.load("astarot").items()}
+        with mock.patch.object(profiles, "load", return_value=profile), \
+                mock.patch.object(upgrade, "fetch_json", lambda url: {"version": "0.7.0"}):
+            self.assertEqual(self._update_to_manifest(b'{"version": "0.7.0"}').status, "pass")
+            for channel in ("beta", "stable"):
+                self.assertEqual(_run(["upgrade", "channel", "--channel", channel])[0], output.OK)
+        return profile["app"].read, profile["upgrade"].read
+
+    def test_the_profile_format_has_no_upgrade_key_without_an_effect(self):
+        self.assertEqual(set(check.SCHEMA["upgrade"]), self._keys_read()[1])
+
+    def test_the_docs_name_the_profile_keys_that_are_read(self):
+        app, update = self._keys_read()
+        for doc in ("docs/profiles.md", "docs/profiles.ja.md"):
+            with self.subTest(doc=doc):
+                text = Path(doc).read_text(encoding="utf-8")
+                named, readers = set(), ""
+                for key, column in re.findall(r"(?m)^\| `(\w+)` \|[^|]*\|([^|]*)\|", text[text.index("\n`[app]`"):]):
+                    readers = readers if column.strip() in ("the same", "同上") else column
+                    named |= {key} if "`upgrade`" in readers else set()
+                self.assertEqual(named, app)
+                reads, = re.findall(r"(?m)^- `sergulath upgrade` .*?`\[upgrade\]` ?[(（](.*?)[)）]", text)
+                self.assertEqual(set(re.findall(r"`(\w+)`", reads)), update)
 
     def test_an_expected_version_that_cannot_be_read_fails(self):
         for manifest in (b"", b'{"version": ', b'{"schema": 1}'):

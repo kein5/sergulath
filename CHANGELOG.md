@@ -21,6 +21,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `profiles check --for overlay-press` checks button points, rectangles, the laser angle and holders offline. It also reports a rectangle whose name matches no button, which `overlay press` would ignore.
 
+- `profiles check` now reports keys that are not part of the profile format as `unknown` and exits 1. Commands ignore such keys, so a misspelled optional key, such as `[overlay_pixels]`, went unnoticed. The JSON `summary` has a new `unknown` count.
+
 - `settings set` now exits 2 before stopping SteamVR or writing settings if a key is invalid or lacks `=`. Use `section.name=` to set an empty string.
 
 - `hmd on` and `hmd run` now exit 2 before stopping SteamVR if the `--window` width or height is zero or negative. X and Y can still be negative.

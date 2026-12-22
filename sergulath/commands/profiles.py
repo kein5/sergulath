@@ -41,8 +41,9 @@ def _check(args) -> int:
         output.note(f"cannot read {_display(args.profile)}: {_display(str(e))}")
         return output.FAILED
 
-    items = check.requirements(profile, args.target, args.lang, args.line)
-    counts = {status: sum(item["status"] == status for item in items) for status in ("ok", "missing", "invalid")}
+    items = check.requirements(profile, args.target, args.lang, args.line) + check.unknown_keys(profile)
+    counts = {status: sum(item["status"] == status for item in items)
+              for status in ("ok", "missing", "invalid", "unknown")}
     system = profiles.platform()
     record = {"profile": args.profile, "platform": system, "target": args.target, "items": items, "summary": counts}
     title = f"{_display(args.profile)} ({system}) for {args.target}"
@@ -54,7 +55,7 @@ def _check(args) -> int:
         lines.append(f"  {item['status']}: {_display(item['path'])} ({item['expected']})")
     lines.append(", ".join(f"{count} {status}" for status, count in counts.items()))
     output.emit(record, "\n".join(lines), args.format)
-    return output.NOT_MET if counts["missing"] or counts["invalid"] else output.OK
+    return output.OK if counts["ok"] == len(items) else output.NOT_MET
 
 
 def run(args) -> int:

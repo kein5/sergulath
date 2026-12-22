@@ -3,13 +3,15 @@
 import contextlib
 import io
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from sergulath import cli, output
+from sergulath import cli, output, profiles
 from sergulath.core import steamvr
+from sergulath.profiles import check
 
 
 class _OverlayError(Exception):
@@ -520,7 +522,60 @@ class ProfilesCommandTest(unittest.TestCase):
                 stream.write('[target_versions.A]\nbuttons = "1.0"\nbutton_bounds = "1.1"\n')
             code, out, _ = _run([*argv, "--format", "json"])
             self.assertEqual(code, output.OK)
-            self.assertEqual(json.loads(out)["summary"], {"ok": 3, "missing": 0, "invalid": 0})
+            self.assertEqual(json.loads(out)["summary"], {"ok": 3, "missing": 0, "invalid": 0, "unknown": 0})
+
+    @mock.patch.dict("os.environ", SERGULATH_APP_EXE="")
+    def test_check_names_a_misspelled_key_for_every_command(self):
+        """Commands ignore a key they do not know, so an optional part would be missing without a word."""
+        good = Path("examples/myapp-profile.toml").read_text(encoding="utf-8")
+        good = re.sub(r"(?m)^# (?=\[[\w.]+\]|\w+ = )", "", good)  # with its optional sections
+        good += ('[app.isolation]\nformat = "env-only"\n[app.isolation.env]\nANY = "data"\n[app.check_settings]\nANY = 1\n'
+                 '[app.other_windows]\nany = ["w"]\n[holders]\nMYAPP0 = "left"\n[legacy_overlays]\nANY = "old"\n'
+                 '[upgrade]\nbase_version = "1"\n[upgrade.sentinel_settings]\nANY = 1\n')
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "profile.toml"
+            for old, new, unknown, known in (
+                    ("", "", None, None),
+                    ("[overlay_pixels]", "[overlay_pixel]", "overlay_pixel", "one of name, app, overlays, "),
+                    ("\n[app.linux]\n", "\n[app.linus]\n", "app.linus", "one of process, "),
+                    ('back = "Back"', 'bakc = "Back"', "ui.en.bakc", "one of open_settings, "),
+                    ("multi = ", "multy = ", "captions.multy", "one of one, multi"),
+                    ('button_bounds = "1.2.0"', 'bounds = "1.2.0"', "target_versions.MYAPP0.bounds", "one of buttons, button_bounds"),
+                    ("format = ", "formt = ", "app.isolation.formt", "one of format, env"),
+                    ("bgra = ", "brga = ", "overlay_pixels.brga", "one of bgra"),
+                    ("pitch_up_deg", "pitch", "laser.pitch", "one of pitch_up_deg"),
+                    ("base_version", "version", "upgrade.version", "one of repository, ")):
+                self.assertIn(old, good)
+                path.write_text(good.replace(old, new, 1), encoding="utf-8")
+                for target in ("overlay", "overlay-press", "app-status", "caption-sample"):
+                    argv = ["profiles", "check", "--profile", str(path), "--for", target, "--lang", "en"]
+                    with self.subTest(new=new, target=target):
+                        code, out, _ = _run([*argv, "--format", "json"])
+                        record = json.loads(out)
+                        found = [item for item in record["items"] if item["status"] == "unknown"]
+                        self.assertEqual([item["path"] for item in found], [unknown] if unknown else [])
+                        self.assertEqual(record["summary"]["unknown"], len(found))
+                        self.assertEqual(code, output.NOT_MET if unknown else output.OK, out)
+                        if unknown:
+                            self.assertTrue(found[0]["expected"].startswith(known), found)
+                            self.assertRegex(_run(argv)[1], rf"(?s)  unknown: {re.escape(unknown)} \(one of .*, 1 unknown\n$")
+
+    def test_a_key_that_check_calls_unknown_stops_no_command(self):
+        self.assertEqual(check.unusable({"app": {"process": "a", "exe": "b", "proces": "c"}}, "app-status", "app"), [])
+
+    def test_every_known_profile_key_is_documented_and_the_bundled_profiles_use_no_other(self):
+        def keys(schema):
+            for key, inner in schema.items():
+                yield from (() if key == "*" else (key,))
+                yield from keys(inner or {})
+
+        for doc in ("docs/profiles.md", "docs/profiles.ja.md"):
+            text = Path(doc).read_text(encoding="utf-8")
+            for key in keys(check.SCHEMA):
+                with self.subTest(doc=doc, key=key):
+                    self.assertRegex(text, rf"\b{key}\b")
+        for name in profiles.names():
+            self.assertEqual(check.unknown_keys(profiles.load_bundled(name)), [])
 
     def test_check_missing_caption_language(self):
         code, out, _ = _run(["profiles", "check", "--profile", "astarot", "--for", "caption-sample",

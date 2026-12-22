@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from sergulath import cli, output
-from sergulath.core import driver, lock, registration, settings
+from sergulath.core import chaperone, driver, lock, registration, settings
 from tests.test_lock import _run
 
 
@@ -25,12 +25,14 @@ class DiagnoseTest(unittest.TestCase):
         self.a, self.b, self.state = self.root / "a dir", self.root / "b", self.root / "state"
         self.a.mkdir()
         self.b.mkdir()
-        self.vrsettings = self.root / "steamvr.vrsettings"
+        self.vrsettings, self.area = self.root / "steamvr.vrsettings", self.root / "chaperone_info.vrchap"
+        self.area.write_text(json.dumps({"universes": [{"universeID": "424242", "play_area": [2, 3], "time": "then"}]}))
         self.registry = self.root / "openvrpaths.vrpath"
         self.enterContext(mock.patch.dict(os.environ, SERGULATH_STATE_DIR=str(self.state),
                                           VR_PATHREG_OVERRIDE=str(self.registry)))
         os.environ.pop("SERGULATH_OWNER", None)
         self.enterContext(mock.patch.object(settings, "settings_file", lambda: self.vrsettings))
+        self.enterContext(mock.patch.object(chaperone, "chaperone_file", lambda: self.area))
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(self.b)
 
@@ -42,7 +44,7 @@ class DiagnoseTest(unittest.TestCase):
                 if command == "chaperone apply":
                     saved = Path("records/chaperone/20261222T000000.json").resolve()
                     saved.parent.mkdir(parents=True, exist_ok=True)
-                    saved.write_text("{}")
+                    saved.write_text(json.dumps({"file": str(self.area), "content": self.area.read_text()}))
                     lock.hold("chaperone", saved)
                     return saved
                 keys, label = {"settings set": ({"power.turnOffScreensTimeout": 1800}, ""),
@@ -302,13 +304,64 @@ class DiagnoseTest(unittest.TestCase):
         saved = self.leave("hmd on")
         area = self.a / "records/chaperone/universe/20261222T000000-hmd.json"
         area.parent.mkdir(parents=True)
-        area.write_text("{}")
+        area.write_text(json.dumps({"file": str(self.area), "universe": "2", "added": True}))
         record, _ = self.diagnose("blocked", output.NOT_MET)
         self.assertEqual([f["snapshot"] for f in record["findings"]], [str(saved)])
         self.assertEqual(record["next"]["command"], "sergulath hmd off")
         saved.rename(saved.with_suffix(".restored.json"))  # `settings restore` leaves the area behind
         record, _ = self.diagnose("review", output.NOT_MET)
         self.assertEqual({f["kind"]: f["state"] for f in record["findings"]}, {"hmd": "restored", "universe": "pending"})
+
+    def test_a_play_area_is_compared_with_the_one_before_the_change(self):
+        saved = self.leave("chaperone apply")
+        before, key = self.area.read_text(), "chaperone_info.vrchap"
+        for now, comparison, said in ((before.replace("[2, 3]", "[777.25, 4]"), "differs", "not the play area from before"),
+                                      (before, "before", "already back"), (before.replace("then", "now"), "before", "already back"),
+                                      ("{", "differs", "not the play area from before")):
+            with self.subTest(now):
+                self.area.write_text(now)
+                record, text = self.diagnose("blocked", output.NOT_MET)
+                self.assertEqual(record["findings"][0]["keys"], {key: comparison})
+                self.assertIn(f"{key}: {said}", text)
+                self.assertNotIn("777.25", text + json.dumps(record))
+                self.assertEqual(record["next"]["command"], "sergulath chaperone restore")
+        self.area.unlink()
+        self.assertEqual(self.diagnose("blocked", output.NOT_MET)[0]["findings"][0]["keys"], {key: "differs"})
+        for name, change in {"another file": mock.patch.object(chaperone, "chaperone_file", lambda: self.root / "other"),
+                             "no SteamVR": mock.patch.object(chaperone, "chaperone_file", side_effect=RuntimeError("none"))}.items():
+            with self.subTest(name), change:
+                record, text = self.diagnose("blocked", output.NOT_MET)
+                self.assertIsNone(record["findings"][0]["keys"])
+                self.assertIn("not compared with the current values", text)
+        self.area.write_text(before)
+        lock.lease_file().unlink()
+        os.chdir(self.a)
+        record, _ = self.diagnose("review", output.NOT_MET)
+        self.assertEqual((record["findings"][0]["snapshot"], record["findings"][0]["keys"]), (str(saved), {key: "before"}))
+
+    def test_a_damaged_play_area_snapshot_withholds_the_undo_that_would_fail(self):
+        saved = self.leave("chaperone apply")
+        for content in (saved.read_text()[:30], "[]", json.dumps({"file": str(self.area)})):
+            with self.subTest(content):
+                saved.write_text(content)
+                record, _ = self.diagnose("review", output.NOT_MET)
+                self.assertEqual((record["next"]["reason"], record["next"]["folder"], record["next"]["command"]),
+                                 ("snapshot_damaged", str(self.a), None))
+        saved.unlink()
+        held = self.leave("hmd on")
+        area = self.a / "records/chaperone/universe/20261222T000000-hmd.json"
+        area.parent.mkdir(parents=True)
+        for content in ('{"file": ', "[]", json.dumps({"file": str(self.area)})):
+            with self.subTest(content, hmd=True):
+                area.write_text(content)
+                record, text = self.diagnose("review", output.NOT_MET)
+                self.assertEqual((record["next"]["reason"], record["next"]["folder"], record["next"]["command"]),
+                                 ("snapshot_damaged", str(self.a), None))
+                self.assertEqual({f["snapshot"]: f["reason"] for f in record["findings"]},
+                                 {str(held): None, str(area): "snapshot_damaged"})
+                self.assertIn(f"universe: pending, {area}", text)
+        area.rename(area.with_name("aside"))  # what `hmd off` says to do
+        self.assertEqual(self.diagnose("blocked", output.NOT_MET)[0]["next"]["command"], "sergulath hmd off")
 
     def test_a_running_command_is_waited_for_before_an_unclaimed_change(self):
         self.leave("settings set", folder=self.b)

@@ -6,11 +6,12 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from sergulath import output
 from sergulath.commands import chaperone, controller
-from sergulath.core import lock, steamvr
+from sergulath.core import driver, lock, steamvr
 from sergulath.core.chaperone import State, load_snapshot, same_areas
 from tests.test_cli import _run
 
@@ -36,7 +37,7 @@ class ControllerTest(unittest.TestCase):
     def test_close_toggles_once_and_waits_for_input(self):
         self.vr.IVROverlay.return_value.isDashboardVisible.side_effect = [True, True, False]
         self.vr.VRSystem.return_value.isInputAvailable.side_effect = [False, True]
-        self.driver.state.return_value = {"left": {"buttons": {"system": False}}}
+        self.driver.state.return_value = {"left": {"connected": True, "buttons": {"system": False}}}
         self.clock.monotonic.return_value = 1
         code, out, _ = _run(["controller", "dashboard", "close", "--hand", "left", "--format", "json"])
         self.assertEqual(code, output.OK)
@@ -57,7 +58,7 @@ class ControllerTest(unittest.TestCase):
     def test_require_input_waits_for_delayed_close(self):
         self.vr.IVROverlay.return_value.isDashboardVisible.side_effect = [True, True, False]
         self.vr.VRSystem.return_value.isInputAvailable.side_effect = [True, True]
-        self.driver.state.return_value = {"right": {"buttons": {"system": False}}}
+        self.driver.state.return_value = {"right": {"connected": True, "buttons": {"system": False}}}
         self.clock.monotonic.return_value = 0
         code, out, _ = _run(["controller", "dashboard", "close", "--require-input", "--format", "json"])
         self.assertEqual(code, 0)
@@ -67,7 +68,7 @@ class ControllerTest(unittest.TestCase):
     def test_require_input_reopened_when_input_returns(self):
         self.vr.IVROverlay.return_value.isDashboardVisible.side_effect = [True, False, True]
         self.vr.VRSystem.return_value.isInputAvailable.side_effect = [False, True]
-        self.driver.state.return_value = {"right": {"buttons": {"system": False}}}
+        self.driver.state.return_value = {"right": {"connected": True, "buttons": {"system": False}}}
         self.clock.monotonic.side_effect = [0, 0, 0.2, 0.2, 3]
         code, out, _ = _run(["controller", "dashboard", "close", "--require-input", "--format", "json"])
         self.assertEqual(code, 1)
@@ -104,7 +105,7 @@ class ControllerTest(unittest.TestCase):
                 self.assertEqual(self.driver.mock_calls, [])
 
     def test_zero_hold_still_clicks(self):
-        self.driver.state.return_value = {"left": {"buttons": {"trigger": False}}}
+        self.driver.state.return_value = {"left": {"connected": True, "buttons": {"trigger": False}}}
         code, _, _ = _run(["controller", "button", "--hand", "left", "--button", "trigger", "--hold=0"])
         self.assertEqual(code, output.OK)
         self.driver.click.assert_called_once_with("left", "trigger", 0)
@@ -114,6 +115,20 @@ class ControllerTest(unittest.TestCase):
             code, _, _ = _run(["controller", "button", "--hand", "right", "--button", "menu", "--state", state])
             self.assertEqual(code, output.OK)
         self.assertEqual(self.driver.send.call_args_list, [mock.call("button right menu 1"), mock.call("button right menu 0")])
+
+    def test_a_button_on_an_unconnected_controller_is_refused_but_can_be_let_go(self):
+        self.driver.DriverError = driver.DriverError
+        self.driver.state.return_value = {"left": {"connected": False, "buttons": {"trigger": False}}}
+        button = ["controller", "button", "--hand", "left", "--button", "trigger", "--state"]
+        for state in ("click", "down"):
+            with self.subTest(state=state):
+                code, out, err = _run([*button, state])
+                self.assertEqual((code, out), (output.FAILED, ""))
+                self.assertIn("sergulath controller connect --hand left", err)
+        self.driver.click.assert_not_called()
+        self.driver.send.assert_not_called()
+        self.assertEqual(_run([*button, "up"])[0], output.OK)
+        self.driver.send.assert_called_once_with("button left trigger 0")
 
     def test_pose_rejects_nonfinite_position_before_connecting(self):
         self.driver.read_pose.return_value = None
@@ -155,6 +170,27 @@ class ControllerTest(unittest.TestCase):
         code, out, _ = _run(["controller", "pose", "--hand", "left", "--position", "1", "2", "3", "--format", "json"])
         self.assertEqual(code, output.NOT_MET)
         self.assertEqual(json.loads(out), {"hand": "left", "position": [1, 2, 3], "seen": None})
+
+    def test_pose_is_read_back_from_the_virtual_controller_only(self):
+        """A real controller can have the hand's role: its pose says nothing about the virtual one."""
+        self.driver.read_pose = driver.read_pose
+        self.vr.k_unMaxTrackedDeviceCount = 2
+        system = self.vr.VRSystem.return_value
+        system.getTrackedDeviceIndexForControllerRole.return_value = 1
+        system.getDeviceToAbsoluteTrackingPose.return_value = [
+            SimpleNamespace(bPoseIsValid=True, mDeviceToAbsoluteTracking=controller.aim.IDENTITY)] * 2
+        argv = ["controller", "pose", "--hand", "left", "--position", "0", "0", "0", "--format", "json"]
+        for serial, connected, code, seen in (("SERGULATH-LEFT", True, output.OK, [0, 0, 0]),
+                                              ("SERGULATH-LEFT", False, output.NOT_MET, None),
+                                              ("LHR-12345678", True, output.NOT_MET, None)):
+            with self.subTest(serial=serial, connected=connected):
+                system.isTrackedDeviceConnected.return_value = connected
+                system.getStringTrackedDeviceProperty.return_value = serial
+                got, out, _ = _run(argv)
+                self.assertEqual((got, json.loads(out)["seen"]), (code, seen))
+        system.getStringTrackedDeviceProperty.return_value = "SERGULATH-LEFT"
+        self.assertIsNotNone(driver.read_pose(self.vr, "left", expected_index=1))
+        self.assertIsNone(driver.read_pose(self.vr, "left", expected_index=2))  # added again under another number
 
     def test_show_rejects_an_empty_key_before_connecting(self):
         for key in ("", "   ", "\t", "\u3000"):

@@ -69,6 +69,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `settings set`, `settings restore`, `view open`, `view close` and `hmd off` now read SteamVR's settings before they stop SteamVR, and name the file if it is damaged. Previously they stopped SteamVR, failed and left it stopped.
 
+- `hmd on`, `hmd run` and `hmd off` now read SteamVR's play areas, and `hmd off` and `chaperone restore` their snapshots, before they stop SteamVR. They exit 4 and name a damaged file. Previously they stopped SteamVR first, and `hmd on`, `hmd off` and sometimes `chaperone restore` left it stopped. `chaperone restore` also finishes when the play area file was already damaged before the change; it used to stay pending.
+
 - `app press --prefix` now exits 2 before opening the window if any name is empty. An empty prefix could match the first control.
 
 - `app stop`, `app press`, `app type`, `app home`, `soak` and `caption sample` now exit 2 and name the field when the profile lacks something they read, before they end, start or press anything. Previously `legacy_process = "old.exe"`, written as text instead of a list, made `app stop` force-quit programs named after its single letters, and a missing button label failed only after starting the app.

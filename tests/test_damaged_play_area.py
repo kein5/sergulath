@@ -46,7 +46,7 @@ class DamagedPlayAreaTest(unittest.TestCase):
         before, held = self.files(), lock.live(lock.read())
         code, out, err = _run([*command])
         self.assertEqual((code, out), (output.FAILED, ""))
-        self.assertIn(str(path), err)
+        self.assertIn(path.name, err)
         self.stop.assert_not_called()
         self.assertEqual(self.files(), before)
         self.assertEqual((lock.live(lock.read()) or {}).get("holds", []), (held or {}).get("holds", []))

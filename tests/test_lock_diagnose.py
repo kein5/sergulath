@@ -57,6 +57,13 @@ class DiagnoseTest(unittest.TestCase):
         finally:
             os.chdir(self.b)
 
+    def leave_area(self, folder=None):
+        """The play area snapshot of an `hmd on` in `folder`."""
+        area = (folder or self.a) / "records/chaperone/universe/20261222T000000-hmd.json"
+        area.parent.mkdir(parents=True)
+        area.write_text(json.dumps({"file": str(self.area), "universe": "2", "added": True}))
+        return area
+
     def write(self, **fields):
         self.state.mkdir(exist_ok=True)
         lease = {"owner": os.path.normcase(str(self.a)), "command": "steamvr start", "since": "t", "pids": [],
@@ -304,15 +311,93 @@ class DiagnoseTest(unittest.TestCase):
 
     def test_the_play_area_of_a_virtual_headset_goes_with_its_hold(self):
         saved = self.leave("hmd on")
-        area = self.a / "records/chaperone/universe/20261222T000000-hmd.json"
-        area.parent.mkdir(parents=True)
-        area.write_text(json.dumps({"file": str(self.area), "universe": "2", "added": True}))
+        self.leave_area()
         record, _ = self.diagnose("blocked", output.NOT_MET)
         self.assertEqual([f["snapshot"] for f in record["findings"]], [str(saved)])
         self.assertEqual(record["next"]["command"], "sergulath hmd off")
-        saved.rename(saved.with_suffix(".restored.json"))  # `settings restore` leaves the area behind
+
+    def test_an_hmd_off_that_stopped_between_settings_and_play_area_is_finished_with_hmd_off(self):
+        saved = self.leave("hmd on")
+        area = self.leave_area()
+        saved.rename(saved.with_suffix(".restored.json"))
+        self.running = {"python.exe"}  # `hmd off` stops SteamVR first
+        record, text = self.diagnose("blocked", output.NOT_MET)
+        finding, = record["findings"]
+        self.assertEqual((finding["kind"], finding["state"], finding["reason"], finding["snapshot"], finding["keys"]),
+                         ("hmd", "partly_restored", None, str(saved), None))
+        self.assertEqual((record["next"]["reason"], record["next"]["folder"], record["next"]["command"], record["next"]["effect"]),
+                         ("pending_change", str(self.a), "sergulath hmd off", "starts_or_restarts_steamvr"))
+        self.assertIn(f"hmd: partly restored, since {finding['since']}, {saved}", text)
+        self.assertIn("has not finished with the virtual headset's play area", text)
+        area.rename(area.with_name(area.stem + ".restored.json"))
+        record, _ = self.diagnose("clear_in_scope", output.OK)
+        self.assertEqual([f["state"] for f in record["findings"]], ["restored"])
+
+    def test_a_play_area_applied_under_the_virtual_headset_is_undone_before_the_rest_of_hmd_off(self):
+        saved = self.leave("hmd on")  # the later snapshot has the virtual play area in it and would bring it back
+        self.leave_area()
+        applied = self.leave("chaperone apply")
+        saved.rename(saved.with_suffix(".restored.json"))
+        record, _ = self.diagnose("blocked", output.NOT_MET)
+        self.assertEqual(record["next"]["command"], "sergulath chaperone restore")
+        applied.rename(applied.with_suffix(".restored.json"))
+        self.assertEqual(self.diagnose("blocked", output.NOT_MET)[0]["next"]["command"], "sergulath hmd off")
+
+    def test_a_play_area_left_without_a_lease_names_what_takes_it_out(self):
+        hint = "`sergulath hmd off` in that folder takes it out"
+        saved = self.leave("hmd on")
+        area = self.leave_area()
+        saved.rename(saved.with_suffix(".restored.json"))
+        lock.lease_file().unlink()  # such as after `driver unregister`, which drops a hold without its snapshot
+        os.chdir(self.a)
+        record, text = self.diagnose("review", output.NOT_MET)
+        self.assertEqual((record["next"]["reason"], record["next"]["command"]), ("unclaimed_snapshot", None))
+        self.assertIn(hint, text)
+        content = area.read_text()
+        area.write_text("{")  # `hmd off` would refuse it
+        record, text = self.diagnose("review", output.NOT_MET)
+        self.assertEqual((record["next"]["reason"], record["next"]["command"]), ("snapshot_damaged", None))
+        self.assertNotIn(hint, text)
+        area.write_text(content)
+        applied = self.leave("chaperone apply")  # to be undone first: it has the virtual play area in it
+        lock.lease_file().unlink()
+        os.chdir(self.a)
+        self.assertNotIn(hint, self.diagnose("review", output.NOT_MET)[1])
+        applied.unlink()
+        self.assertIn(hint, self.diagnose("review", output.NOT_MET)[1])
+        area.unlink()
+        self.leave("settings set")
+        lock.lease_file().unlink()
+        os.chdir(self.a)
+        self.assertNotIn(hint, self.diagnose("review", output.NOT_MET)[1])
+
+    def test_the_rest_of_an_hmd_off_is_only_named_when_it_is_this_session_s(self):
+        saved = self.leave("hmd on")
+        area = self.leave_area()
+        lease = json.loads(lock.lease_file().read_text())
+        saved.rename(saved.with_suffix(".restored.json"))
+        for owner, reason in ((None, "owner_missing"), ("someone else", "owner_mismatch")):
+            with self.subTest(reason):
+                lock.lease_file().write_text(json.dumps({**lease, "owner": owner}))
+                record, _ = self.diagnose("review", output.NOT_MET)
+                self.assertEqual((record["next"]["reason"], record["next"]["command"]), (reason, None))
+        lock.lease_file().write_text(json.dumps(lease))
+        other = saved.with_name("20990101T000000-hmd.json")  # `hmd off` would restore this one as well
+        other.write_text(saved.with_suffix(".restored.json").read_text())
         record, _ = self.diagnose("review", output.NOT_MET)
-        self.assertEqual({f["kind"]: f["state"] for f in record["findings"]}, {"hmd": "restored", "universe": "pending"})
+        self.assertEqual((record["next"]["reason"], record["next"]["command"]), ("another_snapshot", None))
+        other.unlink()
+        area.write_text("{")
+        record, _ = self.diagnose("review", output.NOT_MET)
+        self.assertEqual((record["next"]["reason"], record["next"]["command"]), ("snapshot_damaged", None))
+        area.unlink()
+        self.leave_area(self.b)  # another folder's play area is not this hold's
+        record, _ = self.diagnose("review", output.NOT_MET)
+        self.assertEqual({f["kind"]: (f["state"], f["reason"]) for f in record["findings"]},
+                         {"hmd": ("restored", None), "universe": ("pending", "unclaimed_snapshot")})
+        lock.lease_file().unlink()
+        os.chdir(self.b)
+        self.assertEqual(self.diagnose("review", output.NOT_MET)[0]["next"]["reason"], "unclaimed_snapshot")
 
     def test_a_play_area_is_compared_with_the_one_before_the_change(self):
         saved = self.leave("chaperone apply")

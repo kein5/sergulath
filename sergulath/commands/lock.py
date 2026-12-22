@@ -101,6 +101,8 @@ def _diagnosis_text(record: dict) -> str:
     lines.append("SteamVR: " + {True: "running", False: "not running", None: "unknown"}[record["steamvr_running"]])
     if record["steamvr_running"] is False and step["reason"] in (None, "interrupted_command"):  # nothing to undo first
         lines[-1] += "; if it should be, start it with `sergulath steamvr start`"
+    # A play area applied under the virtual headset is undone first: its snapshot has the virtual one in it.
+    applied = any(f["kind"] == "chaperone" and f["state"] == "pending" for f in record["findings"] or [])
     for finding in record["findings"] or []:
         if finding["kind"] == "registration":
             lines.append(f"registration: {finding['state'].replace('_', ' ')}, {finding['receipt']}")
@@ -110,11 +112,15 @@ def _diagnosis_text(record: dict) -> str:
             continue
         since = (", not in the lease" if finding["reason"] == "unclaimed_snapshot"
                  else f", since {finding['since']}" if finding["label"] else "")
-        lines.append(f"{finding['kind'] or finding['label']}: {finding['state']}{since}, {finding['snapshot']}")
+        lines.append(f"{finding['kind'] or finding['label']}: {finding['state'].replace('_', ' ')}{since}, {finding['snapshot']}")
         if finding["keys"] is not None:
             lines += [f"  {key}: {COMPARISONS[comparison]}" for key, comparison in finding["keys"].items()]
         elif finding["state"] == "pending":
             lines.append("  not compared with the current values")
+        elif finding["state"] == "partly_restored":
+            lines.append("  the settings are back, but `hmd off` has not finished with the virtual headset's play area")
+        if finding["kind"] == "universe" and finding["reason"] == "unclaimed_snapshot" and not applied:
+            lines.append("  the virtual headset's play area; `sergulath hmd off` in that folder takes it out")
     if step["actor"] == "owner":
         lines.append(f"next, only by whoever made the change{', in ' + step['folder'] if step['folder'] else ''}: "
                      f"check with `{step['check']}`"

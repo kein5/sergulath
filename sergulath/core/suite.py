@@ -320,19 +320,45 @@ def _invalid_constant(value: str):
     raise ValueError(f"invalid JSON constant {value}")
 
 
-def json_find(stdout: str, wanted: dict) -> dict | None:
+def json_records(stdout: str):
+    """The JSON objects among the output's lines, in order."""
     for line in stdout.split("\n"):
         try:
             record = json.loads(line, object_pairs_hook=_unique_keys, parse_constant=_invalid_constant)
         except (ValueError, RecursionError):
             continue
-        if isinstance(record, dict) and all(matches(lookup(record, k), v) for k, v in wanted.items()):
-            return record
-    return None
+        if isinstance(record, dict):
+            yield record
+
+
+def json_find(stdout: str, wanted: dict) -> dict | None:
+    return next((r for r in json_records(stdout) if all(matches(lookup(r, k), v) for k, v in wanted.items())), None)
 
 
 def json_matches(stdout: str, wanted: dict) -> bool:
     return json_find(stdout, wanted) is not None
+
+
+def json_gap(stdout: str, wanted: dict) -> str:
+    """What the output holds instead of `wanted`, from the line that comes closest: the one that
+    agrees on the first keys, which say which record is meant, and the last of several."""
+    def differs(record: dict) -> list[bool]:
+        return [not matches(lookup(record, key), want) for key, want in wanted.items()]
+
+    closest = min(reversed(list(json_records(stdout))), key=differs, default=None)
+    if closest is None:
+        return "the output has no JSON line (sergulath prints JSON with --format json)"
+    found = []
+    for key, differ in zip(wanted, differs(closest)):
+        if not differ:
+            continue
+        value = lookup(closest, key)
+        if value is KeyError:
+            found.append(f"no {key}")
+            continue
+        text = json.dumps(value, ensure_ascii=False)
+        found.append(f"{key} = {text if len(text) <= 80 else text[:77] + '...'}")
+    return "the closest line has " + ", ".join(found)
 
 
 def run_step(step: Step, log=None) -> StepResult:
@@ -374,7 +400,8 @@ def run_step(step: Step, log=None) -> StepResult:
         last = (done.stderr.strip().splitlines() or done.stdout.strip().splitlines() or [""])[-1]
         return StepResult(step.run, done.returncode, False, f"exit {done.returncode}, wanted {step.exit}: {last}", seconds)
     if step.json and not json_matches(done.stdout, step.json):
-        return StepResult(step.run, done.returncode, False, f"no output line with {step.json}", seconds)
+        why = f"no output line with {step.json}; {json_gap(done.stdout, step.json)}"
+        return StepResult(step.run, done.returncode, False, why, seconds)
     return StepResult(step.run, done.returncode, True, "", seconds)
 
 

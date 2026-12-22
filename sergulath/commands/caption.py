@@ -11,7 +11,8 @@
       Stops the sample and closes the settings window (or leaves the settings page).
   caption check [--line one|multi] [--save DIR] [--view FILE]
       Reads the caption overlay: shown, not transparent and drawn. With --view, also saves the
-      VR View (the caption is in it only while the headset tracks).
+      VR View (the caption is in it only while the headset tracks). Exits 4 when the pixels
+      cannot be written to --save.
 """
 
 from __future__ import annotations
@@ -110,6 +111,9 @@ def _check(args, profile) -> int:
     if "view" in record:
         text += f"; VR View -> {record['view'].get('file') or record['view'].get('error')}"
     output.emit(record, text, args.format)
+    if problem := overlay.unwritten([state]):
+        output.note(problem)
+        return output.FAILED
     return output.OK if rendered else output.NOT_MET
 
 

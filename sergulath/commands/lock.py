@@ -6,10 +6,10 @@
                          the lease cannot be read.
   lock diagnose          Read-only. Why a lease stays: which recorded processes still run, which
                          changes are pending, and the one next step, with the folder and command
-                         for the session that made the change. Exit 0 when the lease holds nothing,
-                         1 when it does or the evidence is unclear, 4 when it cannot be read. It
-                         reads the lease and looks for the snapshots it names, nothing else, and
-                         lists what it did not check.
+                         for the session that made the change. It also finds changes that lost
+                         their lease, in this folder and the folders the lease names. Exit 0 when
+                         nothing is left there, 1 when something is or the evidence is unclear, 4
+                         when it cannot be read. It lists what it did not check.
   lock release --force   Drop the lease. Only after checking the session that holds it is gone:
                          its change (the virtual headset, say) stays, and must be undone by hand.
                          For pending changes, pass --lease-id ID from lock status.
@@ -40,6 +40,8 @@ REASONS = {
     "owner_missing": "the lease does not say who made the change",
     "owner_mismatch": "the snapshot is not in the owner's folder; ask the owner",
     "another_snapshot": "the undo command would restore a different, newer snapshot; the owner must sort them out",
+    "unclaimed_snapshot": "a change was not marked undone and the lease does not name it; whoever made it "
+                          "must decide whether to undo it",
     "unsafe_path": "the snapshot path has characters that are unsafe to paste into a shell",
     "unreadable": "the lease could not be read",
 }
@@ -71,7 +73,8 @@ def _text(lease: dict | None) -> str:
 
 def _diagnosis_text(record: dict) -> str:
     step = record["next"]
-    lines = [f"{record['status']}: {REASONS.get(step['reason'], 'the lease holds nothing')}",
+    reason = REASONS.get(step["reason"], "nothing is left in the lease or in the folders searched")
+    lines = [f"{record['status']}: {reason}",
              f"checked from {record['cwd']}, lease {record['lease_file']}"]
     if record["owner"] is not None:
         lines.append(f"owner {record['owner']} ({'you' if record['mine'] else 'not you'}), "
@@ -80,7 +83,8 @@ def _diagnosis_text(record: dict) -> str:
         roles = f" ({', '.join(process['roles'])})" if process["roles"] else ""
         lines.append(f"pid {process['pid']}{roles}: {process['state']}")
     for finding in record["findings"] or []:
-        lines.append(f"{finding['kind'] or finding['label']}: {finding['state']}, since {finding['since']}, {finding['snapshot']}")
+        since = f", since {finding['since']}" if finding["reason"] != "unclaimed_snapshot" else ", not in the lease"
+        lines.append(f"{finding['kind'] or finding['label']}: {finding['state']}{since}, {finding['snapshot']}")
     if step["actor"] == "owner":
         lines.append(f"next, only by whoever made the change{', in ' + step['folder'] if step['folder'] else ''}: "
                      f"check with `{step['check']}`"

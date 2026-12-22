@@ -8,13 +8,16 @@ on develop at `25b72f7`.
 ## Implemented so far
 
 `lock diagnose` reads the lease, classifies its recorded processes and looks for
-the snapshots its holds name. It gives one next step and exits as described
-below. `limits` in its output lists what it does not check yet: current settings
-against the snapshot, snapshots without a hold, driver registration and
-temporary files. The JSON object leaves out `roots`, the `owner`, `target`,
-`keys` and `comparison` of a finding, and the `reason` of a process. A sleep
-trial points to `sergulath sleep status` instead of a restore command. The rest
-of this page is still the plan.
+the snapshots its holds name. It also lists pending snapshots without a hold in
+the current folder and the folders of those holds (`roots`). It gives one next
+step and exits as described below. `limits` in its output lists what it does not
+check yet: current settings against the snapshot, driver registration and
+temporary files. A held change older than a snapshot without a hold gives
+review. If the held change is newer, its undo command stays and the status is
+blocked, because newest first is the right order. The JSON object leaves out the
+`owner`, `target`, `keys` and `comparison` of a finding, and the `reason` of a
+process. A sleep trial points to `sergulath sleep status` instead of a restore
+command. The rest of this page is still the plan.
 
 ## What the next operator sees
 

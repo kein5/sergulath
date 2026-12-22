@@ -230,6 +230,17 @@ class DiagnoseTest(unittest.TestCase):
         record, _ = self.diagnose("review", output.NOT_MET)
         self.assertEqual((record["next"]["reason"], record["next"]["folder"]), ("unclaimed_snapshot", str(self.a)))
 
+    def test_a_newer_unclaimed_change_withholds_the_undo_of_an_older_one(self):
+        self.leave("settings set")
+        lock.lease_file().rename(self.root / "first")  # as if each change used its own SERGULATH_STATE_DIR
+        newer = self.leave("settings set")
+        (self.root / "first").replace(lock.lease_file())
+        record, _ = self.diagnose("review", output.NOT_MET)
+        self.assertEqual((record["next"]["reason"], record["next"]["command"]), ("unclaimed_snapshot", None))
+        newer.rename(newer.with_suffix(".restored.json"))
+        record, _ = self.diagnose("blocked", output.NOT_MET)
+        self.assertIn("settings restore", record["next"]["command"])
+
     def test_the_play_area_of_a_virtual_headset_goes_with_its_hold(self):
         saved = self.leave("hmd on")
         area = self.a / "records/chaperone/universe/20261222T000000-hmd.json"

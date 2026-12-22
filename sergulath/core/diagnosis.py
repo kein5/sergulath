@@ -1,7 +1,8 @@
 """Explain a SteamVR lease that stays behind, without touching it (docs/lease-diagnosis.md).
 
-`_scan` reads the lease file and checks each process and snapshot it names. `_decide` turns that into
-one status and one next step. Nothing here takes the lease, writes a file, starts a process or talks
+`_scan` reads the lease file, checks each process and snapshot it names, then looks for pending
+snapshots it does not name in this folder and the folders it leads to. `_decide` turns that into one
+status and one next step. Nothing here takes the lease, writes a file, starts a process or talks
 to SteamVR. `lock.read()` and `lock.live()` stay out of it: the first accepts any JSON object as a
 lease, the second drops missing snapshots and probes the command markers.
 """
@@ -18,8 +19,8 @@ from . import chaperone, lock, settings, watch_summary
 
 MAX_BYTES = 2 ** 20
 EXIT = {"clear_in_scope": 0, "blocked": 1, "review": 1, "error": 4}
-# What this version leaves to the reader. Even a clear result is only about the lease.
-LIMITS = ("settings_not_compared", "snapshots_without_a_hold_unsearched", "driver_registration_unsearched",
+# What this version leaves to the reader. Even a clear result is only about the lease and `roots`.
+LIMITS = ("settings_not_compared", "other_folders_unsearched", "driver_registration_unsearched",
           "temporary_files_unsearched", "runtime_not_probed")
 ROLES = {"registration_pid": "registration", "input_pid": "input", "hmd_wrapper_pid": "hmd_wrapper"}
 _TYPES = {"owner": str | None, "command": str | None, "since": str | None, "pids": list, "holds": list,
@@ -109,6 +110,27 @@ def _finding(hold: dict, owner: str | None) -> dict:
     return finding
 
 
+def _unclaimed(root: Path, holds: list[dict]) -> list[dict]:
+    """Pending snapshots in a working folder that no hold names, such as after a forced release."""
+    claimed = {Path(hold["snapshot"]) for hold in holds}
+    kinds = {"settings": None, "chaperone": "chaperone", "chaperone/universe": "universe"}
+    if any(h["kind"] == "hmd" and h["state"] == "pending" and Path(h["folder"]) == root for h in holds):
+        del kinds["chaperone/universe"]  # `hmd off` puts the virtual headset's play area back too
+    found = []
+    for layout, kind in kinds.items():
+        folder = root / "records" / layout
+        try:
+            names = os.listdir(folder)
+        except FileNotFoundError:
+            continue
+        for name in sorted(names):
+            if name.endswith(".json") and not name.endswith(".restored.json") and folder / name not in claimed:
+                label = next((k for k in ("hmd", "view", "sleep") if name.endswith(f"-{k}.json")), "settings")
+                found.append({"kind": kind or label, "label": None, "state": "pending", "folder": str(root),
+                              "snapshot": str(folder / name), "since": None, "reason": "unclaimed_snapshot"})
+    return found
+
+
 def _scan() -> dict:
     path = lock.lease_file()
     lease = {}
@@ -120,9 +142,12 @@ def _scan() -> dict:
             raise ValueError("the lease is too large")
         lease = _parse(raw)
     owner = lease.get("owner")
+    holds = [_finding(hold, owner) for hold in lease.get("holds", [])]
+    roots = list(dict.fromkeys([Path.cwd().resolve(), *(Path(h["folder"]) for h in holds if h["folder"])]))
     return {"raw": raw, "owner": owner, "command": lease.get("command"), "since": lease.get("since"),
             "pids": [_process(lease, pid) for pid in lease.get("pids", [])],
-            "findings": [_finding(hold, owner) for hold in lease.get("holds", [])]}
+            "roots": [str(root) for root in roots],
+            "findings": holds + [snapshot for root in roots for snapshot in _unclaimed(root, holds)]}
 
 
 def _stable_scan() -> dict:
@@ -139,23 +164,33 @@ def _step(actor: str, reason: str | None = None, *, folder=None, check="sergulat
     return {"actor": actor, "reason": reason, "folder": folder, "check": check, "command": command, "effect": effect}
 
 
+def _taken(finding: dict) -> str:
+    """Every snapshot's name starts with the local time it was taken."""
+    return Path(finding["snapshot"]).name
+
+
 def _decide(seen: dict) -> tuple[str, dict]:
     """One status and one next step. A process that may be alive withholds every change."""
     states = {process["state"] for process in seen["pids"]}
-    doubt = next((f for f in seen["findings"] if f["reason"]), None)
+    unclaimed = max((f for f in seen["findings"] if f["reason"] == "unclaimed_snapshot"), key=_taken, default=None)
+    doubt = next((f for f in seen["findings"] if f["reason"] not in (None, "unclaimed_snapshot")), None)
     if "unverified" in states:
         return "review", _step("wait", "unverified_process")
     if "running" in states:
         return "review" if doubt else "blocked", _step("wait", "running_command")
     if doubt:
         return "review", _step("owner", doubt["reason"], folder=doubt["folder"])
-    newest = next((f for f in reversed(seen["findings"]) if f["state"] == "pending"), None)
+    newest = next((f for f in reversed(seen["findings"]) if f["state"] == "pending" and not f["reason"]), None)
+    if newest and unclaimed and _taken(unclaimed) > _taken(newest):
+        newest = None  # undoing the older change first can leave the newer one's starting value behind
     if newest and newest["kind"] == "sleep":
         return "blocked", _step("owner", "sleep_trial", folder=newest["folder"], check="sergulath sleep status")
     if newest:
         effect = "needs_steamvr_stopped" if newest["kind"] == "settings" else "starts_or_restarts_steamvr"
         return "blocked", _step("owner", "pending_change", folder=newest["folder"],
                                 command=lock.undo_command(newest), effect=effect)
+    if unclaimed:
+        return "review", _step("owner", "unclaimed_snapshot", folder=unclaimed["folder"])
     if states:  # a normal exit removes its process from the lease
         return "review", _step("owner", "interrupted_command", check="sergulath steamvr status --no-devices")
     return "clear_in_scope", _step("none", check=None)
@@ -164,7 +199,7 @@ def _decide(seen: dict) -> tuple[str, dict]:
 def diagnose() -> dict:
     record = {"status": "error", "exit": EXIT["error"], "reason": None, "cwd": str(Path.cwd().resolve()),
               "state_dir": str(lock.state_dir()), "lease_file": str(lock.lease_file()), "owner": None, "mine": None,
-              "command": None, "since": None, "pids": None, "findings": None,
+              "command": None, "since": None, "pids": None, "roots": None, "findings": None,
               "next": _step("review", "unreadable"), "limits": list(LIMITS)}
     try:
         seen = _stable_scan()

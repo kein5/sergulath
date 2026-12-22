@@ -29,6 +29,14 @@ stamps. Its snapshot does not keep what was set, so `keys` maps the file name to
 A snapshot that the undo command could not read gives review without a command.
 That includes the play area snapshot that `hmd off` needs.
 
+If `hmd off` stopped with the settings back but not the virtual headset's play
+area, the state of its hold is `partly_restored` and `sergulath hmd off` is the
+next step. The next command in that folder drops such a hold. The play area
+snapshot is then one without a hold and gives review, and the text says that
+`sergulath hmd off` takes the area out. It leaves that out while a `chaperone apply`
+is pending. That one must be undone first, because its snapshot can contain the
+virtual play area.
+
 Every registration receipt in the state directory is read, and the ones whose
 driver is still registered are reported with `receipt`, `driver` and `owner`. A
 receipt handed over to a pending `hmd on` keeps `sergulath hmd off` as the next

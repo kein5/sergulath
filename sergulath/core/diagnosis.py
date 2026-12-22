@@ -28,6 +28,7 @@ LIMITS = ("virtual_play_area_not_compared", "other_folders_unsearched", "other_d
 ROLES = {"registration_pid": "registration", "input_pid": "input", "hmd_wrapper_pid": "hmd_wrapper"}
 # Whether a value now equals the one before the change, and the one the change set.
 MATCHES = {(True, False): "before", (False, True): "after", (True, True): "both", (False, False): "neither"}
+OPEN = ("pending", "partly_restored")  # the undo command still has work to do
 _TYPES = {"owner": str | None, "command": str | None, "since": str | None, "pids": list, "holds": list,
           "starts": dict, "suite_parents": list}
 
@@ -94,7 +95,8 @@ def _undo_picks(kind: str, snapshot: Path) -> bool:
     """Whether the undo command would restore this snapshot: most take the latest one in the folder."""
     if kind == "chaperone":
         return chaperone.pending(snapshot.parent)[-1:] == [snapshot]
-    return kind not in ("hmd", "view") or settings.latest_snapshot(snapshot.parent, label=kind) == snapshot
+    # `hmd off` takes no snapshot once the settings are back, and goes on with the play area.
+    return kind not in ("hmd", "view") or settings.latest_snapshot(snapshot.parent, label=kind) in (snapshot, None)
 
 
 def _quotable(path: str) -> bool:
@@ -146,11 +148,13 @@ def _finding(hold: dict, owner: str | None) -> dict:
             or snapshot.drive.startswith("\\\\") or snapshot.parts[-3:-1] != layout):
         return {**finding, "reason": "unrecognized_hold"}
     folder = finding["folder"] = str(snapshot.parents[2])
-    if not _exists(snapshot):
-        if _exists(snapshot.with_suffix(".restored.json")):
-            return {**finding, "state": "restored"}
-        return {**finding, "state": "missing", "reason": "snapshot_missing"}
     finding["state"] = "pending"
+    if not _exists(snapshot):
+        if not _exists(snapshot.with_suffix(".restored.json")):
+            return {**finding, "state": "missing", "reason": "snapshot_missing"}
+        if kind != "hmd" or not chaperone.universe_pending(snapshot.parents[1] / "chaperone/universe", label=kind):
+            return {**finding, "state": "restored"}
+        finding["state"] = "partly_restored"  # `hmd off` stopped between the settings and the play area
     if owner is None:
         finding["reason"] = "owner_missing"
     elif owner not in (os.path.normcase(folder), lock.owner()):
@@ -159,6 +163,8 @@ def _finding(hold: dict, owner: str | None) -> dict:
         finding["reason"] = "another_snapshot"
     elif kind == "settings" and not _quotable(hold["snapshot"]):
         finding["reason"] = "unsafe_path"
+    if finding["state"] == "partly_restored":
+        return finding
     try:
         finding["keys"] = _play_area(snapshot) if kind == "chaperone" else _keys(snapshot)
     except (OSError, RuntimeError):
@@ -171,7 +177,7 @@ def _unclaimed(root: Path, holds: list[dict]) -> list[dict]:
     claimed = {Path(hold["snapshot"]) for hold in holds}
     kinds = {"settings": None, "chaperone": "chaperone", "chaperone/universe": "universe"}
     read = {None: _keys, "chaperone": _play_area, "universe": chaperone.load_universe}
-    hmd = any(h["kind"] == "hmd" and h["state"] == "pending" and Path(h["folder"]) == root for h in holds)
+    hmd = any(h["kind"] == "hmd" and h["state"] in OPEN and Path(h["folder"]) == root for h in holds)
     found = []
     for layout, kind in kinds.items():
         folder = root / "records" / layout
@@ -192,7 +198,7 @@ def _unclaimed(root: Path, holds: list[dict]) -> list[dict]:
                     continue
                 found.append({"kind": kind or label, "label": None, "state": "pending", "folder": str(root),
                               "snapshot": str(folder / name), "since": None, "keys": None if kind == "universe" else keys,
-                              "reason": "snapshot_damaged" if covered else "unclaimed_snapshot"})
+                              "reason": "snapshot_damaged" if damaged and kind == "universe" else "unclaimed_snapshot"})
     return found
 
 
@@ -289,7 +295,7 @@ def _decide(seen: dict) -> tuple[str, dict]:
         return "review", _step("owner", doubt["reason"], folder=doubt["folder"], check="sergulath driver status")
     if doubt:
         return "review", _step("owner", doubt["reason"], folder=doubt["folder"])
-    newest = next((f for f in reversed(seen["findings"]) if f["state"] == "pending" and not f["reason"]), None)
+    newest = next((f for f in reversed(seen["findings"]) if f["state"] in OPEN and not f["reason"]), None)
     if newest and unclaimed and _taken(unclaimed) > _taken(newest):
         newest = None  # undoing the older change first can leave the newer one's starting value behind
     if newest and newest["kind"] == "sleep":

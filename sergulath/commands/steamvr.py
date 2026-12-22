@@ -39,7 +39,7 @@ def add_arguments(parser) -> None:
     output.add_format(start)
     wait = sub.add_parser("wait", help="wait for the headset")
     wait.add_argument("--until", choices=("connected", "tracking"), default="connected")
-    wait.add_argument("--timeout", type=float, default=60.0, help="seconds, finite and 0 or more (default 60)")
+    wait.add_argument("--timeout", type=float, default=60.0, help="seconds, finite and 0 or more (default 60); 0 looks once")
     output.add_format(wait)
     stop = sub.add_parser("stop", help="quit SteamVR")
     output.add_format(stop)
@@ -70,7 +70,7 @@ def _wait(args) -> int:
         return output.USAGE
     deadline = time.monotonic() + args.timeout
     last = reason = None
-    while time.monotonic() < deadline:
+    while True:
         try:
             with steamvr_core.background_client() as openvr:
                 last, reason = _headset(openvr), None
@@ -79,7 +79,9 @@ def _wait(args) -> int:
         if last and last.connected and (args.until == "connected" or last.pose_valid):
             output.emit({"ready": True, "headset": asdict(last)}, f"headset {args.until}: {watch.summary([last])}", args.format)
             return output.OK
-        time.sleep(2)
+        if (remaining := deadline - time.monotonic()) <= 0:
+            break
+        time.sleep(min(2, remaining))  # so that the last look is at the deadline
     detail = watch.summary([last]) if last else reason
     output.emit({"ready": False, "headset": asdict(last) if last else None, "reason": reason},
                 f"not {args.until} after {args.timeout:.0f} s" + (f": {detail}" if detail else ""), args.format)

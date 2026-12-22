@@ -56,6 +56,7 @@ class WatchSummaryTest(unittest.TestCase):
             _row(1, "frame", init_error=1),
             _hmd(3), _hmd(4, True, "standby"), _hmd(5),
             _row(6, device_class="controller"), _hmd(7), _row(8, "frame", key="screen"),
+            _row(8, "frame", error="exit 255", unread=["other"]),
         )
         with mock.patch.object(steamvr, "background_client", side_effect=AssertionError):
             code, out, err = _run(self.args + ["--format", "json"])
@@ -66,7 +67,7 @@ class WatchSummaryTest(unittest.TestCase):
             for a, b in [(0, 1), (3, 3), (5, 5), (7, 7)]
         ])
         self.assertEqual(totals, dict(source="summary", hmd_samples=6, missing_hmd=3,
-                                      standby=3, frame_errors=1, invalid_runs=4))
+                                      standby=3, frame_errors=2, invalid_runs=4))
 
     def test_bad_controller_pose_flag_gives_no_partial_summary(self):
         for value in ("false", 1, None):

@@ -194,6 +194,20 @@ class WatchFrameTest(unittest.TestCase):
         self.assertEqual(code, output.OK)
         self.assertIn("frame: unreachable (ssh failed)", out)
 
+    def test_a_screen_that_was_not_read_is_not_called_hidden(self):
+        stopped = {"error": "exit 255", "unread": ["system.systemui"]}
+        camera = {"key": "XRService-CameraOverlay", "found": True}
+        for states, text in [
+            ([{**camera, "visible": True}, stopped], "frame: XRService-CameraOverlay shown, system.systemui not read (exit 255)"),
+            ([{**camera, "visible": False}, stopped], "frame: system.systemui not read (exit 255)"),
+            ([{"init_error": 121}], "frame: not read (init_error 121)"),
+            ([{**camera, "visible": False}], "frame: no system screen shown"),
+        ]:
+            with self.subTest(text=text):
+                code, out, _ = self._run_watch(lambda target, keys, save: states)
+                self.assertEqual(code, output.OK)
+                self.assertTrue(out.strip().endswith(text), out)
+
 
 class WatchOverlayTest(unittest.TestCase):
     def test_platform_names_can_be_overlay_keys_alongside_os_overrides(self):

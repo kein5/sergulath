@@ -10,6 +10,26 @@ TARGETS = ("overlay", "overlay-press", "app-status", "caption-sample")
 # What commands read from [app] to find the app's process, and to work in its windows.
 PROCESS_FIELDS = ("app.process", "app.legacy_process")
 WINDOW_FIELDS = (*PROCESS_FIELDS, "app.main_window_title", "app.other_windows", "app.exe", "app.legacy_exe")
+# The keys of the format (docs/profiles.md): a table of known keys, or None where the value is not a table or
+# the profile makes up the keys, such as overlays and buttons. "*" is any key: a language or an overlay.
+SCHEMA = {
+    "name": None,
+    "app": {**dict.fromkeys(("process", "legacy_process", "exe", "legacy_exe", "main_window_title", "log", "legacy_log",
+                             "other_windows", "check_settings")), "isolation": dict.fromkeys(("format", "env"))},
+    "overlays": None,
+    "legacy_overlays": None,
+    "captions": dict.fromkeys(("one", "multi")),
+    "ui": {"*": dict.fromkeys(("open_settings", "page", "details_prefix", "tab_one", "tab_multi", "sample_start",
+                               "sample_stop", "back", "close_settings"))},
+    "overlay_pixels": {"bgra": None},
+    "laser": {"pitch_up_deg": None},
+    "buttons": None,
+    "button_bounds": None,
+    "target_versions": {"*": dict.fromkeys(("buttons", "button_bounds"))},
+    "holders": None,
+    "upgrade": dict.fromkeys(("repository", "package_asset", "legacy_package_assets", "installer_asset", "stable_manifest",
+                              "beta_manifest", "models_dir", "registry_keys", "base_version", "sentinel_settings")),
+}
 
 
 def _is_point(value) -> bool:
@@ -147,6 +167,21 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
                 string(labels, key, prefix)
             string(labels, "close_settings", prefix, optional=True)
     return items
+
+
+def unknown_keys(profile: dict) -> list[dict]:
+    """Keys that are not part of the format. Commands ignore them, so a misspelled optional key goes unnoticed."""
+    found = []
+
+    def visit(table, schema, prefix):
+        for key, value in table.items():
+            if key not in schema and "*" not in schema:
+                found.append({"path": prefix + key, "expected": f"one of {', '.join(schema)}", "status": "unknown"})
+            elif isinstance(value, dict) and (inner := schema.get(key, schema.get("*"))):
+                visit(value, inner, f"{prefix}{key}.")
+
+    visit(profile, SCHEMA, "")
+    return found
 
 
 def unusable(profile: dict, target: str, *fields: str, lang: str = "ja", line: str = "one") -> list[str]:

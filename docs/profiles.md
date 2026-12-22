@@ -47,7 +47,9 @@ sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en -
 
 `app status`, `app stop`, `app press`, `app type`, `app home`, `soak` without `--pid` and `caption sample` apply these rules to the fields they read, and exit with 2 before they end, start or press anything. Fields they do not read cannot stop them. If the main window is hidden and `app.exe` is missing, the window commands still fail with 4 when they try to show it.
 
-Output includes the OS, field paths, missing or invalid values (including type errors) and totals. Exit codes are 0 for a match, 1 for unmet requirements, 2 for an unknown selection or malformed TOML and 4 for a read failure. This cannot verify actual UI names, executable existence or settings isolation.
+For every `--for` target, a key that is not part of the [schema](#schema) is reported as `unknown`, together with the keys that are known there. Commands ignore such a key, so a misspelled `[overlay_pixels]` or `legacy_process` would otherwise be missing without a word. Names you choose yourself, such as overlays, buttons, window roles and the app's own settings, are not checked. A misspelling inside the other OS's subtable only shows up on that OS.
+
+Output includes the OS, field paths, missing or invalid values (including type errors), unknown keys and totals. Exit codes are 0 for a match, 1 for unmet requirements or unknown keys, 2 for an unknown selection or malformed TOML and 4 for a read failure. This cannot verify actual UI names, executable existence or settings isolation.
 
 ### Record the app version behind each measurement
 

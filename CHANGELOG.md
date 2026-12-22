@@ -59,6 +59,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `view screenshot` now reports the files SteamVR wrote also when they replace those of an earlier shot with the same `--name`. Previously it said that no file was written and exited 1. It exits 1 and names the file if only one of the two was written, and no longer lists files that other tools put in the folder.
 
+- `view save --headset --overlay` no longer calls a short caption blank and exits 1 when it covers few pixels, as in the 480 x 270 window `hmd on` opens by default. It looked at one pixel in 97 of the cut-out, which could all miss the text. It now looks at every pixel.
+
 - `logs` now reads back to the start of the requested period, and `--minutes 0` reads each log in full. Previously it read only the last 8 MiB of each file and left out older lines without a warning.
 
 - Commands now work in the folder of an unpacked Linux ASTAROT. Previously `astarot`, the default for `--profile`, meant the executable of that name there, and they failed because it is not TOML. A profile file named `astarot` is still read, and `./astarot` still means the file.

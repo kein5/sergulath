@@ -35,6 +35,17 @@ class BlankCaptureTest(unittest.TestCase):
         mixed[0:3] = b"\xff\x00\x00"
         self.assertFalse(window_capture.is_blank(bytes(mixed)))
 
+    def test_every_pixel_counts_when_asked(self):
+        from sergulath.core import window_capture
+
+        width, height = 90, 6
+        black = bytes([0, 0, 0, 255]) * (width * height)
+        self.assertTrue(window_capture.is_blank(black, every_pixel=True))
+        for i in range(width * height):
+            one = bytearray(black)
+            one[4 * i:4 * i + 3] = b"\xff\xff\xff"
+            self.assertFalse(window_capture.is_blank(bytes(one), every_pixel=True), f"pixel {i}")
+
 
 class SteamVRStatusTest(unittest.TestCase):
     def test_version_is_the_last_startup_line(self):

@@ -19,7 +19,6 @@ checked. On the virtual headset (`sergulath hmd on`) only the virtual headset's 
 
 from __future__ import annotations
 
-import json
 import math
 import os
 import re
@@ -104,7 +103,7 @@ def _restore(args) -> int:
         output.note("no chaperone snapshot is pending: nothing to restore")
         return output.NOT_MET
     snapshot = pending[-1]
-    kept = json.loads(snapshot.read_text(encoding="utf-8"))
+    kept = chaperone.load_snapshot(snapshot)
     token = os.environ.pop("SERGULATH_BOUNDARY_TOKEN", "")
     if re.fullmatch(r"[0-9a-f]{32}", token):
         (snapshot.parent / f"{token}.restoring").write_bytes(bytes(snapshot.resolve()))
@@ -113,7 +112,7 @@ def _restore(args) -> int:
     path = chaperone.write_back(snapshot)
     driver.start_steamvr()
     now = path.read_text(encoding="utf-8") if path.is_file() else None
-    same = chaperone.universes(now) == chaperone.universes(kept["content"])
+    same = chaperone.same_areas(now, kept["content"])
     done = chaperone.mark_restored(snapshot)
     lock.unhold("chaperone")
     output.emit({"file": str(path), "snapshot": str(done), "matches_snapshot": same},

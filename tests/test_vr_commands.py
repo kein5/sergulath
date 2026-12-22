@@ -11,7 +11,7 @@ from unittest import mock
 from sergulath import output
 from sergulath.commands import chaperone, controller
 from sergulath.core import lock, steamvr
-from sergulath.core.chaperone import State, universes
+from sergulath.core.chaperone import State, load_snapshot, same_areas
 from tests.test_cli import _run
 
 
@@ -262,11 +262,12 @@ class ChaperoneTest(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         snapshot, live = root / "snapshot.json", root / "live.json"
         original = {"universeID": "1", "play_area": [2, 2], "time": 1}
-        snapshot.write_text(json.dumps({"content": json.dumps({"universes": [original]})}))
+        snapshot.write_text(json.dumps({"file": str(live), "content": json.dumps({"universes": [original]})}))
         self.core.pending.return_value = [snapshot]
         self.core.write_back.return_value = live
         self.core.mark_restored.return_value = root / "done.json"
-        self.core.universes.side_effect = universes
+        self.core.load_snapshot.side_effect = load_snapshot
+        self.core.same_areas.side_effect = same_areas
         self.core.attach_mock(chaperone.driver, "driver")
         self.core.attach_mock(self.unhold, "unhold")
         for area, expected in [([2, 2], output.OK), ([2, 3], output.NOT_MET)]:

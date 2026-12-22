@@ -63,6 +63,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `logs` now reads back to the start of the requested period, and `--minutes 0` reads each log in full. Previously it read only the last 8 MiB of each file and left out older lines without a warning.
 
+- `app start` now recognizes an app started through an AppImage or a script (Linux). It looked only for a process with the file name of `--exe` or `SERGULATH_APP_EXE`, which the app inside does not have. `--verify-isolation` therefore exited 4 with an AppImage while the app ran, and without it the result depended on timing. An app that ends right away is now reported at once instead of after `--wait`.
+
 - Commands now work in the folder of an unpacked Linux ASTAROT. Previously `astarot`, the default for `--profile`, meant the executable of that name there, and they failed because it is not TOML. A profile file named `astarot` is still read, and `./astarot` still means the file.
 
 - `tts serve --wav ""` now exits 2 before starting the server. Omit `--wav` to serve a tone.

@@ -12,6 +12,7 @@ import ctypes
 import math
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -352,14 +353,24 @@ def evaluate_memory(
 
 
 def sample_overlays(openvr, keys: list[str], min_alpha: float = 0.0) -> tuple[list[dict], bool]:
-    """Read each overlay's presence, visibility and alpha (never reads pixels, so works in standby)."""
+    """Read each overlay's presence, visibility and alpha (never reads pixels, so works in standby).
+    A record's `problem` says why its overlay fails the check ("" when it does not)."""
+    least = ctypes.c_float(min_alpha).value  # OpenVR's alpha is a 32-bit float: 0.9 reads as 0.89999998
+
+    def problem(s: overlay_core.OverlayState) -> str:
+        if not s.found:
+            return "not found"
+        if not s.visible:
+            return "hidden"
+        return "below --min-alpha" if s.alpha < least else ""
+
     states = overlay_core.capture(openvr, keys, read_pixels=False, read_placement=False)
     records = [
-        {"key": s.key, "found": s.found, "visible": s.visible, "alpha": round(s.alpha, 3), "error": s.error}
+        {"key": s.key, "found": s.found, "visible": s.visible, "alpha": round(s.alpha, 3), "error": s.error,
+         "problem": problem(s)}
         for s in states
     ]
-    ok = all(s.found and s.visible and s.alpha >= min_alpha for s in states)
-    return records, ok
+    return records, not any(r["problem"] for r in records)
 
 
 class CsvRecord:
@@ -462,7 +473,9 @@ def run_soak(
     if not mem_report.ok and mem_report.reason:
         reasons.append(mem_report.reason)
     if not overlay_ok:
-        reasons.append(f"caption overlay check failed in {overlay_failures} of {len(samples)} samples")
+        problems = Counter(f"{o['key']} {o['problem']}" for s in samples for o in s.overlays or [] if o["problem"])
+        reasons.append(f"caption overlay check failed in {overlay_failures} of {len(samples)} samples "
+                       f"({', '.join(f'{what} in {n}' for what, n in problems.items())})")
 
     summary = SoakSummary(
         ok=alive and mem_report.ok and overlay_ok,

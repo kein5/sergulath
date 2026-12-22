@@ -61,9 +61,7 @@ def _format_sample(sample: soak_core.SoakSample) -> str:
         f"(main {sample.main_private_mb:.1f} MiB) ws={sample.tree_working_set_mb:.1f} MiB"
     )
     if sample.overlays is not None:
-        parts = [f"{o['key']}:{'ok' if (o['found'] and o['visible']) else 'missing'}(a={o['alpha']:.2f})"
-                 for o in sample.overlays]
-        line += "; " + ", ".join(parts)
+        line += "; " + ", ".join(f"{o['key']}:{o['problem'] or 'ok'}(a={o['alpha']:.3f})" for o in sample.overlays)
     return line
 
 

@@ -2,6 +2,7 @@
 
 import contextlib
 import csv
+import ctypes
 import io
 import json
 import tempfile
@@ -11,7 +12,7 @@ from unittest import mock
 
 from sergulath import cli, output
 from sergulath.core import app as app_core
-from sergulath.core import host, soak, steamvr
+from sergulath.core import host, overlay, soak, steamvr
 
 
 def _run(argv):
@@ -128,7 +129,8 @@ class SoakLoopTest(unittest.TestCase):
         def read_ov(keys, min_alpha):
             a = alphas[idx[0]]
             idx[0] += 1
-            return [{"key": "ASTAROT0", "found": True, "visible": True, "alpha": a, "error": ""}], a >= min_alpha
+            problem = "" if a >= min_alpha else "below --min-alpha"
+            return [{"key": "ASTAROT0", "found": True, "visible": True, "alpha": a, "error": "", "problem": problem}], not problem
 
         _, summary = soak.run_soak(
             pid=99, duration_s=120.0, interval_s=60.0, warmup_s=0.0,
@@ -143,6 +145,44 @@ class SoakLoopTest(unittest.TestCase):
         self.assertTrue(summary.memory_ok)
         self.assertFalse(summary.overlay_ok)
         self.assertEqual(summary.overlay_failures, 1)
+
+
+class OverlayAlphaTest(unittest.TestCase):
+    """The command with a stand-in for OpenVR, which hands out alpha as a 32-bit float."""
+
+    def soak(self, *states, min_alpha="0"):
+        """One sample per (found, visible, alpha) of the overlay KEY."""
+        now = iter(states)
+
+        def states_now(openvr, keys, **options):
+            found, visible, alpha = next(now)
+            return [overlay.OverlayState("KEY", found, visible, ctypes.c_float(alpha).value)]
+
+        mem = soak.ProcessMemory(42, True, 3, 120.0, 130.0, 250.0, 260.0)
+        with mock.patch.object(soak, "sample_process_tree", lambda pid: mem), \
+                mock.patch.object(steamvr, "background_client", contextlib.nullcontext), \
+                mock.patch.object(overlay, "capture", states_now), mock.patch.object(soak.time, "sleep"):
+            code, out, err = _run(["soak", "--pid", "42", "--duration", str(len(states) - 1), "--interval", "1",
+                                   "--overlay", "KEY", "--min-alpha", min_alpha])
+        *lines, summary = out.splitlines()
+        self.assertEqual(len(lines), len(states), err)
+        return code, [line.split("; ")[-1] for line in lines], summary
+
+    def test_an_overlay_at_exactly_the_wanted_alpha_passes(self):
+        for hundredth in range(101):
+            wanted = f"{hundredth / 100}"
+            with self.subTest(alpha=wanted):
+                code, lines, _ = self.soak((True, True, hundredth / 100), min_alpha=wanted)
+                self.assertEqual((code, lines), (output.OK, [f"KEY:ok(a={hundredth / 100:.3f})"]))
+
+    def test_each_line_and_the_summary_say_why_an_overlay_failed(self):
+        code, lines, summary = self.soak((True, True, 1.0), (True, True, 0.899), (True, False, 1.0), (False, False, 0.0),
+                                         (True, True, 0.5), min_alpha="0.9")
+        self.assertEqual(code, output.NOT_MET)
+        self.assertEqual(lines, ["KEY:ok(a=1.000)", "KEY:below --min-alpha(a=0.899)", "KEY:hidden(a=1.000)",
+                                 "KEY:not found(a=0.000)", "KEY:below --min-alpha(a=0.500)"])
+        self.assertIn("overlay check failed in 4 of 5 samples "
+                      "(KEY below --min-alpha in 2, KEY hidden in 1, KEY not found in 1)", summary)
 
 
 class SoakCommandTest(unittest.TestCase):
@@ -257,7 +297,7 @@ class SoakCommandTest(unittest.TestCase):
         mem = soak.ProcessMemory(42, True, 3, 120.0, 130.0, 250.0, 260.0)
 
         def sample_overlays(openvr, keys, min_alpha):
-            return [{"key": key, "found": True, "visible": True, "alpha": 1.0, "error": ""} for key in keys], True
+            return [{"key": key, "found": True, "visible": True, "alpha": 1.0, "error": "", "problem": ""} for key in keys], True
 
         with mock.patch.object(soak, "sample_process_tree", lambda pid: mem), \
                 mock.patch.object(steamvr, "background_client", contextlib.nullcontext), \

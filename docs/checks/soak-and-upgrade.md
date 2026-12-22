@@ -40,7 +40,9 @@ What it checks:
    summary's `evaluated_samples` says how many were used.
 3. **Caption overlay continuity (`overlay_ok`)**: every `--overlay` key stays `found = true`,
    `visible = true`, and `alpha >= --min-alpha` in every sample. Pixel reads are omitted so the
-   check works both on GPU-texture builds and while a real headset sits in standby.
+   check works both on GPU-texture builds and while a real headset sits in standby. Each sample's line
+   says `ok`, `not found`, `hidden` or `below --min-alpha` per overlay (`problem` in JSON, empty when
+   it is fine), and the summary's reason counts them.
 
 Exit codes follow SERGULATH's convention: `0` passed, `1` app not running or check failed, `2`
 usage error, `3` SteamVR not running (when `--overlay` is used), `4` failed.

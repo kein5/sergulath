@@ -14,9 +14,10 @@ Linux runs the same steps through AT-SPI with the system's Python and its GObjec
 gir1.2-atspi-2.0 on Debian), again with no package in SERGULATH's own environment. A GTK app such
 as ASTAROT (WebKitGTK) shows its page's controls there; a push button is pressed with its first
 action, a toggle button or check box toggled, a radio button or tab selected unless it already
-is, and a text field set through its editable text. A disabled control is not pressed: the step
-fails. The app has to run without NO_AT_BRIDGE=1 (`sergulath app start` takes it out). The Python
-is SERGULATH_ATSPI_PYTHON, else this one when it has `gi`, else /usr/bin/python3.
+is, and a text field set through its editable text. WebKitGTK 2.54.5 gives a page's fields no
+editable text, so setting one fails there. A disabled control is not pressed: the step fails. The
+app has to run without NO_AT_BRIDGE=1 (`sergulath app start` takes it out). The Python is
+SERGULATH_ATSPI_PYTHON, else this one when it has `gi`, else /usr/bin/python3.
 """
 
 from __future__ import annotations
@@ -281,7 +282,9 @@ for s in req["steps"]:
         if s.get("value") is not None:
             text = el.get_editable_text_iface()
             if text is None:
-                results.append({"name": s["name"], "ok": False, "done": "no value pattern", "window": role})
+                results.append({"name": s["name"], "ok": False, "done": "no value pattern", "window": role,
+                                "reason": "the app has no way to set this text through AT-SPI (WebKitGTK has none for a "
+                                          "web page's fields)"})
                 break
             text.set_text_contents(str(s["value"]))
             results.append({"name": s["name"], "ok": True, "done": "set", "window": role})
@@ -305,6 +308,8 @@ for s in req["steps"]:
         break
     if done is None:
         results.append({"name": s["name"], "ok": False, "done": "no usable pattern", "window": role})
+        if kind == R.UNKNOWN:  # a <summary>
+            results[-1]["reason"] = "WebKitGTK presses a <summary> only if it has a click handler of its own or role=button"
         break
     results.append({"name": s["name"], "ok": True, "done": done, "window": role})
     time.sleep(int(s["settle_ms"]) / 1000)

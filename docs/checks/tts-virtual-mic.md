@@ -26,7 +26,9 @@ microphone use, the same way as the cable's input on Windows. The source is a re
 is refused without `--allow-input`, as on Windows. A route made by a later ASTAROT carries
 ASTAROT's names; pick the TTS input sink from `audio devices`. Measured on 2026-11-29 with a
 temporary null sink and a 2-second tone (2020 ms of sound); the whole check with ASTAROT speaking
-has not been run on Linux yet.
+has not been run on Linux yet. Steps 4 and 5 are not expected to work there as written: they
+send the message with `app type`, and WebKitGTK 2.54.5 gives a web page's fields no way to set
+their text (measured on a test page, not in ASTAROT).
 
 ## What it needs
 

@@ -59,6 +59,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `logs` now reads back to the start of the requested period, and `--minutes 0` reads each log in full. Previously it read only the last 8 MiB of each file and left out older lines without a warning.
 
+- Commands now work in the folder of an unpacked Linux ASTAROT. Previously `astarot`, the default for `--profile`, meant the executable of that name there, and they failed because it is not TOML. A profile file named `astarot` is still read, and `./astarot` still means the file.
+
 - `tts serve --wav ""` now exits 2 before starting the server. Omit `--wav` to serve a tone.
 
 - `soak` now watches the app for at least `--duration`, rounded up to a whole number of intervals. Previously it dropped the part left over: `--duration 110 --interval 60` ended after 60 s, and a crash or a leak after that passed.

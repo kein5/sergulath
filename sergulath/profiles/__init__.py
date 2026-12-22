@@ -57,8 +57,9 @@ def load(name: str) -> dict:
     """Load a profile: a bundled profile by name, such as "astarot", or a TOML file by path.
 
     A path is anything that names an existing file (for example `--profile ./myapp.toml` or
-    `--profile profiles/myapp.toml`); see docs/profiles.md for the schema. A name that is
-    neither a bundled profile nor an existing file raises UnknownProfile.
+    `--profile profiles/myapp.toml`); see docs/profiles.md for the schema. A program does not
+    count when its name is also a bundled one: an unpacked ASTAROT on Linux holds `./astarot`. A
+    name that is neither a bundled profile nor an existing file raises UnknownProfile.
     """
     return load_with_source(name)[0]
 
@@ -77,17 +78,25 @@ def load_with_source(name: str) -> tuple[dict, tuple[Path, os.stat_result] | Non
                 return False
             raise
 
-    candidate = Path(name)
-    if regular_file(candidate):
-        resource = candidate
-    else:
+    def program(path: Path) -> bool:
+        with path.open("rb") as stream:
+            return stream.read(4).startswith((b"\x7fELF", b"#!"))
+
+    def bundled():
         # Only a single resource name may fall back to the package. Direct lookup
         # preserves the store's case rules and requires no directory listing.
         if name in ("", ".", "..") or any(c in name for c in ("/", "\\", ":")):
-            raise UnknownProfile(name)
+            return None
         resource = resources.files(__package__).joinpath(f"{name}.toml")
         found = regular_file(resource) if isinstance(resource, Path) else resource.is_file()
-        if not found:
+        return resource if found else None
+
+    candidate = Path(name)
+    if regular_file(candidate) and not (program(candidate) and bundled()):
+        resource = candidate
+    else:
+        resource = bundled()
+        if resource is None:
             raise UnknownProfile(name)
     source = None
     if isinstance(resource, Path):

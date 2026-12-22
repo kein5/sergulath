@@ -119,6 +119,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `app stop`, `app press`, `app type`, `app home`, `soak` and `caption sample` now exit 2 and name the field when the profile lacks something they read, before they end, start or press anything. Previously `legacy_process = "old.exe"`, written as text instead of a list, made `app stop` force-quit programs named after its single letters, and a missing button label failed only after starting the app.
 
+- Every command that takes `--profile` now names a profile file with a typo, says where the typo is and exits 2, as `watch` and `profiles check` did. So does a file that is not UTF-8 and a name that matches no profile. Previously the other commands exited 4 with only `TOMLDecodeError` and the position, and `app start` exited 2 without saying which profile or why.
+
 - `watch summary --input ""` now exits 2 and asks for a non-empty path. Previously it tried to open the current directory and exited 4.
 
 - `controller button --state click` now exits 2 when `--hold` is negative or not finite, and sends nothing to the driver. Before, it pressed and released the button, then exited 4.

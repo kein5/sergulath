@@ -195,6 +195,76 @@ class DiagnoseTest(unittest.TestCase):
         self.assertEqual(record["owner"], os.path.normcase(str(self.a)))
         self.assertEqual((record["next"]["check"], record["next"]["command"]), ("sergulath sleep status", None))
 
+    def test_a_change_the_lease_no_longer_names_is_found_in_its_folder(self):
+        for command, kind in (("settings set", "settings"), ("view open", "view"), ("hmd on", "hmd"),
+                              ("sleep run", "sleep"), ("chaperone apply", "chaperone")):
+            with self.subTest(command):
+                saved = self.leave(command)
+                lock.lease_file().unlink()  # a forced release, or a damaged lease moved away
+                record, _ = self.diagnose("clear_in_scope", output.OK)
+                self.assertEqual((record["roots"], record["findings"]), ([str(self.b)], []))
+                self.assertIn("other_folders_unsearched", record["limits"])
+                os.chdir(self.a)
+                record, text = self.diagnose("review", output.NOT_MET)
+                finding, = record["findings"]
+                self.assertEqual((finding["kind"], finding["state"], finding["snapshot"], finding["reason"]),
+                                 (kind, "pending", str(saved), "unclaimed_snapshot"))
+                self.assertEqual((record["next"]["reason"], record["next"]["folder"], record["next"]["command"]),
+                                 ("unclaimed_snapshot", str(self.a), None))
+                self.assertIn(str(saved), text)
+                saved.rename(saved.with_suffix(".restored.json"))
+                self.assertEqual(self.diagnose("clear_in_scope", output.OK)[0]["findings"], [])
+                os.chdir(self.b)
+
+    def test_a_change_the_lease_names_is_undone_before_an_unclaimed_one(self):
+        old = self.leave("settings set")
+        lock.lease_file().unlink()
+        new = self.leave("view open")
+        record, text = self.diagnose("blocked", output.NOT_MET)  # from b: the lease leads to folder a
+        self.assertEqual(record["roots"], [str(self.b), str(self.a)])
+        self.assertEqual({f["snapshot"]: f["reason"] for f in record["findings"]},
+                         {str(old): "unclaimed_snapshot", str(new): None})
+        self.assertEqual(record["next"]["command"], "sergulath view close")
+        self.assertIn(str(old), text)
+        new.rename(new.with_suffix(".restored.json"))
+        record, _ = self.diagnose("review", output.NOT_MET)
+        self.assertEqual((record["next"]["reason"], record["next"]["folder"]), ("unclaimed_snapshot", str(self.a)))
+
+    def test_a_newer_unclaimed_change_withholds_the_undo_of_an_older_one(self):
+        self.leave("settings set")
+        lock.lease_file().rename(self.root / "first")  # as if each change used its own SERGULATH_STATE_DIR
+        newer = self.leave("settings set")
+        (self.root / "first").replace(lock.lease_file())
+        record, _ = self.diagnose("review", output.NOT_MET)
+        self.assertEqual((record["next"]["reason"], record["next"]["command"]), ("unclaimed_snapshot", None))
+        newer.rename(newer.with_suffix(".restored.json"))
+        record, _ = self.diagnose("blocked", output.NOT_MET)
+        self.assertIn("settings restore", record["next"]["command"])
+
+    def test_the_play_area_of_a_virtual_headset_goes_with_its_hold(self):
+        saved = self.leave("hmd on")
+        area = self.a / "records/chaperone/universe/20261222T000000-hmd.json"
+        area.parent.mkdir(parents=True)
+        area.write_text("{}")
+        record, _ = self.diagnose("blocked", output.NOT_MET)
+        self.assertEqual([f["snapshot"] for f in record["findings"]], [str(saved)])
+        self.assertEqual(record["next"]["command"], "sergulath hmd off")
+        saved.rename(saved.with_suffix(".restored.json"))  # `settings restore` leaves the area behind
+        record, _ = self.diagnose("review", output.NOT_MET)
+        self.assertEqual({f["kind"]: f["state"] for f in record["findings"]}, {"hmd": "restored", "universe": "pending"})
+
+    def test_a_running_command_is_waited_for_before_an_unclaimed_change(self):
+        self.leave("settings set", folder=self.b)
+        self.write(pids=[os.getpid()], starts={str(os.getpid()): lock._process(os.getpid())[1]})
+        record, _ = self.diagnose("blocked", output.NOT_MET)
+        self.assertEqual((record["next"]["actor"], record["next"]["reason"]), ("wait", "running_command"))
+
+    def test_a_folder_that_cannot_be_searched_is_an_error_not_clear(self):
+        (self.b / "records").mkdir()
+        (self.b / "records" / "settings").touch()
+        record, _ = self.diagnose("error", output.FAILED)
+        self.assertIn("settings", record["reason"])
+
     def test_a_lease_that_cannot_be_read_is_an_error_not_free(self):
         self.state.mkdir()
         for name, content in {

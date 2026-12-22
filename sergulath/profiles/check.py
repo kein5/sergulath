@@ -2,9 +2,23 @@
 
 from __future__ import annotations
 
+import math
+
 from ..core import app
 
-TARGETS = ("overlay", "app-status", "caption-sample")
+TARGETS = ("overlay", "overlay-press", "app-status", "caption-sample")
+
+
+def is_point(value) -> bool:
+    """A spot on an overlay, as `overlay press --button` takes it."""
+    return isinstance(value, list) and len(value) == 2 and all(type(x) in (int, float) and 0 <= x <= 1 for x in value)
+
+
+def _surrounds(value, point) -> bool:
+    if not (isinstance(value, list) and is_point(value[:2]) and is_point(value[2:])):
+        return False
+    left, top, right, bottom = value
+    return left <= point[0] <= right and top <= point[1] <= bottom
 
 
 def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one") -> list[dict]:
@@ -41,10 +55,13 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
 
     # A profile can mix releases across overlays and between points and bounds.
     measured = {}
+    spots = {}  # section -> overlay -> its table, None where malformed
     for section in ("buttons", "button_bounds"):
         overlays = table(profile, section, section, optional=True)
-        for key in overlays or {}:
-            if table(overlays, key, f"{section}.{key}"):
+        spots[section] = None if overlays is None else {
+            key: table(overlays, key, f"{section}.{key}") for key in overlays}
+        for key, values in (spots[section] or {}).items():
+            if values:
                 measured.setdefault(key, []).append(section)
     if measured:
         versions = table(profile, "target_versions", "target_versions", optional=True)
@@ -67,6 +84,33 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
                     string(overlays, key, "overlays")
                 else:
                     record(f"overlays.{key!r}", "non-empty overlay key", "invalid")
+        return items
+
+    if target == "overlay-press":
+        points = spots["buttons"]
+        if points is not None and not any(names is None or names for names in points.values()):
+            record("buttons", "at least one button", "missing")
+        for key, names in (points or {}).items():
+            for name, point in (names or {}).items():
+                record(f"buttons.{key}.{name}", "[u, v] from 0 to 1", "ok" if is_point(point) else "invalid")
+        for key, names in (spots["button_bounds"] or {}).items():
+            known = None if points is None else points.get(key, {})
+            if known is None:
+                continue
+            for name, rectangle in (names or {}).items():
+                path = f"{key}.{name}"
+                if name not in known:  # `overlay press` would ignore the rectangle
+                    record(f"buttons.{path}", f"[u, v] inside button_bounds.{path}", "missing")
+                elif is_point(known[name]):
+                    record(f"button_bounds.{path}", "[left, top, right, bottom] from 0 to 1 around the point",
+                           "ok" if _surrounds(rectangle, known[name]) else "invalid")
+        laser = table(profile, "laser", "laser", optional=True)
+        if laser and "pitch_up_deg" in laser:
+            pitch = laser["pitch_up_deg"]
+            record("laser.pitch_up_deg", "finite number",
+                   "ok" if type(pitch) in (int, float) and math.isfinite(pitch) else "invalid")
+        for key, hand in (table(profile, "holders", "holders", optional=True) or {}).items():
+            record(f"holders.{key}", "left or right", "ok" if hand in ("left", "right") else "invalid")
         return items
 
     if target not in TARGETS:

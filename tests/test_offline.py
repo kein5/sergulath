@@ -141,7 +141,7 @@ class ProfileTest(unittest.TestCase):
     def test_measurement_versions_use_platform_overrides_for_all_targets(self):
         profile = {"buttons": {"linux": {"A": {"go": [0.5, 0.5]}}},
                    "target_versions": {"A": "wrong type", "windows": {"A": {"buttons": "1"}}}}
-        for target in ("overlay", "app-status", "caption-sample"):
+        for target in ("overlay", "overlay-press", "app-status", "caption-sample"):
             with self.subTest(target=target):
                 items = requirements(profiles.for_platform(profile, "linux"), target)
                 self.assertEqual([i["path"] for i in items if i["status"] == "invalid"], ["target_versions.A"])
@@ -162,6 +162,46 @@ class ProfileTest(unittest.TestCase):
                 profile["target_versions"]["B"] = {"button_bounds": value}
                 errors = [i["path"] for i in requirements(profile, "overlay") if i["status"] == "invalid"]
                 self.assertEqual(errors, ["target_versions.B.button_bounds"])
+
+    def test_overlay_press_accepts_the_bundled_buttons_and_optional_fields(self):
+        for name in profiles.names():
+            with self.subTest(name=name):
+                items = requirements(profiles.load_bundled(name), "overlay-press")
+                self.assertTrue(items)
+                self.assertEqual([i for i in items if i["status"] != "ok"], [])
+        profile = {"target_versions": {"A": {"buttons": "1"}}, "buttons": {"A": {"go": [0, 1.0]}, "B": {}}}
+        items = requirements(profile, "overlay-press")
+        self.assertEqual({i["path"]: i["status"] for i in items},
+                         {"target_versions.A.buttons": "ok", "buttons.A.go": "ok"})
+
+    def test_overlay_press_reports_malformed_values_and_unmatched_rectangles(self):
+        def problems(**changes):
+            profile = {"target_versions": {"A": {"buttons": "1", "button_bounds": "1"}},
+                       "buttons": {"A": {"go": [0.5, 0.5]}}, "button_bounds": {"A": {"go": [0.4, 0.4, 0.6, 0.6]}},
+                       "laser": {"pitch_up_deg": 12}, "holders": {"A": "left"}, **changes}
+            return {i["path"]: i["status"] for i in requirements(profile, "overlay-press") if i["status"] != "ok"}
+
+        self.assertEqual(problems(), {})
+        for changes, expected in (
+            ({"buttons": {}, "button_bounds": {}}, {"buttons": "missing"}),
+            ({"buttons": {"A": {}}, "button_bounds": {}}, {"buttons": "missing"}),
+            ({"buttons": 3}, {"buttons": "invalid"}),
+            ({"buttons": {"A": 3}}, {"buttons.A": "invalid"}),
+            ({"buttons": {"A": {"go": [50, 90]}}}, {"buttons.A.go": "invalid"}),
+            ({"buttons": {"A": {"go": [True, 0.5]}}}, {"buttons.A.go": "invalid"}),
+            ({"buttons": {"A": {"go": [0.5]}}}, {"buttons.A.go": "invalid"}),
+            ({"button_bounds": {"A": {"og": [0.4, 0.4, 0.6, 0.6]}}}, {"buttons.A.og": "missing"}),
+            ({"button_bounds": {"A": {"go": [0.4, 0.6]}}}, {"button_bounds.A.go": "invalid"}),
+            ({"button_bounds": {"A": {"go": [0.6, 0.6, 0.4, 0.4]}}}, {"button_bounds.A.go": "invalid"}),
+            ({"button_bounds": {"A": {"go": [0.1, 0.1, 0.2, 0.2]}}}, {"button_bounds.A.go": "invalid"}),
+            ({"button_bounds": {"A": {"go": [0.4, 0.4, 0.6, 1.1]}}}, {"button_bounds.A.go": "invalid"}),
+            ({"laser": {"pitch_up_deg": "12"}}, {"laser.pitch_up_deg": "invalid"}),
+            ({"laser": {"pitch_up_deg": float("nan")}}, {"laser.pitch_up_deg": "invalid"}),
+            ({"laser": 12}, {"laser": "invalid"}),
+            ({"holders": {"A": "Left"}}, {"holders.A": "invalid"}),
+        ):
+            with self.subTest(changes=changes):
+                self.assertEqual(problems(**changes), expected)
 
     def test_status_needs_an_executable_unless_overridden(self):
         profile = {"app": {"process": "example.exe"}}

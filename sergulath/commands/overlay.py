@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .. import output, profiles
 from ..core import driver, host, overlay, press, steamvr
+from ..profiles import check
 
 NAME = "overlay"
 HELP = "list an app's overlays (found, shown, alpha, width, placement), or press a spot on one"
@@ -83,8 +84,7 @@ def _press(args) -> int:
                         f"(known: {', '.join(spots) or 'none'})")
             return output.USAGE
         spot = spots[args.button]
-        if not (isinstance(spot, list) and len(spot) == 2
-                and all(type(x) in (int, float) and 0 <= x <= 1 for x in spot)):
+        if not check.is_point(spot):
             output.note(f"button {args.button!r} for {args.overlay} in profile {args.profile} "
                         "must be [u, v] with two numbers between 0 and 1 inclusive")
             return output.USAGE

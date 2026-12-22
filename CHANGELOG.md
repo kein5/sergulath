@@ -19,6 +19,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `driver run`, `hmd on` and `hmd run` check for an existing registration of the staged driver before stopping SteamVR (#67). Cleanup removes only a registration the session confirmed it added.
 
+- `profiles check --for overlay-press` checks button points, rectangles, the laser angle and holders offline. It also reports a rectangle whose name matches no button, which `overlay press` would ignore.
+
 - `settings set` now exits 2 before stopping SteamVR or writing settings if a key is invalid or lacks `=`. Use `section.name=` to set an empty string.
 
 - `hmd on` and `hmd run` now exit 2 before stopping SteamVR if the `--window` width or height is zero or negative. X and Y can still be negative.

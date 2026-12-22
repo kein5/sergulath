@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -165,40 +166,52 @@ class ViewScreenshotTest(unittest.TestCase):
         for options in (["--dir", ""], ["--dir="], *spaces):
             with self.subTest(options=options), \
                     mock.patch.object(steamvr, "background_client") as client, \
-                    mock.patch.object(screenshots, "take_stereo", lambda openvr, folder, name: [folder / "x_vr.png"]):
+                    mock.patch.object(screenshots, "take_stereo") as take:
                 code, out, err = _run(["view", "screenshot", *options])
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("--dir", err)
                 client.assert_not_called()
+                take.assert_not_called()
 
-    def test_no_file_written_is_said_on_stderr(self):
-        with tempfile.TemporaryDirectory() as root, \
-                mock.patch.object(steamvr, "background_client", _client), \
-                mock.patch.object(screenshots, "take_stereo", lambda *a: []):
-            code, out, err = _run(["view", "screenshot", "--dir", root, "--format", "json"])
-        self.assertEqual(code, output.NOT_MET)
-        self.assertEqual(out, "")
-        self.assertIn(f"SteamVR took the screenshot request but wrote no file to {Path(root).resolve()} "
-                      "within 10 s", err)
-
-    def test_take_stereo_returns_nothing_when_no_file_appears(self):
-        class Screenshots:
-            def takeStereoScreenshot(self, preview, vr):
-                self.asked = (preview, vr)
-
-        shots = Screenshots()
+    def shoot(self, *writes, before=()):
+        """Run the command in a folder that holds `before`, with a SteamVR that writes `writes`. Return the exit code, the
+        reported file names and stderr."""
         with tempfile.TemporaryDirectory() as root:
-            files = screenshots.take_stereo(SimpleNamespace(VRScreenshots=lambda: shots), Path(root), "x", wait_s=0.1)
-        self.assertEqual(files, [])
-        self.assertTrue(shots.asked[0].endswith("x_preview"))
+            folder = Path(root).resolve()
+            for name in before:
+                (folder / name).write_bytes(b"earlier")
+                os.utime(folder / name, ns=(1, 1))
 
-    def test_written_files_go_to_stdout(self):
-        with tempfile.TemporaryDirectory() as root, \
-                mock.patch.object(steamvr, "background_client", _client), \
-                mock.patch.object(screenshots, "take_stereo", lambda *a: [Path(root) / "x_vr.png"]):
-            code, out, err = _run(["view", "screenshot", "--dir", root])
-        self.assertEqual((code, err), (output.OK, ""))
-        self.assertEqual(out.strip(), str(Path(root) / "x_vr.png"))
+            def take(preview, vr):
+                self.assertEqual((preview, vr), (str(folder / "x_preview"), str(folder / "x_vr")))
+                for name in writes:
+                    (folder / name).write_bytes(b"written")  # as long as before: only the time tells
+
+            client = SimpleNamespace(VRScreenshots=lambda: SimpleNamespace(takeStereoScreenshot=take))
+            with mock.patch.object(steamvr, "background_client", lambda: contextlib.nullcontext(client)), \
+                    mock.patch.object(screenshots, "time", mock.Mock(monotonic=mock.Mock(side_effect=range(99)))):
+                code, out, err = _run(["view", "screenshot", "--dir", root, "--name", "x"])
+            files = [Path(line) for line in out.splitlines()]
+            self.assertTrue(all(f.parent == folder for f in files))
+            return code, [f.name for f in files], err.replace(str(folder), "FOLDER")
+
+    def test_both_files_are_reported_also_when_they_replace_an_earlier_shot(self):
+        both = ["x_preview.png", "x_vr.png"]
+        for before in ((), ("old_vr.png",), both):
+            with self.subTest(before=before):
+                self.assertEqual(self.shoot(*both, before=before), (output.OK, both, ""))
+
+    def test_a_shot_with_a_file_missing_is_unmet(self):
+        said = "sergulath: SteamVR took the screenshot request but wrote no {} to FOLDER within 10 s\n"
+        both = ("x_preview.png", "x_vr.png")
+        for writes, before, missing in (((), (), "file"), ((), both, "file"), (("x_preview.png",), (), "x_vr file"),
+                                        (("x_vr.png",), both, "x_preview file")):
+            with self.subTest(writes=writes, before=before):
+                self.assertEqual(self.shoot(*writes, before=before), (output.NOT_MET, list(writes), said.format(missing)))
+
+    def test_files_of_other_tools_are_not_reported(self):
+        self.assertEqual(self.shoot("soak.csv", "x_preview.png", "x_vr.png"), (output.OK, ["x_preview.png", "x_vr.png"], ""))
+        self.assertEqual(self.shoot("soak.csv")[:2], (output.NOT_MET, []))
 
 
 class ChaperoneSnapshotTest(unittest.TestCase):

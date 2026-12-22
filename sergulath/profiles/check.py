@@ -9,13 +9,13 @@ from ..core import app
 TARGETS = ("overlay", "overlay-press", "app-status", "caption-sample")
 
 
-def is_point(value) -> bool:
+def _is_point(value) -> bool:
     """A spot on an overlay, as `overlay press --button` takes it."""
     return isinstance(value, list) and len(value) == 2 and all(type(x) in (int, float) and 0 <= x <= 1 for x in value)
 
 
 def _surrounds(value, point) -> bool:
-    if not (isinstance(value, list) and is_point(value[:2]) and is_point(value[2:])):
+    if not (isinstance(value, list) and _is_point(value[:2]) and _is_point(value[2:])):
         return False
     left, top, right, bottom = value
     return left <= point[0] <= right and top <= point[1] <= bottom
@@ -92,7 +92,7 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
             record("buttons", "at least one button", "missing")
         for key, names in (points or {}).items():
             for name, point in (names or {}).items():
-                record(f"buttons.{key}.{name}", "[u, v] from 0 to 1", "ok" if is_point(point) else "invalid")
+                record(f"buttons.{key}.{name}", "[u, v] from 0 to 1", "ok" if _is_point(point) else "invalid")
         for key, names in (spots["button_bounds"] or {}).items():
             known = None if points is None else points.get(key, {})
             if known is None:
@@ -101,7 +101,7 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
                 path = f"{key}.{name}"
                 if name not in known:  # `overlay press` would ignore the rectangle
                     record(f"buttons.{path}", f"[u, v] inside button_bounds.{path}", "missing")
-                elif is_point(known[name]):
+                elif _is_point(known[name]):
                     record(f"button_bounds.{path}", "[left, top, right, bottom] from 0 to 1 around the point",
                            "ok" if _surrounds(rectangle, known[name]) else "invalid")
         laser = table(profile, "laser", "laser", optional=True)

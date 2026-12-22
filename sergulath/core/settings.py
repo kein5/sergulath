@@ -63,7 +63,15 @@ def parse_value(text: str):
 
 def read(path: Path | None = None) -> dict:
     path = path or settings_file()
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("not a JSON object")
+    except ValueError as e:
+        raise RuntimeError(f"cannot read SteamVR's settings {path} ({e}). If SteamVR is running, quit it and try again") from e
+    return data
 
 
 def get(data: dict, key: str):
@@ -228,8 +236,9 @@ def is_sleep_trial(snapshot: Path, record: dict | None = None, *, explicit: bool
 
 
 def check_restorable(snapshot: Path) -> None:
-    """Raise SuspectSnapshot when the snapshot's "before" holds a virtual headset's values."""
+    """Raise when `restore` would fail, or SuspectSnapshot when "before" holds a virtual headset's values."""
     record = load_snapshot(snapshot)
+    read(Path(record["file"]))
     suspect = virtual_before(record)
     if suspect:
         label = snapshot.stem.removesuffix(".restored").rpartition("-")[2] if "-" in snapshot.stem else ""

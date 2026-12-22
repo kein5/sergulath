@@ -90,7 +90,7 @@ class WrongFileTest(unittest.TestCase):
                 self.snapshot("20261222T000000-view.json", self.record())
             for name, content in {"cut off": '{"power": {', "empty": "", "a list": "[]"}.items():
                 with (self.subTest(command, settings=name),
-                      mock.patch.object(view, "_find_headset_window", return_value=None)):
+                      mock.patch.object(view, "_find_vr_view", return_value=None)):
                     self.file.write_text(content)
                     kept = sorted(settings.SNAPSHOTS.iterdir())
                     code, out, err = _run(argv)

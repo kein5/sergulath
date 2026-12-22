@@ -14,6 +14,21 @@ from sergulath import cli, output
 from sergulath.core import chaperone, driver, lock, registration, settings, steamvr
 from tests.test_lock import _run
 
+# Runs one change and dies, as if killed, at the moment its snapshot would be saved under its own name.
+STOPS_BEFORE_ITS_SNAPSHOT = """import os, sys
+from pathlib import Path
+from sergulath.core import chaperone, lock, settings
+replace = Path.replace
+Path.replace = lambda self, target: os._exit(9) if self.resolve().parents[1].name == "records" else replace(self, target)
+command, label, file = sys.argv[1:]
+with lock.steamvr(command):
+    if label == "chaperone":
+        chaperone.read, chaperone.export_live = lambda vr: chaperone.State("ok", None), lambda vr: ""
+        chaperone.snapshot(None, Path(file))
+    else:
+        settings.apply({"power.turnOffScreensTimeout": 1800}, Path(file), label=label, reserve=True)
+"""
+
 
 class DiagnoseTest(unittest.TestCase):
     """Folder `a` leaves something behind, folder `b` diagnoses it."""
@@ -201,6 +216,37 @@ class DiagnoseTest(unittest.TestCase):
             saved.with_name("29991231T000000-view.json").write_text("{}")
             record, _ = self.diagnose("review", output.NOT_MET)
             self.assertEqual((record["next"]["reason"], record["next"]["command"]), ("another_snapshot", None))
+
+    def test_a_command_that_stopped_before_its_snapshot_was_saved_has_nothing_to_undo(self):
+        for command, label, kind in (("settings set", "", "settings"), ("view open", "view", "view"), ("hmd on", "hmd", "hmd"),
+                                     ("sleep run", "sleep", "sleep"), ("chaperone apply", "chaperone", "chaperone")):
+            with self.subTest(command):
+                file = self.area if kind == "chaperone" else self.vrsettings
+                before = file.read_bytes() if file.is_file() else None
+                done = subprocess.run([sys.executable, "-c", STOPS_BEFORE_ITS_SNAPSHOT, command, label, str(file)], cwd=self.a,
+                                      env={**os.environ, "PYTHONPATH": str(Path(cli.__file__).parents[1])})
+                self.assertEqual(done.returncode, 9)
+                self.assertEqual(file.read_bytes() if file.is_file() else None, before)
+                self.running = {"steam.exe"}
+                record, text = self.diagnose("review", output.NOT_MET)
+                finding, = record["findings"]
+                self.assertEqual((finding["kind"], finding["state"], finding["reason"], finding["folder"]),
+                                 (kind, "not_started", None, str(self.a)))
+                self.assertEqual((record["next"]["reason"], record["next"]["command"]), ("interrupted_command", None))
+                self.assertIn("the change has not been made", text)
+                self.assertIn("`sergulath steamvr start`", text)
+                os.chdir(self.a)
+                with lock.steamvr("steamvr start"):  # the next command drops the hold
+                    pass
+                os.chdir(self.b)
+                self.diagnose("clear_in_scope", output.OK)
+
+    def test_a_snapshot_that_was_saved_and_is_gone_is_not_taken_for_a_change_that_did_not_start(self):
+        saved = self.leave("view open")
+        saved.with_name("20261222T000000-view.tmp").write_text("{}")  # of another command
+        saved.unlink()
+        record, _ = self.diagnose("review", output.NOT_MET)
+        self.assertEqual((record["findings"][0]["state"], record["next"]["reason"]), ("missing", "snapshot_missing"))
 
     def test_a_sleep_trial_points_to_its_own_check(self):
         self.leave("sleep run")

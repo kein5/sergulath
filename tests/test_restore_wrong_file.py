@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from sergulath import output
+from sergulath.commands import view
 from sergulath.core import driver, settings, steamvr
 from tests.test_lock import _run
 
@@ -25,6 +26,8 @@ class WrongFileTest(unittest.TestCase):
         self.enterContext(mock.patch.object(settings, "SNAPSHOTS", self.root / "records" / "settings"))
         self.enterContext(mock.patch.object(settings, "settings_file", lambda: self.file))
         self.enterContext(mock.patch.object(steamvr, "running_processes", lambda: {"vrserver.exe"}))
+        # `view` needs a display on Linux, which CI does not have.
+        self.enterContext(mock.patch.object(view.window_capture, "require_supported"))
         self.stop = self.enterContext(mock.patch.object(driver, "quit_steamvr"))
         self.start = self.enterContext(mock.patch.object(driver, "start_steamvr"))
         settings.SNAPSHOTS.mkdir(parents=True)

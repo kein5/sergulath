@@ -7,10 +7,11 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from sergulath import cli, output, profiles
-from sergulath.core import steamvr
+from sergulath.core import steamvr, watch
 from sergulath.profiles import check
 
 
@@ -477,6 +478,14 @@ class SteamVRStatusCommandTest(unittest.TestCase):
         self.assertNotIn("devices", record)
 
 
+class _OpenVRError(Exception):
+    pass
+
+
+class InitError_Init_NoServerForBackgroundApp(_OpenVRError):  # the real one has an empty message too
+    pass
+
+
 class SteamVRWaitCommandTest(unittest.TestCase):
     def test_rejects_invalid_timeout_before_polling(self):
         for timeout in ("-1", "nan", "inf", "-inf", "1e999"):
@@ -491,6 +500,65 @@ class SteamVRWaitCommandTest(unittest.TestCase):
             code, out, _ = _run(["steamvr", "wait", "--timeout=0", "--format", "json"])
         self.assertEqual(code, output.NOT_MET)
         self.assertFalse(json.loads(out)["ready"])
+
+    def wait(self, *looks, fmt="json", load=None):
+        """Run `steamvr wait` on a clock that only `sleep` moves. Each look is what SteamVR is like then, and the last one
+        stays: "stopped", "starting" (its processes run, but openvr.init raises), or a headset, connected or not."""
+        state = {"now": 0.0, "looks": list(looks)}
+        look = lambda: state["looks"][0]
+
+        def sleep(seconds):
+            state["now"] += seconds
+            if len(state["looks"]) > 1:
+                state["looks"].pop(0)
+
+        def init(kind):
+            if look() == "starting":
+                raise InitError_Init_NoServerForBackgroundApp
+
+        headset = lambda vr, sample: [watch.DeviceSample("t", 0, 0, "hmd", "hmd", look() == "connected", False, "running_ok", "idle")]
+        client = SimpleNamespace(init=init, shutdown=mock.Mock(), VRApplication_Background=3, OpenVRError=_OpenVRError)
+        with mock.patch.object(steamvr, "running_processes", lambda: set() if look() == "stopped" else set(steamvr.REQUIRED_PROCESSES)), \
+                mock.patch.object(steamvr, "import_openvr", load or (lambda: client)), \
+                mock.patch.object(watch, "sample_devices", headset), \
+                mock.patch("sergulath.commands.steamvr.time", SimpleNamespace(monotonic=lambda: state["now"], sleep=sleep)):
+            code, out, err = _run(["steamvr", "wait", "--timeout", "60", "--format", fmt])
+        return code, json.loads(out) if out and fmt == "json" else out, err
+
+    def test_goes_on_waiting_while_steamvr_starts(self):
+        for looks in (["stopped", "starting", "starting", "off", "connected"], ["starting", "connected"],
+                      ["connected"], ["starting", "stopped", "connected"]):
+            with self.subTest(looks=looks):
+                code, record, err = self.wait(*looks)
+                self.assertEqual((code, err), (output.OK, ""))
+                self.assertTrue(record["ready"])
+
+    def test_a_timeout_says_what_was_missing_at_the_end(self):
+        for first, last, reason in (("off", "starting", "InitError_Init_NoServerForBackgroundApp"),
+                                    ("off", "stopped", "SteamVR is not running"), ("starting", "off", None)):
+            with self.subTest(last=last):
+                self.assertIn(reason or "connected=False", self.wait(first, last, fmt="text")[1])
+                code, record, err = self.wait(first, last)
+                self.assertEqual((code, err, record["ready"]), (output.NOT_MET, "", False))
+                if reason:
+                    self.assertIn(reason, record["reason"])
+                    self.assertIsNone(record["headset"], "the headset was seen before SteamVR went away")
+                else:
+                    self.assertIsNone(record["reason"])
+                    self.assertFalse(record["headset"]["connected"])
+
+    def test_a_library_that_does_not_load_is_not_waited_for(self):
+        code, record, err = self.wait("connected", load=mock.Mock(side_effect=OSError("no libopenvr_api.so")))
+        self.assertEqual((code, record), (output.FAILED, ""))
+        self.assertIn("no libopenvr_api.so", err)
+
+    def test_other_commands_say_that_steamvr_may_still_be_starting(self):
+        client = SimpleNamespace(init=mock.Mock(side_effect=InitError_Init_NoServerForBackgroundApp), VRApplication_Background=3,
+                                 OpenVRError=_OpenVRError)
+        with mock.patch.object(steamvr, "missing_processes", lambda *a: []), mock.patch.object(steamvr, "import_openvr", lambda: client):
+            code, out, err = _run(["overlay"])
+        self.assertEqual((code, out), (output.FAILED, ""))
+        self.assertIn("may still be starting", err)
 
 
 class ProfilesCommandTest(unittest.TestCase):

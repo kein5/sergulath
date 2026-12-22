@@ -6,7 +6,8 @@
   steamvr start    Start SteamVR through Steam (as Steam's child, the way it normally runs) and
                    wait until it takes clients. Does nothing when it already runs.
   steamvr wait     Wait until the headset is connected (--until connected, the default) or has a
-                   pose (--until tracking; a headset on a desk never gets one). Exit 1 on timeout.
+                   pose (--until tracking; a headset on a desk never gets one), also while SteamVR
+                   is not running yet or still starting. Exit 1 on timeout.
   steamvr stop     Quit SteamVR the way closing its status window does.
 
 start and stop change what runs on the PC; status and wait only read. start warns when a
@@ -68,17 +69,20 @@ def _wait(args) -> int:
         output.note("--timeout must be finite and 0 or more")
         return output.USAGE
     deadline = time.monotonic() + args.timeout
-    last = None
+    last = reason = None
     while time.monotonic() < deadline:
-        if not steamvr_core.missing_processes():
+        try:
             with steamvr_core.background_client() as openvr:
-                last = _headset(openvr)
-            if last and last.connected and (args.until == "connected" or last.pose_valid):
-                output.emit({"ready": True, "headset": asdict(last)}, f"headset {args.until}: {watch.summary([last])}", args.format)
-                return output.OK
+                last, reason = _headset(openvr), None
+        except (steamvr_core.SteamVRNotRunning, steamvr_core.ClientRefused) as e:  # it may still be starting
+            last, reason = None, str(e)
+        if last and last.connected and (args.until == "connected" or last.pose_valid):
+            output.emit({"ready": True, "headset": asdict(last)}, f"headset {args.until}: {watch.summary([last])}", args.format)
+            return output.OK
         time.sleep(2)
-    output.emit({"ready": False, "headset": asdict(last) if last else None},
-                f"not {args.until} after {args.timeout:.0f} s" + (f": {watch.summary([last])}" if last else ""), args.format)
+    detail = watch.summary([last]) if last else reason
+    output.emit({"ready": False, "headset": asdict(last) if last else None, "reason": reason},
+                f"not {args.until} after {args.timeout:.0f} s" + (f": {detail}" if detail else ""), args.format)
     return output.NOT_MET
 
 

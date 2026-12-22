@@ -35,6 +35,10 @@ class SteamVRNotRunning(RuntimeError):
     pass
 
 
+class ClientRefused(RuntimeError):
+    """SteamVR's processes run, but it takes no client: for a few seconds while it starts, or for good."""
+
+
 def _linux_arch_dir(machine: str | None = None) -> str | None:
     """SteamVR's bin/ subfolder for this Linux CPU architecture, or None when unknown."""
     arch = (machine or platform.machine()).lower()
@@ -188,7 +192,10 @@ def background_client():
         raise SteamVRNotRunning("SteamVR is not running (missing: " + ", ".join(missing) + ")")
     openvr = import_openvr()
 
-    openvr.init(openvr.VRApplication_Background)
+    try:
+        openvr.init(openvr.VRApplication_Background)
+    except openvr.OpenVRError as e:  # its message is empty; the class names the error
+        raise ClientRefused(f"SteamVR runs but takes no client ({type(e).__name__}); it may still be starting") from e
     try:
         yield openvr
     finally:

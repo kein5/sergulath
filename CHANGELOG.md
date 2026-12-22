@@ -97,6 +97,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `audio check ... -- COMMAND` now counts `--seconds` from the end of COMMAND, and its `seconds` output is how long it listened in all. Previously they counted from the start, so when COMMAND took most of the time, or more than all of it, a sound that followed it went unheard and `--expect silence` passed.
 
+- `audio check` now exits 2 before listening if `--threshold` is below -120 or is 0 or more. No sound exceeds 0 dBFS, so `--threshold 50` (a forgotten minus sign) with `--expect silence` passed whatever was playing. Below -120, silence counted as sound.
+
 - `audio check` on Linux now exits 4 if the recording stopped before `--seconds` were heard, such as when the device was removed or the sound server restarted, and says how much was heard. Previously the missing time counted as silence, so `--expect silence` passed.
 
 - `upgrade check` now refuses a `--to` package inside `<work-dir>/install`, as it did for `--from`, and a package folder that holds `<work-dir>`. Previously it deleted the first with the previous install and, with `--allow-same-version`, passed after comparing the old version with itself. It copied the second into itself until Python gave up.

@@ -11,7 +11,7 @@ on develop at `25b72f7`.
 the snapshots its holds name. It also lists pending snapshots without a hold in
 the current folder and the folders of those holds (`roots`). It gives one next
 step and exits as described below. `limits` in its output lists what it does not
-check yet: the play area against its snapshot, driver registrations without a
+check yet: the virtual headset's own play area, driver registrations without a
 receipt and temporary files. A held change older than a snapshot without a hold
 gives review. If the held change is newer, its undo command stays and the status
 is blocked, because newest first is the right order. A sleep trial points to
@@ -21,7 +21,13 @@ Each changed setting is compared with the settings now, and `keys` maps its name
 to `before`, `after`, `both` or `neither`. It is null when they cannot be
 compared. The comparison does not change the status yet. SteamVR rewrites its
 settings file while it runs, and nobody has recorded what it does to these
-values, so a mismatch alone cannot prove a later change.
+values, so a mismatch alone cannot prove a later change. For `chaperone apply`
+the whole file is compared the way `chaperone restore` does it, without time
+stamps. Its snapshot does not keep what was set, so `keys` maps the file name to
+`before` or `differs`.
+
+A snapshot that the undo command could not read gives review without a command.
+That includes the play area snapshot that `hmd off` needs.
 
 Every registration receipt in the state directory is read, and the ones whose
 driver is still registered are reported with `receipt`, `driver` and `owner`. A

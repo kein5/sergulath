@@ -251,7 +251,7 @@ def ensure_universe(universe_id: str = NULL_UNIVERSE, path: Path | None = None, 
     return out
 
 
-def _load_universe(snapshot: Path) -> dict:
+def load_universe(snapshot: Path) -> dict:
     try:
         record = json.loads(snapshot.read_text(encoding="utf-8"))
         if not (isinstance(record, dict) and all(isinstance(record.get(k), str) for k in ("file", "universe"))):
@@ -265,7 +265,7 @@ def _load_universe(snapshot: Path) -> dict:
 def check_universes(label: str) -> None:
     """Raise when `restore_universe` would fail for a pending snapshot. Call it before SteamVR stops."""
     for snapshot in universe_pending(label=label):
-        record = _load_universe(snapshot)
+        record = load_universe(snapshot)
         if record.get("added"):
             read_file(Path(record["file"]))
 
@@ -273,7 +273,7 @@ def check_universes(label: str) -> None:
 def restore_universe(snapshot: Path) -> dict:
     """Undo `ensure_universe`: take out the universe it added (or the file it created).
     SteamVR must be stopped. Returns what was done and marks the snapshot restored."""
-    record = _load_universe(snapshot)
+    record = load_universe(snapshot)
     path, universe_id = Path(record["file"]), record["universe"]
     done = {"universe": universe_id, "removed": False, "file_removed": False}
     if record.get("added") and path.is_file():

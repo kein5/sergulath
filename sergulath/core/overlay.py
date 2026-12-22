@@ -33,6 +33,11 @@ class OverlayState:
         """The pixels were not read because the headset was in standby."""
         return self.headset == STANDBY
 
+    @property
+    def write_failed(self) -> bool:
+        """The pixels were read, but their PNG could not be written (`error` says why)."""
+        return self.width_px > 0 and self.image is None and bool(self.error)
+
     def to_dict(self) -> dict:
         data = asdict(self)
         data["image"] = str(self.image) if self.image else None
@@ -192,6 +197,12 @@ def capture(openvr, keys: list[str], out_dir: Path | None = None, retries: int =
 
 def _display(value: str) -> str:
     return value if value.isprintable() else repr(value)
+
+
+def unwritten(states: list[OverlayState]) -> str:
+    """Names the overlays whose PNG could not be written, and why ("" when none)."""
+    failed = [f"{_display(s.key)} ({_display(s.error)})" for s in states if s.write_failed]
+    return "could not save " + ", ".join(failed) if failed else ""
 
 
 def describe(state: OverlayState, label: str = "") -> str:

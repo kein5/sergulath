@@ -31,7 +31,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `overlay press --distance` now requires a finite, positive distance in metres. Invalid values exit 2 before connecting to SteamVR.
 
-- `steamvr wait` now exits 2 for a negative or non-finite `--timeout`. A timeout of zero still exits 1 immediately.
+- `steamvr wait` now exits 2 for a negative or non-finite `--timeout`. A timeout of zero looks once, without waiting.
 
 - `frame overlays` now exits 3 for headset OpenVR initialization errors and 4 for interface errors. Exit 1 still means no overlay was found. Custom suite steps that matched these errors with `unsupported_when` now fail by default. See [troubleshooting](docs/troubleshooting.md#frame-overlays-cannot-reach-the-headset).
 
@@ -80,6 +80,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 - `soak --overlay` no longer fails an overlay whose alpha is exactly `--min-alpha`. SteamVR keeps alpha as a 32-bit float, so 0.9 came back as 0.89999998 and failed `--min-alpha 0.9` in every sample. An overlay below `--min-alpha` was also shown as `ok` in each sample's line. The line and the summary now say whether an overlay was not found, hidden or below `--min-alpha`, and JSON samples have a new `problem` field per overlay.
 
 - `steamvr wait` now also waits while SteamVR is starting. Previously it exited 4 at once if SteamVR's processes ran but did not take connections yet, with only the name of an OpenVR error. On a timeout it says what was missing (`reason` in JSON). Other commands that connect too early still exit 4, and now say that SteamVR may still be starting.
+
+- `steamvr wait` and `sleep wait` now look once more at the end of `--timeout`. They missed a headset that became ready after their last look, up to 2 s before the end with `steamvr wait` and 1 s with `sleep wait`. `steamvr wait --timeout 0` never looked at all and always exited 1, and `steamvr wait` could run up to 2 s longer than `--timeout`.
 
 - `chaperone apply` now reserves SteamVR before it saves its snapshot, like the other commands that change it. If it was interrupted in between, it left a snapshot that no lease named. The next `chaperone apply` was refused until a `chaperone restore`, although nothing had changed.
 

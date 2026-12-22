@@ -50,6 +50,22 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([row["status"] for row in rows], ["waiting", "active"])
 
+    def test_wait_looks_until_the_timeout_and_not_longer(self):
+        for timeout, ready, code in ((0.5, 0.4, 0), (30, 2.5, 0), (3, 2.5, 0), (3, 3, 0), (3, 3.5, 1)):
+            with self.subTest(timeout=timeout, ready=ready):
+                now = [0.0]
+
+                def pause(seconds):
+                    now[0] += seconds
+
+                headset = lambda vr, index: [watch.DeviceSample("t", index, 0, "hmd", "-", True, True, "running_ok",
+                                                                "user_interaction" if now[0] >= ready else "standby")]
+                with mock.patch.object(watch, "sample_devices", headset), \
+                        mock.patch.object(sleep, "time", mock.Mock(monotonic=lambda: now[0], sleep=pause)):
+                    got, rows, _ = invoke(["sleep", "wait", "--timeout", str(timeout)])
+                self.assertEqual((got, rows[-1]["status"]), (code, "waiting" if code else "active"))
+                self.assertLessEqual(now[0], min(timeout, ready + 1))
+
     def test_status_is_read_only(self):
         code, rows, _ = invoke(["sleep", "status"])
         self.assertEqual(code, 0)

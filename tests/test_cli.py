@@ -526,6 +526,23 @@ class SteamVRWaitCommandTest(unittest.TestCase):
             code, out, err = _run(["steamvr", "wait", "--timeout", "60", "--format", fmt])
         return code, json.loads(out) if out and fmt == "json" else out, err
 
+    def test_looks_until_the_timeout_and_not_longer(self):
+        """The headset can be ready after the last full pause, and a timeout of 0 asks about now."""
+        for timeout, ready, code in ((0, 0, output.OK), (1, 0.9, output.OK), (60, 4.5, output.OK), (5, 4.5, output.OK), (60, 60, output.OK),
+                                     (0, 1, output.NOT_MET), (5, 5.5, output.NOT_MET)):
+            with self.subTest(timeout=timeout, ready=ready):
+                now = [0.0]
+
+                def sleep(seconds):
+                    now[0] += seconds
+
+                headset = lambda vr, sample: [watch.DeviceSample("t", 0, 0, "hmd", "-", now[0] >= ready, False, "running_ok", "idle")]
+                with mock.patch.object(steamvr, "background_client", return_value=contextlib.nullcontext()), \
+                        mock.patch.object(watch, "sample_devices", headset), \
+                        mock.patch("sergulath.commands.steamvr.time", SimpleNamespace(monotonic=lambda: now[0], sleep=sleep)):
+                    self.assertEqual(_run(["steamvr", "wait", "--timeout", str(timeout)])[0], code)
+                self.assertLessEqual(now[0], min(timeout, ready + 2))
+
     def test_goes_on_waiting_while_steamvr_starts(self):
         for looks in (["stopped", "starting", "starting", "off", "connected"], ["starting", "connected"],
                       ["connected"], ["starting", "stopped", "connected"]):

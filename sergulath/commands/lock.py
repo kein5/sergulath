@@ -8,11 +8,11 @@
                          changes are pending, and the one next step, with the folder and command
                          for the session that made the change. It also finds changes that lost
                          their lease, in this folder and the folders the lease names, and tells
-                         whether each changed setting still has the value it was given. A driver
-                         that an interrupted `driver run` or `hmd` left registered is reported from
-                         any folder. Exit 0 when nothing is left there, 1 when something is or the
-                         evidence is unclear, 4 when it cannot be read. It lists what it did not
-                         check.
+                         whether each changed setting still has the value it was given, and the play
+                         area the one from before. A driver that an interrupted `driver run` or
+                         `hmd` left registered is reported from any folder. Exit 0 when nothing is
+                         left there, 1 when something is or the evidence is unclear, 4 when it
+                         cannot be read. It lists what it did not check.
   lock release --force   Drop the lease. Only after checking the session that holds it is gone:
                          its change (the virtual headset, say) stays, and must be undone by hand.
                          For pending changes, pass --lease-id ID from lock status.
@@ -57,6 +57,7 @@ COMPARISONS = {
     "after": "still changed",
     "before": "already back to the value before",
     "both": "the change set the value it already had",
+    "differs": "not the play area from before the change; undoing this puts that one back",
     "neither": "now a different value; undoing this puts back the one from before it",
 }
 EFFECTS = {
@@ -103,7 +104,8 @@ def _diagnosis_text(record: dict) -> str:
                 lines.append(f"  {finding['driver']} is still registered, by {finding['owner']}"
                              + ("; `hmd off` removes it" if finding["state"] == "handed_over" else ""))
             continue
-        since = f", since {finding['since']}" if finding["reason"] != "unclaimed_snapshot" else ", not in the lease"
+        since = (", not in the lease" if finding["reason"] == "unclaimed_snapshot"
+                 else f", since {finding['since']}" if finding["label"] else "")
         lines.append(f"{finding['kind'] or finding['label']}: {finding['state']}{since}, {finding['snapshot']}")
         if finding["keys"] is not None:
             lines += [f"  {key}: {COMPARISONS[comparison]}" for key, comparison in finding["keys"].items()]

@@ -14,7 +14,6 @@ import json
 import os
 import re
 import stat
-from contextlib import suppress
 from pathlib import Path
 
 from . import chaperone, driver, lock, registration, settings, watch_summary
@@ -23,7 +22,7 @@ MAX_BYTES = 2 ** 20
 EXIT = {"clear_in_scope": 0, "blocked": 1, "review": 1, "error": 4}
 # What this version leaves to the reader. Even a clear result is only about the lease, `roots` and the
 # driver registrations recorded in the state folder. `driver register` keeps no such record.
-LIMITS = ("play_area_not_compared", "other_folders_unsearched", "other_driver_registrations_unsearched",
+LIMITS = ("virtual_play_area_not_compared", "other_folders_unsearched", "other_driver_registrations_unsearched",
           "temporary_files_unsearched", "runtime_not_probed")
 ROLES = {"registration_pid": "registration", "input_pid": "input", "hmd_wrapper_pid": "hmd_wrapper"}
 # Whether a value now equals the one before the change, and the one the change set.
@@ -123,6 +122,19 @@ def _keys(snapshot: Path) -> dict[str, str] | None:
     return found
 
 
+def _play_area(snapshot: Path) -> dict[str, str] | None:
+    """The same for a `chaperone apply`, whose snapshot keeps the whole file from before but not what was set."""
+    record = chaperone.load_snapshot(snapshot)
+    try:
+        path = chaperone.chaperone_file()
+        if Path(record["file"]) != path:
+            return None
+        now = path.read_text(encoding="utf-8") if path.is_file() else None
+    except (OSError, ValueError, RuntimeError, AttributeError):
+        return None
+    return {path.name: "before" if chaperone.same_areas(now, record["content"]) else "differs"}
+
+
 def _finding(hold: dict, owner: str | None) -> dict:
     snapshot = Path(hold["snapshot"])
     kind = lock.hold_kind(hold["label"])
@@ -146,11 +158,10 @@ def _finding(hold: dict, owner: str | None) -> dict:
         finding["reason"] = "another_snapshot"
     elif kind == "settings" and not _quotable(hold["snapshot"]):
         finding["reason"] = "unsafe_path"
-    if kind != "chaperone":
-        try:
-            finding["keys"] = _keys(snapshot)
-        except (OSError, RuntimeError):
-            finding["reason"] = finding["reason"] or "snapshot_damaged"
+    try:
+        finding["keys"] = _play_area(snapshot) if kind == "chaperone" else _keys(snapshot)
+    except (OSError, RuntimeError):
+        finding["reason"] = finding["reason"] or "snapshot_damaged"
     return finding
 
 
@@ -158,8 +169,8 @@ def _unclaimed(root: Path, holds: list[dict]) -> list[dict]:
     """Pending snapshots in a working folder that no hold names, such as after a forced release."""
     claimed = {Path(hold["snapshot"]) for hold in holds}
     kinds = {"settings": None, "chaperone": "chaperone", "chaperone/universe": "universe"}
-    if any(h["kind"] == "hmd" and h["state"] == "pending" and Path(h["folder"]) == root for h in holds):
-        del kinds["chaperone/universe"]  # `hmd off` puts the virtual headset's play area back too
+    read = {None: _keys, "chaperone": _play_area, "universe": chaperone.load_universe}
+    hmd = any(h["kind"] == "hmd" and h["state"] == "pending" and Path(h["folder"]) == root for h in holds)
     found = []
     for layout, kind in kinds.items():
         folder = root / "records" / layout
@@ -170,13 +181,17 @@ def _unclaimed(root: Path, holds: list[dict]) -> list[dict]:
         for name in sorted(names):
             if name.endswith(".json") and not name.endswith(".restored.json") and folder / name not in claimed:
                 label = next((k for k in ("hmd", "view", "sleep") if name.endswith(f"-{k}.json")), "settings")
-                keys = None
-                with suppress(OSError, ValueError, RuntimeError):  # damaged or not a file: the owner looks anyway
-                    if not kind and _exists(folder / name):
-                        keys = _keys(folder / name)
+                keys, damaged = None, False
+                try:
+                    keys = read[kind](folder / name) if _exists(folder / name) else None
+                except (OSError, ValueError, RuntimeError):
+                    damaged = True
+                covered = hmd and kind == "universe"  # `hmd off` puts it back too, if it can read the snapshot
+                if covered and not damaged:
+                    continue
                 found.append({"kind": kind or label, "label": None, "state": "pending", "folder": str(root),
-                              "snapshot": str(folder / name), "since": None, "keys": keys,
-                              "reason": "unclaimed_snapshot"})
+                              "snapshot": str(folder / name), "since": None, "keys": None if kind == "universe" else keys,
+                              "reason": "snapshot_damaged" if covered else "unclaimed_snapshot"})
     return found
 
 

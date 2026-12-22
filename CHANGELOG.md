@@ -95,6 +95,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `overlay --save` now exits 1 when it saved no image at all, and 4 when a PNG could not be written. `caption check --save` also exits 4 then. Previously both exited 0, and a PNG from an earlier run could be taken for the new one. If at least one image was saved, overlays without readable pixels still only show their error.
 
+- `caption check --view` now exits 4 when it did not save the VR View, and says why: the window is closed or minimized, or the image could not be read or written. Previously it exited 0 if the window was closed or minimized and the caption was shown, and an image from an earlier run could be taken for the new one. The result for the caption is now printed in every case.
+
 - `audio check ... -- COMMAND` now counts `--seconds` from the end of COMMAND, and its `seconds` output is how long it listened in all. Previously they counted from the start, so when COMMAND took most of the time, or more than all of it, a sound that followed it went unheard and `--expect silence` passed.
 
 - `audio check` now exits 2 before listening if `--threshold` is below -120 or is 0 or more. No sound exceeds 0 dBFS, so `--threshold 50` (a forgotten minus sign) with `--expect silence` passed whatever was playing. Below -120, silence counted as sound.

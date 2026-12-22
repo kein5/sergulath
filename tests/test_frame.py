@@ -243,5 +243,75 @@ class FrameIncompleteTest(unittest.TestCase):
         self.assertIn("python3: not found", err)
 
 
+class FrameLeftoverTest(unittest.TestCase):
+    """The images on the headset can show a room: say so when they could not be removed there."""
+
+    def setUp(self):
+        self.answers: dict[str, object] = {}
+        self.enterContext(mock.patch.object(frame.subprocess, "run", self.remote))
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / "shots"
+
+    def remote(self, args, **options):
+        """Answer one ssh or scp call; `self.answers` replaces the answer of a step."""
+        last = args[-1]
+        if args[0] == "scp":
+            step, reply = Path(last).name, _ok("")
+        elif last.startswith("mktemp"):
+            step, reply = "mktemp", _ok("/tmp/sergulath.probe\n")
+        elif last.startswith("rm -rf"):
+            step, reply = last, _ok("")
+        else:
+            state = FrameIncompleteTest.state
+            step, reply = "probe", FrameIncompleteTest.answer(state("a", True), state("b", True))
+        reply = self.answers.get(step, reply)
+        if reply == "no answer":
+            raise subprocess.TimeoutExpired(args, options["timeout"])
+        return reply
+
+    def save(self):
+        code, out, err = _run(["frame", "overlays", "--key", "a", "--key", "b", "--save", str(self.folder), "--format", "json"])
+        return code, [json.loads(line) for line in out.splitlines()], err
+
+    def test_a_folder_that_is_not_removed_is_named_and_the_images_still_count(self):
+        gone = subprocess.CompletedProcess(["ssh"], 255, "", "a banner\nssh: No route to host\n")
+        for reply, reason in [(gone, "exit 255: ssh: No route to host"), ("no answer", "no answer within 90 s")]:
+            with self.subTest(reason=reason):
+                self.answers = {"rm -rf /tmp/sergulath.probe": reply}
+                code, records, err = self.save()
+                self.assertEqual((code, [r["file"] for r in records]),
+                                 (output.OK, [str(self.folder / "a.png"), str(self.folder / "b.png")]))
+                self.assertEqual(len(err.splitlines()), 1)
+                self.assertIn("/tmp/sergulath.probe", err)
+                self.assertIn(reason, err)
+
+    def test_a_failed_probe_does_not_hide_the_folder_it_left(self):
+        failed = subprocess.CompletedProcess(["ssh"], 255, "", "offline\n")
+        self.answers = {"probe": failed, "rm -rf /tmp/sergulath.probe": failed}
+        code, records, err = self.save()
+        self.assertEqual((code, records), (output.FAILED, []))
+        self.assertIn("/tmp/sergulath.probe", err)
+        self.assertIn("probe failed on the headset: offline", err)
+
+    def test_nothing_is_said_about_a_folder_that_was_removed(self):
+        code, _, err = self.save()
+        self.assertEqual((code, err), (output.OK, ""))
+
+    def test_a_copy_without_an_answer_fails_that_image_only(self):
+        self.answers = {"a.png": "no answer"}
+        code, (first, second), err = self.save()
+        self.assertEqual((code, first["file"], second["file"]), (output.FAILED, None, str(self.folder / "b.png")))
+        self.assertIn("no answer within 90 s", first["copy_error"])
+        self.assertIn("could not copy these images from the headset: a (", err)
+
+    def test_a_headset_without_an_answer_is_told_without_the_ssh_arguments(self):
+        for step, start in [("mktemp", "ssh failed"), ("probe", "probe failed on the headset")]:
+            with self.subTest(step=step):
+                self.answers = {step: "no answer"}
+                code, records, err = self.save()
+                self.assertEqual((code, records), (output.FAILED, []))
+                self.assertIn(f"{start}: no answer within 90 s", err)
+                self.assertNotIn("BatchMode", err)
+
+
 if __name__ == "__main__":
     unittest.main()

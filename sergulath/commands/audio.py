@@ -42,7 +42,7 @@ def add_arguments(parser) -> None:
     listing = sub.add_parser("devices", help="list the devices")
     output.add_format(listing)
     check = sub.add_parser("check", help="listen to a device and measure it")
-    check.add_argument("--device", required=True, help="device name, or a part of it (on Linux also the sink's or source's own name)")
+    check.add_argument("--device", required=True, help="device name, or a part of it that fits only one device (on Linux also the sink's or source's own name)")
     check.add_argument("--seconds", type=float, default=5.0, help="finite non-negative seconds to listen, after COMMAND if there is one (default 5)")
     check.add_argument("--threshold", type=float, default=-50.0, help="dBFS a 20 ms frame must exceed (default -50)")
     check.add_argument("--min-active", type=int, default=300, help="ms above the threshold that count as sound (0 or more, default 300)")

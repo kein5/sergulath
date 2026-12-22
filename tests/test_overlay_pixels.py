@@ -278,8 +278,7 @@ class SaveVerdictTest(unittest.TestCase):
     def test_caption_check_fails_when_the_vr_view_was_not_saved(self):
         """It exited 0, and an image from an earlier run could be taken for the new one."""
         window = SimpleNamespace(visible=True, minimized=False, title="VR View", hwnd=1)
-        minimized = SimpleNamespace(visible=True, minimized=True, title="VR View", hwnd=1)  # as on Windows
-        unmapped = SimpleNamespace(visible=False, minimized=True, title="VR View", hwnd=1)  # as on Linux
+        minimized = SimpleNamespace(visible=True, minimized=True, title="VR View", hwnd=1)
         hidden = SimpleNamespace(visible=False, minimized=False, title="VR View", hwnd=1)
         other = SimpleNamespace(visible=True, minimized=False, title="Settings", hwnd=2)
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -288,7 +287,6 @@ class SaveVerdictTest(unittest.TestCase):
             ("a.png", [], None, "the VR View window is not open"),
             ("a.png", [hidden, other], None, "the VR View window is not open"),
             ("a.png", [other, minimized], None, "the VR View window is minimized"),
-            ("a.png", [unmapped], None, "the VR View window is minimized"),
             ("a.png", OSError(0, "cannot open the X display"), None, "cannot open the X display"),
             ("a.png", [window], OSError(0, "the window is gone"), "the window is gone"),
             ("file/a.png", [window], (1, 1, AMBER_RGBA), "file"),

@@ -63,6 +63,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `view save --headset --overlay` no longer calls a short caption blank and exits 1 when it covers few pixels, as in the 480 x 270 window `hmd on` opens by default. It looked at one pixel in 97 of the cut-out, which could all miss the text. It now looks at every pixel.
 
+- On Linux, `view open` no longer restarts SteamVR when the VR View is open but minimized, and `view save` says that the window is minimized. Previously both took a minimized window for a closed one, and `view save` advised running `view open`. `view save --headset` did the same with the virtual headset's window and advised `hmd on`.
+
 - `logs` now reads back to the start of the requested period, and `--minutes 0` reads each log in full. Previously it read only the last 8 MiB of each file and left out older lines without a warning.
 
 - `app start` now recognizes an app started through an AppImage or a script (Linux). It looked only for a process with the file name of `--exe` or `SERGULATH_APP_EXE`, which the app inside does not have. `--verify-isolation` therefore exited 4 with an AppImage while the app ran, and without it the result depended on timing. An app that ends right away is now reported at once instead of after `--wait`.

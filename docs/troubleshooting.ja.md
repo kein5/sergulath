@@ -26,7 +26,7 @@ sergulath steamvr wait       # ヘッドセットの接続かトラッキング�
 
 Linux では、先に Steam 自体が起動してサインインしている必要があります。Linux の SteamVR は Steam Linux Runtime の中で動き、compositor は Steam の起動サービス経由で立ち上がります。`vrstartup.sh` を直接起動しても動きません。
 
-SteamVR が起動しないときは、エラー（終了コード 4）が、Steam の `logs` フォルダーにある起動ログに出ていた原因を示します。Steam の起動サービスにつながらない（Steam が起動していないか、サインインしていない）、ヘッドセットが見つからない（`Hmd Not Found (108)`）、Linux の Wayland で compositor がヘッドセット用のディスプレイを DRM リースで受け取れない（`VRInitError_Compositor_CannotDRMLeaseDisplay`）のどれかです。どれでもないときは、読むべき `vrstartup.txt` の場所を示します。
+SteamVR が起動しないときは、エラー（終了コード 4）が、Steam の `logs` フォルダーにある起動ログに出ていた原因を示します。Steam の起動サービスにつながらない（Steam が起動していないか、サインインしていない）、ヘッドセットが見つからない（`Hmd Not Found (108)`）、Linux の Wayland で compositor がヘッドセット用のディスプレイを DRM リースで受け取れない（`VRInitError_Compositor_CannotDRMLeaseDisplay`）のどれかです。どれでもないときは、読むべき `vrstartup.txt` の場所を示します。SteamVR の設定を変えた後だった場合（`hmd on`、`view open`、`settings set --restart`）は、続く行に、その変更を元に戻すコマンドも出ます。
 
 ## 「ここでは使えない」と言われる（終了コード 1、`"status": "unsupported"`）
 

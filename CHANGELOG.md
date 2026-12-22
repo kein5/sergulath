@@ -55,6 +55,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - When another folder holds SteamVR, the refusal now names the command that undoes each change it holds, newest first, including `settings restore --snapshot FILE` for `settings set`. Previously it always listed `hmd off`, `view close` and `chaperone restore`, none of which undoes `settings set`.
 
+- A command that changed SteamVR and then failed or was interrupted now says that its change is not undone, and names the command that undoes it or points to `lock diagnose`. This covers `hmd on`, `view open` and `settings set --restart`. Previously they printed only the error.
+
 - A lease file that exists but cannot be read now stops `lock status`, `sleep status` and every command that needs the lease, with exit 4 and what to do next. Previously it counted as free, so another folder could overwrite it and lose the record of whose change was pending. `lock release --force` no longer deletes such a file. See [troubleshooting](docs/troubleshooting.md#another-command-refuses-to-run-the-pc-lock-exit-4).
 
 - `audio check` now exits 2 before looking up the device if `--save` has an empty path. Omit `--save` to check audio without writing a WAV file.

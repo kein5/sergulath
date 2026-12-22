@@ -209,6 +209,13 @@ class ViewScreenshotTest(unittest.TestCase):
             with self.subTest(writes=writes, before=before):
                 self.assertEqual(self.shoot(*writes, before=before), (output.NOT_MET, list(writes), said.format(missing)))
 
+    @unittest.skipIf(host.WINDOWS, "a dangling link stands in for a file that goes away while it is looked at")
+    def test_a_temporary_file_that_goes_away_does_not_end_the_wait(self):
+        with tempfile.TemporaryDirectory() as root:
+            link = lambda preview, vr: os.symlink("gone", vr + ".tmp")
+            client = SimpleNamespace(VRScreenshots=lambda: SimpleNamespace(takeStereoScreenshot=link))
+            self.assertEqual(screenshots.take_stereo(client, Path(root), "x", wait_s=0.1), ([], ["x_preview", "x_vr"]))
+
     def test_files_of_other_tools_are_not_reported(self):
         self.assertEqual(self.shoot("soak.csv", "x_preview.png", "x_vr.png"), (output.OK, ["x_preview.png", "x_vr.png"], ""))
         self.assertEqual(self.shoot("soak.csv")[:2], (output.NOT_MET, []))

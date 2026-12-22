@@ -79,6 +79,8 @@ If the lease file is there but cannot be read, `lock status`, `sleep status` and
 
 `frame overlays` returns `1` if none of the requested overlays were found or `--save` had no image to save, `3` if OpenVR initialization failed on the headset (`init_error`) and `4` if the overlay interface could not be obtained (`interface_error`), the probe stopped before it read every overlay (`unread`) or an image could not be copied back (`copy_error`).
 
+With `--save`, the images are first written to a temporary folder on the headset (`/tmp/sergulath.*`) and removed after they are copied. If the folder could not be removed, for example because the connection was lost, stderr names it and gives the reason. This alone does not change the exit code, which tells whether the overlays and images reached the PC. The folder may still hold images of what the headset showed. Remove it over SSH once the headset can be reached again.
+
 If you use a custom `suite run` case, check any `unsupported_when` rule that matches these diagnostics. The runner evaluates that rule only for exit `1`. With the default allowed codes, exits `3` and `4` fail the case and trigger any configured reset. Adding a code to the step’s `exit` list accepts that code, including other failures with the same code. It does not mark the step as unsupported.
 
 `sergulath frame` talks to a standalone headset over SSH and needs the setup in [docs/frame-setup.md](frame-setup.md): a dedicated key, the headset's address (`--host`; the default is the original author's Frame), and the key registered on the headset. Nothing is installed or changed on the headset by these commands.

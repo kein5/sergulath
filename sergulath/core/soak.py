@@ -104,6 +104,8 @@ class SoakSummary:
     growth_mb: float = 0.0
     slope_mb_per_hour: float = 0.0
     main_growth_mb: float = 0.0
+    warmup_samples: int = 0
+    evaluated_samples: int = 0
     overlay_failures: int = 0
     reason: str = ""
 
@@ -311,14 +313,15 @@ def evaluate_memory(
     """Check whether process-tree private memory stayed bounded after warmup.
 
     A slope violation requires at least `min_slope_growth_mb` of net post-warmup growth so a tiny
-    1-2 MiB fluctuation over a short run is not extrapolated into a false leak.
+    1-2 MiB fluctuation over a short run is not extrapolated into a false leak. When fewer than two
+    samples are left after warmup, all of them are judged.
     """
     alive_samples = [s for s in samples if s.alive]
     if not alive_samples:
         return MemoryReport(ok=False, reason="no alive samples")
     initial_mb = alive_samples[0].tree_private_mb
     post = [s for s in alive_samples if s.elapsed_s >= warmup_s]
-    if not post:
+    if len(post) < 2:  # one sample never grows: judge the warmup too
         post = alive_samples
     warmup_count = len(alive_samples) - len(post)
     baseline_mb = post[0].tree_private_mb
@@ -473,6 +476,8 @@ def run_soak(
         growth_mb=mem_report.growth_mb,
         slope_mb_per_hour=mem_report.slope_mb_per_hour,
         main_growth_mb=mem_report.main_growth_mb,
+        warmup_samples=mem_report.warmup_samples,
+        evaluated_samples=mem_report.evaluated_samples,
         overlay_failures=overlay_failures,
         reason="; ".join(reasons),
     )

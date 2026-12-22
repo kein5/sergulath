@@ -31,7 +31,9 @@ What it checks:
    set (`WorkingSetSize`) via Windows `K32GetProcessMemoryInfo`. Samples before `--warmup`
    (default 120 s) are excluded from the baseline. Fails if post-warmup net growth exceeds
    `--max-growth-mb` (default 100 MiB), or if the linear trend exceeds `--max-slope-mb-per-hour`
-   (default 120 MiB/h) alongside at least 16 MiB of net growth.
+   (default 120 MiB/h) alongside at least 16 MiB of net growth. If fewer than two samples are
+   left after the warmup, all samples are judged, because one sample cannot show growth. The
+   summary's `evaluated_samples` says how many were used.
 3. **Caption overlay continuity (`overlay_ok`)**: every `--overlay` key stays `found = true`,
    `visible = true`, and `alpha >= --min-alpha` in every sample. Pixel reads are omitted so the
    check works both on GPU-texture builds and while a real headset sits in standby.

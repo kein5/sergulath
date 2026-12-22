@@ -207,7 +207,10 @@ def run(args) -> int:
                         "SteamVR may open Room Setup (the play area went to the wrong universe)")
         output.emit(record, f"headset: {record['headset']}; universe {record['universe']}, "
                             f"calibration {record['calibration']}", args.format)
-        return output.OK if record["headset"] == "null" else output.FAILED
+        if record["headset"] != "null":
+            output.note("SteamVR does not use the virtual headset. To undo the change, run `sergulath hmd off` in this folder")
+            return output.FAILED
+        return output.OK
     if args.action == "off":
         undone, universes = switch_off()
         record = _headset()

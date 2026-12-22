@@ -26,7 +26,7 @@ sergulath steamvr wait       # wait until the headset is connected or tracking
 
 On Linux, Steam itself has to be running and signed in first: SteamVR for Linux runs inside the Steam Linux Runtime and its compositor starts through Steam's launcher service. Starting `vrstartup.sh` directly does not work.
 
-If SteamVR does not start, the error (exit 4) names the cause its startup logs in Steam's `logs` folder show: Steam's launcher service could not be reached (Steam is not running or not signed in), no headset was found (`Hmd Not Found (108)`), or, on Linux under Wayland, the compositor could not lease a display for the headset (`VRInitError_Compositor_CannotDRMLeaseDisplay`). Otherwise it gives the path of `vrstartup.txt` to read.
+If SteamVR does not start, the error (exit 4) names the cause its startup logs in Steam's `logs` folder show: Steam's launcher service could not be reached (Steam is not running or not signed in), no headset was found (`Hmd Not Found (108)`), or, on Linux under Wayland, the compositor could not lease a display for the headset (`VRInitError_Compositor_CannotDRMLeaseDisplay`). Otherwise it gives the path of `vrstartup.txt` to read. If the command had already changed SteamVR's settings (`hmd on`, `view open`, `settings set --restart`), a second line names the command that undoes the change.
 
 ## A command says it is not available here (exit 1, `"status": "unsupported"`)
 

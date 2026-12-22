@@ -2,6 +2,8 @@
 
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -63,12 +65,17 @@ class UndoAfterFailureTest(unittest.TestCase):
                     self.start.side_effect = error
                     err = self.fails(argv, said, undo, "not undone")
                     self.assertLess(err.index(said), err.index(undo))
+                    self.assertEqual("or add --restart" in err, argv == SET)
                     self.undo(err)
 
     def test_a_virtual_headset_that_did_not_come_up_names_the_undo(self):
         self.start.side_effect = None
         self.headset = {**self.headset, "headset": None}
         self.undo(self.fails(["hmd", "on"], "`sergulath hmd off`"))
+        with mock.patch.object(hmd, "_headset", side_effect=steamvr.SteamVRNotRunning("gone")):  # it quit at once
+            code, _, err = _run(["hmd", "on"])
+        self.assertEqual(code, output.STEAMVR_NOT_RUNNING)
+        self.undo(err)
 
     def test_a_driver_that_must_be_checked_first_is_not_skipped(self):
         """After Ctrl+C the driver was not handed over, so `hmd off` would leave SteamVR stopped."""
@@ -92,8 +99,14 @@ class UndoAfterFailureTest(unittest.TestCase):
         self.assertNotIn("undo", self.fails(["hmd", "off"], "no start"))  # restored; only the start failed
 
     def test_a_child_command_leaves_the_undo_to_its_parent(self):
-        with lock.steamvr("suite run"):
-            self.assertNotIn("undo", self.fails(["view", "open"], "no start"))
+        parent = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+        self.addCleanup(parent.communicate)
+        lock.lease_file().parent.mkdir()
+        lock.lease_file().write_text(json.dumps({
+            "owner": lock.owner(), "command": "hmd run", "since": "t", "holds": [], "pids": [parent.pid],
+            "starts": {str(parent.pid): lock._process(parent.pid)[1]}}))
+        self.assertNotIn("undo", self.fails(["view", "open"], "no start"))
+        self.assertEqual(len(lock.live(lock.read())["holds"]), 1)
 
     def test_the_original_error_survives_a_lease_that_cannot_be_read(self):
         def start(*_):

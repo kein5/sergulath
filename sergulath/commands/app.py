@@ -6,7 +6,8 @@
                                    declaration, use ASTAROT defaults unless isolation is required.
                                    Only ASTAROT is tested. The app may ignore the variables.
                                    --fresh writes ASTAROT config.json from [app.check_settings]
-                                   plus any --set KEY=VALUE overrides. Wait for the main process.
+                                   plus any --set KEY=VALUE overrides. Wait for the main process,
+                                   also when an AppImage or a script starts it.
   app stop                         End every process of the app, with its WebView2 children.
   app type --field NAME --text TEXT [--then BUTTON ...]
                                    Set a field's text (such as the message box), then press buttons.
@@ -250,6 +251,13 @@ def _isolation_evidence(folder: Path) -> bool:
         return False
 
 
+def _is_up(pid: int, names: list[str]) -> bool:
+    """Whether the program started as `pid` runs under one of `names`, itself or below it: an AppImage
+    is replaced by the app inside it, and a script by the app or keeps it as a child."""
+    family = host.tree(pid, host.parent_map()) or [pid]  # no parents on Windows
+    return any(found in family for name in names for found in pids(name))
+
+
 def _start(args) -> int:
     profile = profiles.load(args.profile)
     info = profile.get("app")
@@ -320,13 +328,13 @@ def _start(args) -> int:
             return output.OK
     started = host.spawn([str(exe)], cwd=str(exe.parent), env=env)
     deadline = time.monotonic() + args.wait
-    while time.monotonic() < deadline and started.pid not in pids(target_process):
+    names = [target_process, *app_core.process_names(info)]
+    while not (running := _is_up(started.pid, names)) and started.poll() is None and time.monotonic() < deadline:
         time.sleep(0.3)
-    running = started.pid in pids(target_process)
     if args.verify_isolation:
-        while running and not _isolation_evidence(folder) and time.monotonic() < deadline:
+        while not _isolation_evidence(folder) and started.poll() is None and time.monotonic() < deadline:
             time.sleep(0.2)
-            running = started.pid in pids(target_process)
+        running = _is_up(started.pid, names)
         isolation["verified"] = running and _isolation_evidence(folder)
         if not isolation["verified"]:
             output.note("could not confirm ASTAROT settings use from fresh startup and process logs")

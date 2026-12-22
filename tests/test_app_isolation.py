@@ -159,6 +159,59 @@ class AppIsolation(unittest.TestCase):
         self.assertEqual(self.start(*self.directory, "--fresh")[0], 4)
         self.assertFalse((self.folder / "config.json").exists())
 
+    def launch(self, *moments, wait="60", flags=()):
+        """Start through `probe.AppImage`. Each moment is the process table ({name: pid}), the parents
+        ({pid: parent}) and whether the app has written its logs. Sleeping moves on to the next one."""
+        self.profile.write_text(APP + DECLARATION)
+        image = self.exe.with_name("probe.AppImage")
+        image.touch()
+        now = iter(moments)
+        table, parents, logs = next(now)
+
+        def forward(seconds):
+            nonlocal table, parents, logs
+            table, parents, logs = next(now)
+            self.spawn.return_value.poll.return_value = None if 42 in parents else 1
+            if logs:
+                folder = Path(self.spawn.call_args.kwargs["env"]["ASTAROT_CONFIG_DIR"], "logs")
+                folder.mkdir(exist_ok=True)
+                (folder / "startup.log").write_text("ASTAROT startup began")
+                (folder / "process.log").write_text("core")
+
+        self.spawn.return_value.poll.return_value = None if 42 in parents else 1
+        self.pids.side_effect = lambda name: [table[name]] if name in table else []
+        with patch.object(host, "parent_map", lambda: parents), patch("sergulath.commands.app.time.sleep", forward):
+            code, out = self.start(*self.directory, "--exe", str(image), "--wait", wait, "--format", "json", *flags)
+        return code, json.loads(out)["started"]
+
+    def test_an_appimage_or_script_that_runs_the_app_counts_as_started(self):
+        alone, with_child = {42: 1}, {42: 1, 43: 42, 44: 43}
+        image, shell, app = {"probe.AppImage": 42}, {"bash": 42}, {"test.exe": 42}
+        for name, moments in {
+            "still the AppImage": [(image, alone, False)],
+            "already the app": [(app, alone, False)],
+            "a script first": [(shell, alone, False), (app, alone, False)],
+            "the app below a script": [(shell, alone, False), ({"bash": 42, "test.exe": 44}, with_child, False)],
+        }.items():
+            with self.subTest(name=name):
+                self.assertEqual(self.launch(*moments), (0, True))
+
+    def test_another_copy_of_the_app_does_not_count_as_started(self):
+        elsewhere = ({"bash": 42, "test.exe": 99}, {42: 1, 99: 1}, False)
+        self.assertEqual(self.launch(elsewhere, wait="0"), (4, False))
+
+    def test_an_app_that_has_ended_is_not_waited_for(self):
+        self.assertEqual(self.launch(({}, {}, False)), (4, False))  # sleeping would run out of moments
+        self.assertEqual(self.launch(({"bash": 42}, {42: 1}, False), ({}, {}, False)), (4, False))
+
+    def test_verify_waits_for_the_logs_while_an_appimage_turns_into_the_app(self):
+        flags = ("--fresh", "--require-isolation", "--verify-isolation")
+        alone = {42: 1}
+        start = [({"probe.AppImage": 42}, alone, False), ({"bash": 42}, alone, False), ({"test.exe": 42}, alone, False)]
+        self.assertEqual(self.launch(*start, ({"test.exe": 42}, alone, True), flags=flags), (0, True))
+        self.assertEqual(self.launch(*start, ({}, {}, False), flags=flags), (4, False))
+        self.assertEqual(self.launch(*start, ({}, {}, True), flags=flags), (4, False))  # it wrote them and ended
+
     def test_space_only_executable_is_a_usage_error_on_windows(self):
         self.profile.write_text(APP)
         self.enterContext(chdir(self.exe.parent))

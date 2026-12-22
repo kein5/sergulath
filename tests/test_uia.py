@@ -202,7 +202,11 @@ class Control:
     def get_state_set(self): return SimpleNamespace(contains=self.states.__contains__)
     def get_action_iface(self): return self
     def get_n_actions(self): return 1
+    def get_editable_text_iface(self): return self if "writable" in self.name else None
+    def set_text_contents(self, text): return True
     def do_action(self, index):
+        if "refusing" in self.name:
+            return False
         if "SENSITIVE" in self.states:
             with open(os.environ["FAKE_PRESSED"], "a") as pressed:
                 print(self.name, file=pressed)
@@ -212,6 +216,8 @@ class Control:
 kinds = ("PUSH_BUTTON", "TOGGLE_BUTTON", "CHECK_BOX", "RADIO_BUTTON", "PAGE_TAB", "UNKNOWN")
 controls = [Control(kind, kind + " on", "SENSITIVE") for kind in kinds] + [Control(kind, kind + " off") for kind in kinds]
 controls.append(Control("RADIO_BUTTON", "chosen off", "CHECKED"))
+controls += [Control("ENTRY", name, "SENSITIVE", "EDITABLE") for name in ("writable field", "web field")]
+controls += [Control(kind, "refusing " + kind, "SENSITIVE") for kind in ("UNKNOWN", "PUSH_BUTTON")]
 app = Control("FRAME", "app", children=[Control("FRAME", "App", children=controls)])
 get_desktop = lambda index: Control("FRAME", "desktop", children=[app])
 """
@@ -261,6 +267,24 @@ class AtspiScriptTest(unittest.TestCase):
         self.assertEqual((result["ok"], result["steps"][0]["done"]), (True, "found"))
         result, pressed = self._press("chosen off")
         self.assertEqual((result["ok"], result["steps"][0]["done"], pressed), (True, "already selected", []))
+
+
+    def test_a_web_field_says_why_its_text_cannot_be_set(self):
+        """WebKitGTK offers no editable text for a page's fields; `no value pattern` alone did not tell that."""
+        result, _ = self._press("web field", value="hello")
+        step, = result["steps"]
+        self.assertEqual((result["ok"], step["ok"], step["done"]), (False, False, "no value pattern"))
+        self.assertIn("WebKitGTK", step["reason"])
+        result, _ = self._press("writable field", value="hello")
+        self.assertEqual(result, {"ok": True, "steps": [{"name": "writable field", "ok": True, "done": "set", "window": "main"}]})
+
+    def test_a_fold_that_was_not_pressed_says_when_it_can_be(self):
+        result, _ = self._press("refusing UNKNOWN")
+        step, = result["steps"]
+        self.assertEqual((result["ok"], step["ok"], step["done"]), (False, False, "no usable pattern"))
+        self.assertIn("click handler", step["reason"])
+        result, _ = self._press("refusing PUSH_BUTTON")  # nothing is known about why a button refuses
+        self.assertEqual(result["steps"], [{"name": "refusing PUSH_BUTTON", "ok": False, "done": "no usable pattern", "window": "main"}])
 
 
 class AppTypeThenTest(unittest.TestCase):

@@ -71,6 +71,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `app press`, and the other commands that press the app's buttons, now fail on Linux when a control is disabled, and say `disabled`. GTK 3 answers that the press was done although nothing happens, so `app press` exited 0. A web page's disabled control already failed, with `no usable pattern` as the reason.
 
+- `app type` and `app press` now say on Linux why they cannot use a web page's control (`reason` in the step). WebKitGTK gives a page's text fields no way to set their text, and presses a `<summary>` only if it has a click handler of its own or `role=button`. The README said that both work.
+
 - Commands now work in the folder of an unpacked Linux ASTAROT. Previously `astarot`, the default for `--profile`, meant the executable of that name there, and they failed because it is not TOML. A profile file named `astarot` is still read, and `./astarot` still means the file.
 
 - `controller button` no longer reports a press as done when the virtual controller is not connected. No app got the press, and `--state down` stayed held until the controller was connected later. It now exits 4 and says how to connect; `--state up` still works without a controller. `controller pose` no longer takes a real controller's pose for the virtual one: when a real controller has that hand, it exits 1.

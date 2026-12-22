@@ -5,7 +5,7 @@ import json
 import tempfile
 import unittest
 from contextlib import nullcontext
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -219,6 +219,23 @@ class LogCommandTest(unittest.TestCase):
         code, out, _ = _run(["logs", "--source", "vrserver", "--minutes", "0", "--format", "json"])
         self.assertEqual(code, 0)
         self.assertEqual([json.loads(line)["text"] for line in out.splitlines()], ["first", "second"])
+
+    def test_a_large_log_is_read_back_to_the_start_of_the_requested_period(self):
+        now = datetime.now().astimezone(timezone.utc)
+
+        def line(hours_ago, text):
+            return f"{now - timedelta(hours=hours_ago):%Y-%m-%d %H:%M:%S},000 UTC {text}\n"
+
+        filler = "".join(line(1, "filler " + "x" * 1000) for _ in range(9000))
+        (self.root / "vrserver.txt").write_text(line(9, "oldest") + line(3, "early") + filler + line(0.1, "late"),
+                                                encoding="utf-8")
+        self.assertGreater((self.root / "vrserver.txt").stat().st_size, 8 * 1024 * 1024)
+        for minutes, expected in (("0", ["oldest", "early", "late"]), ("240", ["early", "late"]), ("30", ["late"])):
+            with self.subTest(minutes=minutes):
+                code, out, err = _run(["logs", "--source", "vrserver", "--minutes", minutes, "--format", "json"])
+                self.assertEqual((code, err), (0, ""))
+                texts = [json.loads(record)["text"] for record in out.splitlines()]
+                self.assertEqual([text for text in texts if not text.startswith("filler")], expected)
 
     def test_missing_primary_app_log_uses_legacy_path(self):
         profile = {"app": {"log": "new", "legacy_log": ["older", "legacy"]}}

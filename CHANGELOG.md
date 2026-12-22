@@ -43,6 +43,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `controller pose` now exits 2 before connecting to SteamVR if any `--position` coordinate is non-finite.
 
+- `logs` now reads back to the start of the requested period, and `--minutes 0` reads each log in full. Previously it read only the last 8 MiB of each file and left out older lines without a warning.
+
 - `tts serve --wav ""` now exits 2 before starting the server. Omit `--wav` to serve a tone.
 
 - `audio check` now exits 2 before looking up the device if `--save` has an empty path. Omit `--save` to check audio without writing a WAV file.

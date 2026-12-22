@@ -12,6 +12,8 @@ PipeWire through pactl and parec).
                                          1 when not. A COMMAND after -- runs once listening
                                          has begun (to make the sound being checked). If it
                                          fails, so does the check (exit 4), whatever was heard.
+                                         On Linux it also exits 4 if the recording stopped before
+                                         SECONDS were heard, such as when the device went away.
 
 A playback device (such as a virtual cable's input, "CABLE Input") is read through its loopback,
 which needs no microphone permission. A recording device ("CABLE Output", a microphone) is

@@ -73,6 +73,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `overlay --save` now exits 1 when it saved no image at all, and 4 when a PNG could not be written. `caption check --save` also exits 4 then. Previously both exited 0, and a PNG from an earlier run could be taken for the new one. If at least one image was saved, overlays without readable pixels still only show their error.
 
+- `audio check` on Linux now exits 4 if the recording stopped before `--seconds` were heard, such as when the device was removed or the sound server restarted, and says how much was heard. Previously the missing time counted as silence, so `--expect silence` passed.
+
 - `upgrade check` no longer passes without reading the updated version. It took the expected version (from `--expect-version` or the update channel) for the one it could not read, and reported it as `to_version`. It now fails and leaves `to_version` empty. For a local package without version information, use `--allow-same-version` without `--expect-version`.
 
 - `audio check ... -- COMMAND` now exits 4 and says why when COMMAND fails. Previously the failure was dropped, so `--expect silence` passed although nothing had been sent to the app.

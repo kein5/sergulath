@@ -272,6 +272,24 @@ class BackendTest(unittest.TestCase):
                 self.assertTrue(proc.stderr.closed)
                 self.assertIsNotNone(proc.returncode)
 
+    def test_a_recording_that_stops_early_is_not_silence(self):
+        """parec delivers silence too, so missing audio was never heard. The rate gives 40 bytes for 0.02 s."""
+        device = audio.Device(1, "Cable", "output", 1, 1000, "cable.monitor")
+        write = "import sys, time; sys.stdout.buffer.write(bytes(38)); sys.stdout.flush(); "
+        for name, script, reason in (("dies", write + "sys.exit('banner\\nConnection terminated')", ": banner; Connection terminated$"),
+                                     ("ends", write, "$"), ("stalls", write + "time.sleep(60)", "$")):
+            with self.subTest(name):
+                proc = self.enterContext(subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+                # Once the first data is there, do not wait long for the rest from one that stalls.
+                during = mock.Mock(side_effect=lambda: setattr(audio, "LATE_S", 0.1) if name == "stalls" else None)
+                with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
+                        mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
+                        mock.patch.object(audio, "LATE_S", 5.0), mock.patch.object(subprocess, "Popen", return_value=proc), \
+                        self.assertRaisesRegex(RuntimeError, r"cable\.monitor stopped after 0\.019 of 0\.02 s" + reason):
+                    audio.check(device, 0.02, during=during)
+                during.assert_called_once_with()
+                self.assertIsNotNone(proc.returncode)
+
     def test_pactl_failure_reports_the_source_and_stderr(self):
         with mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
                 mock.patch.object(audio, "_pulse_tool", return_value="pactl"), mock.patch.object(subprocess, "run") as run:

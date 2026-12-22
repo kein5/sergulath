@@ -196,7 +196,8 @@ def _save(args) -> int:
         output.note("the VR View window is not open; run `sergulath view open`")
         return output.NOT_MET
     if window.minimized:
-        output.note("the VR View window is minimized; restore it first")
+        name = "the virtual headset's window" if args.headset else "the VR View window"
+        output.note(f"{name} is minimized; restore it first")
         return output.NOT_MET
     if args.overlay:
         return _save_overlay(args, window)

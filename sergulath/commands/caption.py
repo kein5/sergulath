@@ -88,10 +88,10 @@ def _save_view(file: str) -> dict:
     """Save the VR View as `file`. When that did not work, `file` is None and `error` says why."""
     try:
         window = next((w for w in window_capture.windows("vrmonitor.exe")
-                       if (w.visible or w.minimized) and w.title in ("VR View", "VRビュー")), None)
+                       if w.visible and w.title in ("VR View", "VRビュー")), None)
         if window is None:
             return {"file": None, "error": "the VR View window is not open"}
-        if window.minimized:  # Linux does not count it as visible
+        if window.minimized:
             return {"file": None, "error": "the VR View window is minimized"}
         width, height, rgba = window_capture.capture_client(window.hwnd)
         Path(file).parent.mkdir(parents=True, exist_ok=True)

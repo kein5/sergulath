@@ -41,7 +41,7 @@ class Window:
     pid: int
     process: str
     title: str
-    visible: bool
+    visible: bool  # also when minimized, as Windows has it
     minimized: bool
 
 
@@ -291,7 +291,7 @@ def _x11_windows() -> list[Window]:
                 path = host.process_path(pid)
                 names[pid] = host.normalize(path.name) if path else ""
             found.append(Window(int(window), int(pid), names.get(pid, ""), title or "",
-                                bool(attrs and attrs.map_state == _X_IS_VIEWABLE), minimized))
+                                bool(attrs and (attrs.map_state == _X_IS_VIEWABLE or minimized)), minimized))
 
         for top in x.children(x.lib.XDefaultRootWindow(x.display)):
             visit(top, 1)

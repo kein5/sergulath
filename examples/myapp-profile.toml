@@ -5,10 +5,12 @@
 #   sergulath overlay --profile ./myapp-profile.toml
 #   sergulath app --profile ./myapp-profile.toml status
 #   sergulath profiles check --profile ./myapp-profile.toml --for overlay
+#   sergulath profiles check --profile ./myapp-profile.toml --for overlay-press
 #   sergulath profiles check --profile ./myapp-profile.toml --for app-status
 #   sergulath profiles check --profile ./myapp-profile.toml --for caption-sample --lang en --line one
 #
 # Listing overlays only needs [overlays]. For caption-sample, uncomment [ui.en] and its labels.
+# For overlay-press, uncomment [buttons.MYAPP0] and its [target_versions.MYAPP0].
 # The optional sections further down unlock more commands; delete the ones
 # your app does not have. See docs/profiles.md for the full schema.
 

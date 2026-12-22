@@ -35,11 +35,13 @@ sergulath watch --profile ./myapp.toml --overlay MYAPP0 --count 10 --interval 1
 
 ```sh
 sergulath profiles check --profile ./myapp.toml --for overlay
+sergulath profiles check --profile ./myapp.toml --for overlay-press
 sergulath profiles check --profile astarot --for app-status --format json
 sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en --line one
 ```
 
 - `overlay` は通常の一覧用に、キーと説明（文字列）が1組以上ある `[overlays]` を確認します。
+- `overlay-press` は `overlay press --button` が読む項目を確認します。ボタンが1つ以上あり、座標がすべて 0 から 1 の `[u, v]` で、矩形がすべて同じ名前のボタンの座標を囲んでいる必要があります。対応するボタンのない矩形は実行時に無視されるため、ボタンの欠落として表示します。`laser.pitch_up_deg` は書く場合は有限の数値、`[holders]` の値は `left` か `right` です。`overlay press --at` にはボタンの記載は要りません。
 - `app-status` は `app.process` と、環境変数 `SERGULATH_APP_EXE` で指定していない場合は `app.exe` を確認します。
 - `caption-sample` は `app.process`、`app.main_window_title` と、指定言語の開始・停止両方の名前を確認します。既定は `--lang ja --line one` です。`tab_one` と `tab_multi` は選んだ方だけが必要です。`back` は必須、`close_settings` は任意です。`[captions]` は不要です。メイン画面が隠れていると、再表示には開始時に `SERGULATH_APP_EXE`、停止時に同変数か `app.exe` が必要です。
 

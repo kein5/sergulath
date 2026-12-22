@@ -35,11 +35,13 @@ A `--profile` value that names an existing file is read as that file; anything e
 
 ```sh
 sergulath profiles check --profile ./myapp.toml --for overlay
+sergulath profiles check --profile ./myapp.toml --for overlay-press
 sergulath profiles check --profile astarot --for app-status --format json
 sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en --line one
 ```
 
 - `overlay` checks for at least one key and string description in `[overlays]` for the default listing.
+- `overlay-press` checks the fields behind `overlay press --button`. It needs at least one button, every point as `[u, v]` from 0 to 1, and every rectangle around the point of the same name. A rectangle without a matching button shows up as a missing button, because the press would ignore it. If present, `laser.pitch_up_deg` must be a finite number and each `[holders]` value must be `left` or `right`. `overlay press --at` needs no buttons.
 - `app-status` checks `app.process` and, unless `SERGULATH_APP_EXE` overrides it, `app.exe`.
 - `caption-sample` checks `app.process`, `app.main_window_title` and the selected language's labels for both start and stop. Defaults are `--lang ja --line one`. Only the selected tab (`tab_one` or `tab_multi`) is required. Stop needs `back`, while `close_settings` is optional. You can omit `[captions]`. If the main window is hidden, bringing it back requires `SERGULATH_APP_EXE` on start and either that variable or `app.exe` on stop.
 

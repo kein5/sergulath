@@ -141,7 +141,7 @@ class ProfileTest(unittest.TestCase):
     def test_measurement_versions_use_platform_overrides_for_all_targets(self):
         profile = {"buttons": {"linux": {"A": {"go": [0.5, 0.5]}}},
                    "target_versions": {"A": "wrong type", "windows": {"A": {"buttons": "1"}}}}
-        for target in ("overlay", "app-status", "caption-sample"):
+        for target in ("overlay", "overlay-press", "app-status", "caption-sample"):
             with self.subTest(target=target):
                 items = requirements(profiles.for_platform(profile, "linux"), target)
                 self.assertEqual([i["path"] for i in items if i["status"] == "invalid"], ["target_versions.A"])
@@ -174,7 +174,7 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual({i["path"]: i["status"] for i in items},
                          {"target_versions.A.buttons": "ok", "buttons.A.go": "ok"})
 
-    def test_overlay_press_reports_each_value_the_press_would_reject_or_ignore(self):
+    def test_overlay_press_reports_malformed_values_and_unmatched_rectangles(self):
         def problems(**changes):
             profile = {"target_versions": {"A": {"buttons": "1", "button_bounds": "1"}},
                        "buttons": {"A": {"go": [0.5, 0.5]}}, "button_bounds": {"A": {"go": [0.4, 0.4, 0.6, 0.6]}},

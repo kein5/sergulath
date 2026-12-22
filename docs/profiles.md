@@ -27,7 +27,7 @@ With `watch --profile`, each sample reads the current `[overlays]` keys in profi
 
 An empty selection exits with 1 before sampling. A selected overlay that SteamVR cannot find still gets a record (`found: false` in JSON). The CSV contains device rows only. Point `--csv` at a different file from the profile. If both refer to the same file, `watch` exits with 2 to protect the profile.
 
-A `--profile` value that names an existing file is read as that file; anything else is looked up as a bundled profile name. `sergulath profiles` lists only the bundled profiles. Use the spelling shown there (for example `astarot`). A case variant such as `ASTAROT` only works if the bundled resource store resolves it.
+A `--profile` value that names an existing file is read as that file; anything else is looked up as a bundled profile name. The exception is a program with the name of a bundled profile, such as the executable `astarot` in the folder of an unpacked Linux ASTAROT: there, `astarot` still means the bundled profile. `sergulath profiles` lists only the bundled profiles. Use the spelling shown there (for example `astarot`). A case variant such as `ASTAROT` only works if the bundled resource store resolves it.
 
 ## Check a profile before use
 

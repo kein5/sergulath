@@ -8,7 +8,8 @@ each named OpenVR overlay (found, visible, alpha) at a fixed interval.
 Pass criteria:
 - The initial PID stays alive across every sample (no crash or restart).
 - Post-warmup process-tree private memory growth stays within --max-growth-mb, and its linear
-  trend stays within --max-slope-mb-per-hour (when net growth is at least 16 MiB).
+  trend stays within --max-slope-mb-per-hour (when net growth is at least 16 MiB). A run that
+  leaves fewer than two samples after --warmup is judged on all of them.
 - Every --overlay key stays found, visible, and at alpha >= --min-alpha in every sample.
 
 Exit codes: 0 passed, 1 app not running or a check failed, 2 usage error, 3 SteamVR is not
@@ -37,7 +38,7 @@ def add_arguments(parser) -> None:
     parser.add_argument("--duration", type=float, default=1800.0, help="total seconds to run (default 1800: 30 minutes)")
     parser.add_argument("--interval", type=float, default=60.0, help="seconds between samples (default 60)")
     parser.add_argument("--warmup", type=float, default=120.0,
-                        help="seconds before the memory baseline (default 120)")
+                        help="seconds before the memory baseline (default 120); ignored if fewer than two samples follow")
     parser.add_argument("--max-growth-mb", type=float, default=100.0,
                         help="maximum allowed post-warmup private memory growth in MiB (default 100)")
     parser.add_argument("--max-slope-mb-per-hour", type=float, default=120.0,
@@ -70,7 +71,8 @@ def _format_summary(summary: soak_core.SoakSummary) -> str:
     text = (
         f"soak {verdict}: pid={summary.pid} samples={summary.samples} elapsed={summary.elapsed_s:.0f}s "
         f"alive={summary.alive} private={summary.baseline_mb:.1f}->{summary.final_mb:.1f} MiB "
-        f"(growth {summary.growth_mb:+.1f} MiB, slope {summary.slope_mb_per_hour:+.1f} MiB/h, peak {summary.peak_mb:.1f} MiB) "
+        f"(growth {summary.growth_mb:+.1f} MiB, slope {summary.slope_mb_per_hour:+.1f} MiB/h, peak {summary.peak_mb:.1f} MiB; "
+        f"memory judged on {summary.evaluated_samples} of {summary.samples} samples) "
         f"overlay_ok={summary.overlay_ok}"
     )
     if summary.reason:

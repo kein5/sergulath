@@ -57,6 +57,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `tts serve --wav ""` now exits 2 before starting the server. Omit `--wav` to serve a tone.
 
+- `soak` no longer passes the memory check without comparing anything. When only one sample was left after `--warmup`, as with `--duration 120` and the defaults, any leak passed. Now all samples are judged then, and the summary says how many were used.
+
 - `audio check ... -- COMMAND` now exits 4 and says why when COMMAND fails. Previously the failure was dropped, so `--expect silence` passed although nothing had been sent to the app.
 
 - When another folder holds SteamVR, the refusal now names the command that undoes each change it holds, newest first, including `settings restore --snapshot FILE` for `settings set`. Previously it always listed `hmd off`, `view close` and `chaperone restore`, none of which undoes `settings set`.

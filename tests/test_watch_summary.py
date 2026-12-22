@@ -1,6 +1,7 @@
 """Offline watch summaries from synthetic JSON Lines."""
 
 import contextlib
+import csv
 import json
 import tempfile
 import unittest
@@ -8,8 +9,8 @@ from pathlib import Path
 from unittest import mock
 
 from sergulath import output
-from sergulath.core import host, steamvr
-from tests.test_cli import _run
+from sergulath.core import frame, host, overlay, steamvr, watch
+from tests.test_cli import _fake_client, _run
 
 
 def _row(number, source="steamvr", **fields):
@@ -102,7 +103,7 @@ class WatchSummaryTest(unittest.TestCase):
                     self.assertEqual((code, out), (output.USAGE, ""))
                     self.assertIn("line 2", err)
 
-    def test_empty_device_round_uses_watch_placeholder(self):
+    def test_older_recording_of_a_round_without_devices_still_reads(self):
         self.record(dict(source="frame", sample=0, time="", error="unreachable"),
                     dict(source="overlay", sample=0, time="", key="app"))
         code, out, _ = _run(["watch", "--format", "json", *self.args[1:]])
@@ -315,3 +316,82 @@ class WatchSummaryTest(unittest.TestCase):
                 for path, code in cases:
                     with self.subTest(windows=windows, path=path), mock.patch.object(host, "WINDOWS", windows):
                         self.assertEqual(_run(["watch", "summary", "--input", path])[0], code)
+
+
+class RoundWithoutDevicesTest(unittest.TestCase):
+    """What `watch` records while SteamVR lists no headset and no controller, and what the summary makes of it."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def watch(self, present, *options):
+        """Run `watch` for one round per flag in `present`: whether the headset is there."""
+        def devices(openvr, n):
+            return [watch.DeviceSample(f"t{n}", n, 0, "hmd", "-", True, True, "running_ok", "idle")] if present[n] else []
+
+        def missing(openvr, keys, *, read_placement):
+            return [overlay.OverlayState(key, False) for key in keys]
+
+        with mock.patch.object(steamvr, "background_client", _fake_client), \
+                mock.patch.object(watch, "sample_devices", devices), \
+                mock.patch.object(overlay, "capture", missing), \
+                mock.patch.object(frame, "overlay_states", side_effect=RuntimeError("ssh failed")):
+            code, out, err = _run(["watch", "--count", str(len(present)), "--interval", "0", *options])
+        self.assertEqual((code, err), (output.OK, ""))
+        return out
+
+    def summary(self, recording):
+        path = self.folder / "watch.jsonl"
+        path.write_text(recording, encoding="utf-8")
+        code, out, err = _run(["watch", "summary", "--input", str(path), "--format", "json"])
+        self.assertEqual(err, "")
+        totals = json.loads(out.splitlines()[-1])
+        return code, totals["hmd_samples"], totals["missing_hmd"], totals["frame_errors"]
+
+    def test_rounds_after_the_headset_went_count_as_missing(self):
+        for options, frame_errors in [([], 0), (["--overlay", "A"], 0), (["--frame"], 5)]:
+            with self.subTest(options=options):
+                recording = self.watch([True, True, False, False, False], *options, "--format", "json")
+                self.assertEqual(self.summary(recording), (output.OK, 2, 3, frame_errors))
+
+    def test_a_watch_that_never_saw_a_device_counts_every_round(self):
+        recording = self.watch([False] * 3, "--frame", "--format", "json")
+        self.assertEqual(self.summary(recording), (output.NOT_MET, 0, 3, 3))
+
+    def test_each_json_row_has_its_rounds_number_and_time(self):
+        recording = self.watch([True, False, False], "--overlay", "A", "--frame", "--format", "json")
+        rows = [json.loads(line) for line in recording.splitlines()]
+        self.assertEqual([(row["sample"], row["source"]) for row in rows], [
+            (0, "steamvr"), (0, "overlay"), (0, "frame"),
+            (1, "no_devices"), (1, "overlay"), (1, "frame"),
+            (2, "no_devices"), (2, "overlay"), (2, "frame")])
+        self.assertTrue(all(row["time"] for row in rows), rows)
+        self.assertEqual(len({row["time"] for row in rows if row["sample"] == 1}), 1)
+
+    def test_each_text_line_starts_with_the_time(self):
+        first, second = self.watch([True, False]).splitlines()
+        self.assertTrue(first.startswith("t0 hmd#0 "), first)
+        self.assertRegex(second, r"^\d{4}-\d\d-\d\dT\S+ no headset or controllers$")
+
+    def test_the_csv_keeps_the_round_with_empty_device_fields(self):
+        path = self.folder / "watch.csv"
+        self.watch([True, False], "--csv", str(path))
+        with path.open(newline="", encoding="utf-8") as f:
+            first, second = csv.DictReader(f)
+        self.assertEqual((first["sample"], first["class"]), ("0", "hmd"))
+        self.assertEqual(second.pop("sample"), "1")
+        self.assertTrue(second.pop("time"))
+        self.assertEqual(set(second.values()), {""})
+
+    def test_a_round_without_devices_needs_its_number_and_time(self):
+        good = dict(source="no_devices", sample=1, time="t1")
+        self.assertEqual(self.summary(json.dumps(good)), (output.NOT_MET, 0, 2, 0))
+        for change in [dict(time=""), dict(sample=0, time=""), dict(time=None), dict(sample=-1), dict(sample="1")]:
+            with self.subTest(change=change):
+                path = self.folder / "bad.jsonl"
+                path.write_text(json.dumps(good | change), encoding="utf-8")
+                code, out, err = _run(["watch", "summary", "--input", str(path)])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("line 1", err)

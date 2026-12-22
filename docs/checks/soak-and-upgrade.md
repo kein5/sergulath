@@ -93,10 +93,13 @@ What `upgrade check` does:
      `setup.exe /S /UPDATE /NS /D=<sandbox>` (silent, no shortcuts, no extra offers), aborts if
      UAC elevation is required, and always restores the HKCU registry keys in `finally` (ground
      rule 2).
-5. **Verify**: confirms the executable's PE version updated, all sentinel settings and synthetic
-   model SHA-256 hashes survived before launch, launches the updated app normally (checking
-   liveness, main window, and `--check-overlay ASTAROT0`), stops it, and re-verifies settings and
-   models after launch.
+5. **Verify**: confirms the executable's PE version updated (on Linux, the version in
+   `build-manifest.json`), all sentinel settings and synthetic model SHA-256 hashes survived before
+   launch, launches the updated app normally (checking liveness, main window, and
+   `--check-overlay ASTAROT0`), stops it, and re-verifies settings and models after launch. An
+   updated version that cannot be read fails the check and leaves `to_version` empty. For a local
+   package without version information, `--allow-same-version` without `--expect-version` skips the
+   version part.
 
 ### Note on in-app updater UI vs sandboxed update
 

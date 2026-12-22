@@ -204,14 +204,14 @@ class DiagnoseTest(unittest.TestCase):
         key = "power.turnOffScreensTimeout"
         for now, comparison, said in (({"power": {"turnOffScreensTimeout": 1800}}, "after", "still changed"),
                                       ({"power": {"turnOffScreensTimeout": 300}}, "before", "already back"),
-                                      ({"power": {"turnOffScreensTimeout": 777}}, "neither", "now a different value"),
+                                      ({"power": {"turnOffScreensTimeout": 777.25}}, "neither", "now a different value"),
                                       ({}, "neither", "now a different value")):
             with self.subTest(now):
                 self.vrsettings.write_text(json.dumps(now))
                 record, text = self.diagnose("blocked", output.NOT_MET)
                 self.assertEqual(record["findings"][0]["keys"], {key: comparison})
                 self.assertIn(f"{key}: {said}", text)
-                self.assertNotIn("777", text + json.dumps(record))
+                self.assertNotIn("777.25", text + json.dumps(record))  # a file name can hold 777
                 self.assertEqual(record["next"]["command"], f'sergulath settings restore --snapshot "{saved}"')
         lock.lease_file().unlink()
         self.vrsettings.write_text('{"power": {"turnOffScreensTimeout": 1800}}')

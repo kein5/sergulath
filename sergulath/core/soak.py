@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import ctypes
+import math
 import sys
 import time
 from collections.abc import Callable
@@ -379,10 +380,12 @@ class CsvRecord:
 
 
 def planned_samples(duration_s: float, interval_s: float) -> int:
-    """Number of samples spanning `duration_s` at `interval_s` (inclusive of t=0 and t=duration)."""
+    """Number of samples `interval_s` apart that cover `duration_s`, from t=0 to t=duration or, when
+    that is not a whole number of intervals, to the end of the interval it falls in."""
     if duration_s <= 0:
         return 1
-    return max(2, int(duration_s // interval_s) + 1)
+    # The margin keeps 2.7 / 0.3, which divides to 9.000000000000002, at 9 intervals.
+    return max(2, math.ceil(duration_s / interval_s - 1e-9) + 1)
 
 
 def run_soak(

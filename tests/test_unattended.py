@@ -42,6 +42,8 @@ class SettingsTest(unittest.TestCase):
         self.assertIs(settings.parse_value("false"), False)
         self.assertEqual(settings.parse_value("300"), 300)
         self.assertEqual(settings.parse_value("null-driver"), "null-driver")
+        self.assertEqual(settings.parse_value('"NaN"'), "NaN")
+        self.assertEqual(settings.parse_value("nan"), "nan")
         with self.assertRaises(ValueError):
             settings.split("nosection")
 
@@ -73,6 +75,15 @@ class SettingsSetCommandTest(unittest.TestCase):
                 code, out, err, stops, starts, data = self._set(*pairs)
                 self.assertEqual((code, out, stops, starts, data), (output.USAGE, "", 0, 0, {}), err)
                 self.assertIn(repr(named), err)
+
+    def test_a_number_json_does_not_have_is_a_usage_error_before_steamvr_is_stopped(self):
+        """Python reads and writes them, but SteamVR's whole settings file would no longer be JSON."""
+        for value in ("NaN", "Infinity", "-Infinity", "1e999", "-1e999", "[1, NaN]", '{"a": Infinity}'):
+            for pairs in ([f"demo.key={value}"], ["demo.a=1", f"demo.key={value}"]):
+                with self.subTest(pairs=pairs):
+                    code, out, err, stops, starts, data = self._set(*pairs)
+                    self.assertEqual((code, out, stops, starts, data), (output.USAGE, "", 0, 0, {}), err)
+                    self.assertIn(f"demo.key: a number must be finite, not {value!r}", err)
 
     def test_the_value_is_everything_after_the_first_equals_sign(self):
         for pair, value in (("demo.key=", ""), ("demo.key=a=b", "a=b"), ("demo.key=300", 300)):

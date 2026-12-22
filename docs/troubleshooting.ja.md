@@ -59,7 +59,7 @@ sergulath driver unregister --restart
 
 ## 他のコマンドが実行を断る：PC のロック（終了コード 4）
 
-SteamVR を起動・終了・再起動するコマンドと、そのヘッドセット・ドライバー・設定を変えるコマンドは、PC ごとに1つの使用権を共有します。別の作業フォルダーがそれを持っている間は、そのコマンドが終わるか、変更が戻される（`hmd off`、`view close`、`chaperone restore`、`settings restore`、`driver unregister`）まで断られます。
+SteamVR を起動・終了・再起動するコマンドと、そのヘッドセット・ドライバー・設定を変えるコマンドは、PC ごとに1つの使用権を共有します。別の作業フォルダーがそれを持っている間は、そのコマンドが終わるか、変更が戻される（`hmd off`、`view close`、`chaperone restore`、`settings restore`）まで断られます。断りの文面には、残っている変更を戻すコマンドが新しい変更から順に出ます。owner として表示されたフォルダーで実行してください。
 
 ```sh
 sergulath lock status          # 誰が、いつから持っているか

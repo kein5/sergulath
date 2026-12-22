@@ -1,4 +1,4 @@
-"""Restoring from a file that is not a settings snapshot must not cost the user a running SteamVR."""
+"""A wrong snapshot or damaged settings must be found while SteamVR still runs, not after it was stopped."""
 
 import json
 import os
@@ -77,6 +77,30 @@ class WrongFileTest(unittest.TestCase):
         self.assertEqual(_run(["view", "close"])[0], output.OK)
         self.stop.assert_called_once()
         self.start.assert_called_once()
+
+    def test_damaged_settings_are_found_before_steamvr_stops(self):
+        named = self.snapshot("20261222T000000.json", self.record())
+        self.snapshot("20261222T000000-hmd.json", self.record())
+        shut = {"settings set": ["settings", "set", f"{KEY}=900", "--restart"],
+                "settings restore": ["settings", "restore", "--restart", "--snapshot", str(named)],
+                "settings restore, checks off": ["settings", "restore", "--restart", "--snapshot", str(named), "--allow-virtual-before"],
+                "hmd off": ["hmd", "off"], "view open": ["view", "open"], "view close": ["view", "close"]}
+        for command, argv in shut.items():
+            if command == "view close":  # its snapshot would make `view open` refuse
+                self.snapshot("20261222T000000-view.json", self.record())
+            for name, content in {"cut off": '{"power": {', "empty": "", "a list": "[]"}.items():
+                with (self.subTest(command, settings=name),
+                      mock.patch.object(view, "_find_vr_view", return_value=None)):
+                    self.file.write_text(content)
+                    kept = sorted(settings.SNAPSHOTS.iterdir())
+                    code, out, err = _run(argv)
+                    self.assertEqual((code, out), (output.FAILED, ""))
+                    self.assertIn(str(self.file), err)
+                    self.stop.assert_not_called()
+                    self.assertEqual((self.file.read_text(), sorted(settings.SNAPSHOTS.iterdir())), (content, kept))
+        self.file.write_text("{}")
+        self.assertEqual(_run(shut["settings set"])[0], output.OK)
+        self.stop.assert_called_once()
 
 
 if __name__ == "__main__":

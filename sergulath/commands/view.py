@@ -100,6 +100,7 @@ def _open(args) -> int:
     if settings.latest_snapshot(label=LABEL):
         output.note("a `view open` snapshot is still pending but the window is not open; run `sergulath view close` first")
         return output.FAILED
+    settings.read()  # before SteamVR stops
     if "vrserver.exe" in steamvr.running_processes():
         driver.quit_steamvr()
     done, snapshot = settings.apply({KEY: True}, settings.settings_file(), label=LABEL, reserve=True)

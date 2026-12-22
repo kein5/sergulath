@@ -81,6 +81,7 @@ def _guard_running(restart: bool) -> bool:
         if not restart:
             output.note("SteamVR is running and rewrites its settings file; pass --restart (or quit SteamVR)")
             return False
+        settings.read()  # damaged settings are found while SteamVR still runs
         driver.quit_steamvr()
     return True
 

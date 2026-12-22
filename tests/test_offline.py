@@ -123,7 +123,6 @@ class ProfileTest(unittest.TestCase):
     def test_a_profile_file_named_like_a_bundled_one_is_read(self):
         import contextlib
         import tempfile
-        import tomllib
         from pathlib import Path
 
         with tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
@@ -133,7 +132,7 @@ class ProfileTest(unittest.TestCase):
                     Path("astarot").write_text(text, encoding="utf-8")
                     self.assertEqual(profiles.load("astarot"), expected)
             Path("astarot").write_text("name = \n", encoding="utf-8")
-            with self.assertRaises(tomllib.TOMLDecodeError):  # reported, not replaced by the bundled one
+            with self.assertRaises(profiles.InvalidProfile):  # reported, not replaced by the bundled one
                 profiles.load("astarot")
 
     def test_known_profile_needs_no_directory_listing(self):

@@ -746,6 +746,38 @@ class ProfilesCommandTest(unittest.TestCase):
         self.assertEqual(record["overlays"][0], "ASTAROT0")
 
 
+class ProfileThatCannotBeLoadedTest(unittest.TestCase):
+    COMMANDS = {
+        "app status": lambda p: ["app", "--profile", p, "status"],
+        "app start": lambda p: ["app", "start", "--profile", p],
+        "caption check": lambda p: ["caption", "--profile", p, "check"],
+        "logs": lambda p: ["logs", "--profile", p, "--source", "app"],
+        "overlay": lambda p: ["overlay", "--profile", p],
+        "overlay press": lambda p: ["overlay", "press", "--profile", p, "--overlay", "KEY", "--button", "x"],
+        "profiles check": lambda p: ["profiles", "check", "--profile", p, "--for", "overlay"],
+        "soak": lambda p: ["soak", "--profile", p, "--duration", "0"],
+        "upgrade channel": lambda p: ["upgrade", "--profile", p, "channel"],
+        "watch": lambda p: ["watch", "--profile", p, "--count", "1"],
+    }
+
+    def test_every_command_names_the_file_and_exits_2_before_it_connects(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(steamvr, "background_client") as client:
+            typo, not_utf8 = Path(root) / "typo.toml", Path(root) / "sjis.toml"
+            typo.write_text('[app]\nprocess = "myapp.exe\n', encoding="utf-8")
+            not_utf8.write_bytes('name = "テスト"'.encode("cp932"))
+            missing = Path(root) / "missing.toml"
+            for path, start, reason in ((typo, f"{str(typo)!r}: ", "line 2"), (not_utf8, f"{str(not_utf8)!r}: ", "utf-8"),
+                                        (missing, "unknown profile or file: ", repr(str(missing)))):
+                for name, argv in self.COMMANDS.items():
+                    with self.subTest(command=name, profile=path.name):
+                        code, out, err = _run(argv(str(path)))
+                        self.assertEqual((code, out), (output.USAGE, ""), err)
+                        self.assertEqual(len(err.splitlines()), 1, err)
+                        self.assertTrue(err.startswith(f"sergulath: {start}"), err)
+                        self.assertIn(reason, err)
+            client.assert_not_called()
+
+
 class ExitCodeTest(unittest.TestCase):
     def test_steamvr_not_running_is_exit_code_3_with_a_message_on_stderr(self):
         with mock.patch.object(steamvr, "missing_processes", lambda running=None: ["vrserver.exe"]):

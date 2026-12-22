@@ -185,8 +185,9 @@ class OverlayStandbyTest(unittest.TestCase):
                     mock.patch.object(window_capture, "require_supported"):
                 openvr, _ = _openvr([IDLE])
                 code, _, err = _run(["caption", "--profile", missing, "check", option, " "], openvr)
-                self.assertEqual(code, output.FAILED)
-                self.assertIn("missing.toml", err)
+                self.assertEqual(code, output.USAGE)
+                self.assertIn("missing.toml", err)  # stopped by the profile, not by the path
+                self.assertNotIn(option, err)
 
     def test_a_png_that_cannot_be_written_is_reported_on_its_overlay_only(self):
         from sergulath.core import png

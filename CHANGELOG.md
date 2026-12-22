@@ -87,6 +87,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - A lease file that exists but cannot be read now stops `lock status`, `sleep status` and every command that needs the lease, with exit 4 and what to do next. Previously it counted as free, so another folder could overwrite it and lose the record of whose change was pending. `lock release --force` no longer deletes such a file. See [troubleshooting](docs/troubleshooting.md#another-command-refuses-to-run-the-pc-lock-exit-4).
 
+- `watch` now records a round in which SteamVR lists no headset and no controller, with its number and time: a `no_devices` row in JSON, a row with only `time` and `sample` in CSV, and a line that starts with the time in text. Previously the JSON and CSV had no row for it, so `watch summary` reported `missing=0` when the devices were gone at the end of a recording, and counted repeated Frame probe failures as one.
+
 - `audio check` now exits 2 before looking up the device if `--save` has an empty path. Omit `--save` to check audio without writing a WAV file.
 
 - `overlay press` now exits 2 before connecting to SteamVR if `--hold` or `--hover` is invalid. Both durations must be finite. Use a positive hold time and a hover time of zero or more.

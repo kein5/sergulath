@@ -39,8 +39,8 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict:
 
 def _row(line: str) -> dict:
     row = json.loads(line, parse_constant=_invalid_constant, object_pairs_hook=_unique_object)
-    if not isinstance(row, dict) or row.get("source") not in ("steamvr", "overlay", "frame"):
-        raise ValueError("expected a watch record with source steamvr, overlay or frame")
+    if not isinstance(row, dict) or row.get("source") not in ("steamvr", "no_devices", "overlay", "frame"):
+        raise ValueError("expected a watch record with source steamvr, no_devices, overlay or frame")
     if (row["source"] == "steamvr" and "role" in row
             and (not isinstance(row["role"], str) or not row["role"].strip())):
         raise ValueError("expected nonblank role for the headset or controller")
@@ -52,9 +52,10 @@ def _row(line: str) -> dict:
     if (row["source"] == "steamvr" and row.get("device_class") == "controller"
             and "activity" in row and not isinstance(row["activity"], str)):
         raise ValueError("expected string activity for the controller")
-    # With no devices, watch emits auxiliary rows with sample 0 and an empty time.
+    # Before `no_devices` rows, a round without devices left only its overlay and Frame rows, with
+    # sample 0 and an empty time.
     if (not isinstance(when, str) or when.isspace()
-            or (not when and (number or row["source"] == "steamvr"))):
+            or (not when and (number or row["source"] in ("steamvr", "no_devices")))):
         raise ValueError("expected a sample time")
     if row["source"] == "frame" and "key" in row and "error" in row:
         if type(row["error"]) is not int or row["error"] == 0:
@@ -77,6 +78,8 @@ def _row(line: str) -> dict:
                 raise ValueError("expected boolean pose_valid and nonblank activity for the headset")
         if "tracking" in row and (not isinstance(row["tracking"], str) or not row["tracking"].strip()):
             raise ValueError("expected nonblank tracking for the headset or controller")
+    elif row["source"] == "no_devices":
+        pass  # its number and time are all it has
     elif row["source"] == "frame" and "key" not in row:
         if not ((isinstance(row.get("error"), str) and row["error"].strip())
                 or (type(row.get("init_error")) is int and row["init_error"] != 0)

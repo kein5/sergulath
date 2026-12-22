@@ -113,13 +113,13 @@ sergulath overlay --profile astarot --save records/overlays
 
 Listing overlays with `overlay` is read-only. `overlay press` can send controller input. `watch`, `profiles` and `caption check` are read-only. Running `caption sample` presses the app's own sample button. During a live check, `watch` and `overlay` connect to a running SteamVR instance as background OpenVR clients.
 
-`watch summary` reads only the saved JSON Lines file. UTF-8 works with or without a byte order mark (BOM). UTF-16 requires a BOM, which Windows PowerShell 5.1 adds when you redirect output. CSV omits the extra Frame and overlay rows.
+`watch summary` reads only the saved JSON Lines file. UTF-8 works with or without a byte order mark (BOM). UTF-16 requires a BOM, which Windows PowerShell 5.1 adds when you redirect output. CSV omits the extra Frame and overlay rows, and a round without devices is a row with only `time` and `sample`.
 
-The summary sorts HMD samples by sample number before it identifies runs, even when timestamps go backward. For each run of consecutive HMD samples with `pose_valid=false`, the summary shows the first and last sample numbers and times. It checks every number from 0 through the highest number recorded by any source. A number with no HMD row counts as a missing sample and ends the run. The summary cannot tell how many samples are missing at the end if all their rows are absent.
+The summary sorts HMD samples by sample number before it identifies runs, even when timestamps go backward. For each run of consecutive HMD samples with `pose_valid=false`, the summary shows the first and last sample numbers and times. It checks every number from 0 through the highest number recorded by any source. A number with no HMD row counts as a missing sample and ends the run. Rounds that `watch` never reached, such as when it was stopped early, have no rows, so the summary cannot count them.
 
 If HMD rows share a sample number, the summary counts them once when `time`, `pose_valid`, and `activity` match. If any of these fields differ, `watch summary` reports the conflicting line and exits with code 2.
 
-When no devices are present, live `watch` assigns sample number 0 and an empty time to the auxiliary rows. Repeated rounds then share the same number.
+When SteamVR lists no headset and no controller, `watch` still records the round, as a `no_devices` row with its number and time, and the summary counts it as missing. Older recordings lack this row. Their Frame and overlay rows from such rounds have sample number 0 and an empty time, so repeated rounds share the same number.
 
 The summary counts standby and Frame probe failures (SSH, initialization or interface errors, or a probe that stopped early) separately, each at most once per sample number. A missing individual overlay doesn't count as a probe failure. The summary draws no conclusions about cause when events coincide.
 

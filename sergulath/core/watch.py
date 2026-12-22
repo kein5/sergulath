@@ -45,9 +45,25 @@ class DeviceSample:
                 self.connected, self.pose_valid, self.tracking, self.activity]
 
 
+@dataclass
+class Round:
+    """One round of a watch. SteamVR may list no headset and no controller: `devices` is empty then."""
+    sample: int
+    time: str
+    devices: list[DeviceSample]
+
+    def rows(self) -> list[list]:
+        """CSV rows: one for each device, or the number and time alone."""
+        return [s.row() for s in self.devices] or [[self.time, self.sample] + [""] * (len(FIELDS) - 2)]
+
+
+def _now() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
 def sample_devices(openvr, sample: int) -> list[DeviceSample]:
     system = openvr.VRSystem()
-    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    now = _now()
     poses = system.getDeviceToAbsoluteTrackingPose(
         openvr.TrackingUniverseStanding, 0, openvr.k_unMaxTrackedDeviceCount
     )
@@ -87,10 +103,11 @@ def summary(samples: list[DeviceSample]) -> str:
     return "; ".join(parts)
 
 
-def sample_series(openvr, count: int, interval_s: float, sleep=time.sleep) -> Iterator[list[DeviceSample]]:
+def sample_series(openvr, count: int, interval_s: float, sleep=time.sleep) -> Iterator[Round]:
     """Yield `count` rounds of samples, `interval_s` apart (no wait after the last)."""
     for n in range(count):
-        yield sample_devices(openvr, n)
+        devices = sample_devices(openvr, n)
+        yield Round(n, devices[0].time if devices else _now(), devices)
         if n < count - 1:
             sleep(interval_s)
 
@@ -142,8 +159,8 @@ class CsvRecord:
             self._file.close()
             raise
 
-    def add(self, samples: list[DeviceSample]) -> None:
-        self._writer.writerows(s.row() for s in samples)
+    def add(self, sampled: Round) -> None:
+        self._writer.writerows(sampled.rows())
         self._file.flush()
 
     def close(self) -> None:

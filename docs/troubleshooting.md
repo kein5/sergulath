@@ -59,7 +59,7 @@ Or let one command carry the registration: `sergulath driver run --restart -- <c
 
 ## Another command refuses to run: the PC lock (exit 4)
 
-Commands that start, quit or restart SteamVR, or change its headset, drivers or settings, share one lease per PC. If a working folder holds it, commands from another folder are refused until that command ends or its change is undone (`hmd off`, `view close`, `chaperone restore`, `settings restore`, `driver unregister`).
+Commands that start, quit or restart SteamVR, or change its headset, drivers or settings, share one lease per PC. If a working folder holds it, commands from another folder are refused until that command ends or its change is undone (`hmd off`, `view close`, `chaperone restore`, `settings restore`). The refusal names the undo commands for what is held, newest change first. Run them in the folder it gives as the owner.
 
 ```sh
 sergulath lock status          # who holds it, and since when

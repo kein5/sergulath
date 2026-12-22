@@ -11,8 +11,8 @@
       Stops the sample and closes the settings window (or leaves the settings page).
   caption check [--line one|multi] [--save DIR] [--view FILE]
       Reads the caption overlay: shown, not transparent and drawn. With --view, also saves the
-      VR View (the caption is in it only while the headset tracks). Exits 4 when the pixels
-      cannot be written to --save.
+      VR View (the caption is in it only while the headset tracks), whose window has to be open
+      (`sergulath view open`). Exits 4 when an image asked for was not saved.
 """
 
 from __future__ import annotations
@@ -84,6 +84,23 @@ def _sample(args, profile) -> int:
     return output.OK if result.get("ok") else output.NOT_MET
 
 
+def _save_view(file: str) -> dict:
+    """Save the VR View as `file`. When that did not work, `file` is None and `error` says why."""
+    try:
+        window = next((w for w in window_capture.windows("vrmonitor.exe")
+                       if (w.visible or w.minimized) and w.title in ("VR View", "VRビュー")), None)
+        if window is None:
+            return {"file": None, "error": "the VR View window is not open"}
+        if window.minimized:  # Linux does not count it as visible
+            return {"file": None, "error": "the VR View window is minimized"}
+        width, height, rgba = window_capture.capture_client(window.hwnd)
+        Path(file).parent.mkdir(parents=True, exist_ok=True)
+        png.write_rgba(Path(file), width, height, rgba)
+    except OSError as e:
+        return {"file": None, "error": str(e)}
+    return {"file": file, "blank": window_capture.vr_view_is_blank(rgba, width, height)}
+
+
 def _check(args, profile) -> int:
     captions = profile.get("captions")
     key = captions.get(args.line) if isinstance(captions, dict) else None
@@ -95,15 +112,7 @@ def _check(args, profile) -> int:
     rendered = state.found and state.visible and state.alpha > 0 and state.drawn_px > 0
     record = {"line": args.line, "rendered": rendered, **state.to_dict()}
     if args.view:
-        window = next((w for w in window_capture.windows("vrmonitor.exe")
-                       if w.visible and not w.minimized and w.title in ("VR View", "VRビュー")), None)
-        if window:
-            width, height, rgba = window_capture.capture_client(window.hwnd)
-            Path(args.view).parent.mkdir(parents=True, exist_ok=True)
-            png.write_rgba(Path(args.view), width, height, rgba)
-            record["view"] = {"file": args.view, "blank": window_capture.vr_view_is_blank(rgba, width, height)}
-        else:
-            record["view"] = {"file": None, "error": "the VR View window is not open"}
+        record["view"] = _save_view(args.view)
     seen = (f"visible={state.visible} alpha={state.alpha:.2f} drawn_px={state.drawn_px}" if state.found
             else "overlay not found")
     text = f"{args.line}-line caption ({key}): " + ("rendered" if rendered else "not rendered") + f" ({seen})"
@@ -115,8 +124,12 @@ def _check(args, profile) -> int:
         text += f"; VR View -> {record['view'].get('file') or record['view'].get('error')}"
         text += " (blank)" if record["view"].get("blank") else ""
     output.emit(record, text, args.format)
-    if problem := overlay.unwritten([state]):
+    problems = [overlay.unwritten([state])]
+    if args.view and record["view"]["file"] is None:
+        problems.append(f"could not save {args.view} ({record['view']['error']})")
+    for problem in filter(None, problems):
         output.note(problem)
+    if any(problems):
         return output.FAILED
     return output.OK if rendered else output.NOT_MET
 

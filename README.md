@@ -147,7 +147,7 @@ Starting with ASTAROT 0.7.0-beta.3, settings open in a separate window called "A
 
 The app's own sample sends a caption once a second while the settings page is open. It leaves all settings unchanged. `caption check` checks whether the caption overlay is visible, has nonzero opacity and contains drawn content. Captions fade out a few seconds after the last line.
 
-The VR View shows captions only while the headset tracks. A Steam Frame left on a desk loses tracking and the view turns a single solid colour. The `--view` option records that image as blank. To see a caption without anyone wearing a headset, crop it from the virtual headset's image (see [Checks nobody wears](#checks-nobody-wears)).
+The VR View shows captions only while the headset tracks. A Steam Frame left on a desk loses tracking and the view turns a single solid colour. The `--view` option records that image as blank. It needs the VR View window open (`sergulath view open`); if the window is closed or minimized, nothing is saved and `caption check` exits with 4. To see a caption without anyone wearing a headset, crop it from the virtual headset's image (see [Checks nobody wears](#checks-nobody-wears)).
 
 ## The command line comes first
 

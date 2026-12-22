@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -254,7 +255,7 @@ class SaveVerdictTest(unittest.TestCase):
 
     def test_caption_check_says_in_text_that_the_vr_view_was_blank(self):
         window = SimpleNamespace(visible=True, minimized=False, title="VR View", hwnd=1)
-        view = Path(self.enterContext(tempfile.TemporaryDirectory())) / "view.png"
+        view = Path(self.enterContext(tempfile.TemporaryDirectory())) / "new folder" / "view.png"
         for blank in (True, False):
             with self.subTest(blank=blank), mock.patch.object(window_capture, "require_supported"), \
                     mock.patch.object(window_capture, "windows", return_value=[window]), \
@@ -263,6 +264,53 @@ class SaveVerdictTest(unittest.TestCase):
                 code, out, _, _ = self._run(["caption", "check", "--view", str(view)], {"ASTAROT0": AMBER_RGBA}, save=False)
                 self.assertEqual(code, 0)  # the exit code is about the caption
                 self.assertTrue(out.strip().endswith(f"VR View -> {view}" + (" (blank)" if blank else "")), out)
+                self.assertTrue(view.is_file())
+
+    def _view(self, view, windows, capture=(1, 1, AMBER_RGBA), images=None, save=False, unwritable=(), extra=()):
+        capture = {"side_effect": capture} if isinstance(capture, Exception) else {"return_value": capture}
+        windows = {"side_effect": windows} if isinstance(windows, Exception) else {"return_value": windows}
+        with mock.patch.object(window_capture, "require_supported"), \
+                mock.patch.object(window_capture, "windows", **windows), \
+                mock.patch.object(window_capture, "capture_client", **capture):
+            return self._run(["caption", "check", "--view", str(view), *extra], images or {"ASTAROT0": AMBER_RGBA},
+                             save=save, unwritable=unwritable)[:3]
+
+    def test_caption_check_fails_when_the_vr_view_was_not_saved(self):
+        """It exited 0, and an image from an earlier run could be taken for the new one."""
+        window = SimpleNamespace(visible=True, minimized=False, title="VR View", hwnd=1)
+        minimized = SimpleNamespace(visible=True, minimized=True, title="VR View", hwnd=1)  # as on Windows
+        unmapped = SimpleNamespace(visible=False, minimized=True, title="VR View", hwnd=1)  # as on Linux
+        hidden = SimpleNamespace(visible=False, minimized=False, title="VR View", hwnd=1)
+        other = SimpleNamespace(visible=True, minimized=False, title="Settings", hwnd=2)
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (folder / "file").touch()
+        for name, windows, capture, reason in (
+            ("a.png", [], None, "the VR View window is not open"),
+            ("a.png", [hidden, other], None, "the VR View window is not open"),
+            ("a.png", [other, minimized], None, "the VR View window is minimized"),
+            ("a.png", [unmapped], None, "the VR View window is minimized"),
+            ("a.png", OSError(0, "cannot open the X display"), None, "cannot open the X display"),
+            ("a.png", [window], OSError(0, "the window is gone"), "the window is gone"),
+            ("file/a.png", [window], (1, 1, AMBER_RGBA), "file"),
+        ):
+            for image, verdict in ((AMBER_RGBA, "caption (ASTAROT0): rendered"), (bytes(4), "caption (ASTAROT0): not rendered")):
+                with self.subTest(reason=reason, verdict=verdict):
+                    code, out, err = self._view(folder / name, windows, capture, {"ASTAROT0": image})
+                    self.assertEqual(code, 4)
+                    self.assertIn(verdict, out)  # what was seen of the caption is still told
+                    self.assertIn(f"could not save {folder / name} (", err)
+                    self.assertIn(reason, err)
+        self.assertEqual([f.name for f in folder.iterdir()], ["file"])
+
+    def test_caption_check_names_every_image_it_did_not_save(self):
+        code, _, err = self._view(Path("view.png"), [], save=True, unwritable=["ASTAROT0"])
+        self.assertEqual((code, err.count("could not save")), (4, 2), err)
+
+    def test_caption_check_tells_in_json_why_the_vr_view_was_not_saved(self):
+        code, out, _ = self._view(Path("view.png"), [], extra=["--format", "json"])
+        record = json.loads(out)
+        self.assertEqual((code, record["rendered"]), (4, True))
+        self.assertEqual(record["view"], {"file": None, "error": "the VR View window is not open"})
 
 
 if __name__ == "__main__":

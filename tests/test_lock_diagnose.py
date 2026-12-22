@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from sergulath import cli, output
-from sergulath.core import driver, lock, settings
+from sergulath.core import driver, lock, registration, settings
 from tests.test_lock import _run
 
 
@@ -26,7 +26,9 @@ class DiagnoseTest(unittest.TestCase):
         self.a.mkdir()
         self.b.mkdir()
         self.vrsettings = self.root / "steamvr.vrsettings"
-        self.enterContext(mock.patch.dict(os.environ, SERGULATH_STATE_DIR=str(self.state)))
+        self.registry = self.root / "openvrpaths.vrpath"
+        self.enterContext(mock.patch.dict(os.environ, SERGULATH_STATE_DIR=str(self.state),
+                                          VR_PATHREG_OVERRIDE=str(self.registry)))
         os.environ.pop("SERGULATH_OWNER", None)
         self.enterContext(mock.patch.object(settings, "settings_file", lambda: self.vrsettings))
         self.addCleanup(os.chdir, Path.cwd())
@@ -319,6 +321,106 @@ class DiagnoseTest(unittest.TestCase):
         (self.b / "records" / "settings").touch()
         record, _ = self.diagnose("error", output.FAILED)
         self.assertIn("settings", record["reason"])
+
+    def drivers(self, *folders):
+        self.registry.write_text(json.dumps({"external_drivers": [str(folder) for folder in folders]}))
+
+    def add_driver(self, session):
+        """What `driver run` or `hmd on --with-driver` in folder `a` records, with a real receipt."""
+        self.drivers()
+        os.chdir(self.a)
+        try:
+            with mock.patch.object(driver, "register", lambda: self.drivers(driver.STAGE)):
+                return registration.add(session)
+        finally:
+            os.chdir(self.b)
+
+    def test_a_driver_left_registered_is_reported_even_after_the_lease_moved_on(self):
+        self.add_driver("5e55109")
+        self.write(command="driver run", pids=[2 ** 22 + 12345])
+        for lease in ("the interrupted command", "gone"):
+            with self.subTest(lease):
+                record, text = self.diagnose("review", output.NOT_MET)
+                finding, = record["findings"]
+                self.assertEqual((finding["kind"], finding["state"], finding["reason"], finding["receipt"]),
+                                 ("registration", "pending", "driver_left_registered", str(registration.receipt())))
+                self.assertEqual((finding["driver"], finding["owner"]),
+                                 (str(driver.STAGE), os.path.normcase(str(self.a))))
+                self.assertEqual((record["next"]["reason"], record["next"]["check"], record["next"]["command"]),
+                                 ("driver_left_registered", "sergulath driver status", None))
+                self.assertIn(f"{driver.STAGE} is still registered, by {os.path.normcase(str(self.a))}", text)
+                self.assertNotIn("not compared", text)
+                self.assertNotIn("5e55109", text + json.dumps(record))
+                lock.lease_file().unlink(missing_ok=True)
+        self.drivers()  # taken out by hand: nothing is left
+        self.assertEqual(self.diagnose("clear_in_scope", output.OK)[0]["findings"], [])
+
+    def test_the_undo_of_a_virtual_headset_needs_its_driver_handed_over(self):
+        saved = self.leave("hmd on")
+        added = self.add_driver(str(saved))
+        record, _ = self.diagnose("review", output.NOT_MET)  # `hmd off` would leave SteamVR stopped
+        self.assertEqual((record["next"]["reason"], record["next"]["folder"], record["next"]["command"]),
+                         ("driver_left_registered", str(self.a), None))
+        self.assertEqual({f["kind"]: f["state"] for f in record["findings"]}, {"hmd": "pending", "registration": "pending"})
+        registration.hand_over(added)
+        record, text = self.diagnose("blocked", output.NOT_MET)
+        self.assertEqual(record["next"]["command"], "sergulath hmd off")
+        self.assertEqual({f["kind"]: f["state"] for f in record["findings"]},
+                         {"hmd": "pending", "registration": "handed_over"})
+        self.assertIn("`hmd off` removes it", text)
+        for change in ({"added": None}, {"spent": True}, {"present_before": True}):
+            with self.subTest(change):  # `hmd off` refuses each of them
+                registration._write({**added, "deferred": True, **change})
+                self.assertEqual(self.diagnose("review", output.NOT_MET)[0]["next"]["reason"], "driver_left_registered")
+        registration.hand_over(added)
+        saved.rename(saved.with_suffix(".restored.json"))  # `settings restore` leaves the driver behind
+        record, _ = self.diagnose("review", output.NOT_MET)
+        self.assertEqual((record["next"]["reason"], record["next"]["folder"]), ("driver_left_registered", str(self.a)))
+
+    def test_a_driver_registered_on_purpose_or_already_removed_is_not_reported(self):
+        added = self.add_driver("5e55109")
+        for name, receipt in {"removed, then registered by someone else": {**added, "spent": True, "removed": True},
+                              "registered by hand": {**registration._identity("s"), "manual": True},
+                              "another list of drivers": {**added, "registry": str(self.root / "other.vrpath")}}.items():
+            with self.subTest(name):
+                registration._write(receipt)
+                self.assertEqual(self.diagnose("clear_in_scope", output.OK)[0]["findings"], [])
+        registration._write({**registration._identity("s"), "manual": True, "spent": True})  # its removal failed
+        self.assertEqual(self.diagnose("review", output.NOT_MET)[0]["next"]["reason"], "driver_left_registered")
+
+    def test_the_driver_of_another_installation_is_reported(self):
+        with mock.patch.object(driver, "STAGE", self.root / "other/build/driver/sergulath"):
+            self.add_driver("5e55109")
+        finding, = self.diagnose("review", output.NOT_MET)[0]["findings"]
+        self.assertEqual(finding["driver"], str(self.root / "other/build/driver/sergulath"))
+
+    def test_a_running_command_may_still_need_its_driver(self):
+        self.add_driver("5e55109")
+        self.write(command="driver run", pids=[os.getpid()], starts={str(os.getpid()): lock._process(os.getpid())[1]})
+        record, _ = self.diagnose("blocked", output.NOT_MET)
+        self.assertEqual((record["next"]["actor"], record["next"]["reason"]), ("wait", "running_command"))
+
+    def test_a_driver_record_that_cannot_be_checked_is_not_clear(self):
+        added = self.add_driver("5e55109")
+        whole = registration.receipt().read_text()
+        for name, content in {"truncated": whole[:40], "not an object": "[]", "no driver": '{"registry": "x"}',
+                              "duplicate key": '{"path": "a", ' + whole[1:]}.items():
+            with self.subTest(name):
+                registration.receipt().write_text(content)
+                self.drivers(driver.STAGE)
+                record, _ = self.diagnose("review", output.NOT_MET)
+                self.assertEqual((record["next"]["reason"], record["next"]["command"]), ("receipt_damaged", None))
+                self.assertEqual(record["findings"][0]["state"], "unknown")
+                self.drivers(self.root / "someone/elses/driver")  # none of ours is left to explain
+                self.diagnose("clear_in_scope", output.OK)
+        registration._write(added)
+        for name, content in {"truncated": '{"external', "not an object": "[]", "not a list": '{"external_drivers": 1}'}.items():
+            with self.subTest(drivers=name):
+                self.registry.write_text(content)
+                record, _ = self.diagnose("review", output.NOT_MET)
+                self.assertEqual((record["next"]["reason"], record["next"]["command"]), ("drivers_unreadable", None))
+        self.registry.unlink()  # SteamVR has no list, so it loads no driver of ours
+        self.diagnose("clear_in_scope", output.OK)
 
     def test_a_lease_that_cannot_be_read_is_an_error_not_free(self):
         self.state.mkdir()

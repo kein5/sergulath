@@ -12,7 +12,8 @@ from unittest import mock
 
 from sergulath import cli, output
 from sergulath.commands import view
-from sergulath.core import chaperone, driver, host, screenshots, settings, steamvr, window_capture
+from sergulath.core import (chaperone, driver, headset_view, host, placement, screenshots, settings, steamvr,
+                            window_capture)
 
 
 def _run(argv):
@@ -158,6 +159,46 @@ class ViewSaveOverlayTest(unittest.TestCase):
                     self.assertEqual(code, output.USAGE)
                     self.assertEqual(out, "")
                     self.assertIn("--overlay", err)
+
+
+@mock.patch.object(host, "WINDOWS", True)  # the capture is mocked; Linux without a display stops earlier
+class ViewSaveOverlayBlankTest(unittest.TestCase):
+    """The one-line caption, 1 m in front, in the 480 x 270 window `hmd on` opens by default: 90 x 6 pixels."""
+
+    def save(self, lit):
+        width, height = 480, 270
+        rgba = bytearray(bytes([16, 16, 16, 255]) * width * height)
+        for x, y in lit:
+            i = 4 * ((102 + y) * width + 45 + x)
+            rgba[i:i + 3] = b"\xff\xff\xff"
+        openvr = mock.MagicMock()
+        openvr.VRSystem().getDeviceToAbsoluteTrackingPose.return_value = [SimpleNamespace(bPoseIsValid=False)]
+        client = mock.MagicMock()
+        client.__enter__.return_value = openvr
+        world = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, -0.4], [0.0, 0.0, 1.0, -1.0]]
+        head = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(view, "_find_headset_window", _window), \
+                mock.patch.object(window_capture, "capture_client", lambda hwnd: (width, height, bytes(rgba))), \
+                mock.patch.object(steamvr, "background_client", lambda: client), \
+                mock.patch.object(placement, "world_matrix", lambda *a: world), \
+                mock.patch.object(headset_view, "overlay_size", lambda *a: (1.0, 0.077)), \
+                mock.patch.object(headset_view, "calibrate",
+                                  lambda *a, **k: {"left": headset_view.EyeMap(180.0, 0.0, 150.0, 0.0)}), \
+                mock.patch.object(headset_view, "eye_views", lambda o: {"left": (head, (-1.0, 1.0, -1.0, 1.0))}), \
+                mock.patch.object(view.time, "sleep"):
+            code, out, _ = _run(["view", "save", "--headset", "--overlay", "KEY", "--out",
+                                 str(Path(root) / "view.png"), "--format", "json"])
+        record = json.loads(out)
+        self.assertEqual((record["width"], record["height"]), (90, 6))
+        return code, record["blank"]
+
+    def test_a_short_caption_in_a_small_window_is_not_blank(self):
+        glyph = [(x, y) for x in range(43, 47) for y in range(1, 5)]
+        self.assertEqual(self.save(glyph), (output.OK, False))
+
+    def test_a_crop_of_one_colour_is_blank(self):
+        self.assertEqual(self.save([]), (output.NOT_MET, True))
 
 
 class ViewScreenshotTest(unittest.TestCase):

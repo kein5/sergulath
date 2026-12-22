@@ -1,5 +1,6 @@
 """SteamVR's play area file ends as it began, and damage to it or a snapshot is found while SteamVR still runs."""
 
+import contextlib
 import json
 import os
 import tempfile
@@ -8,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from sergulath import output
+from sergulath.commands import chaperone as command
 from sergulath.commands import hmd
 from sergulath.core import chaperone, driver, lock, settings, steamvr
 from tests.test_lock import _run
@@ -127,6 +129,48 @@ class DamagedPlayAreaTest(PlayAreaCase):
         code, out, _ = _run(["chaperone", "restore", "--format", "json"])
         self.assertEqual((code, json.loads(out)["matches_snapshot"]), (output.NOT_MET, False))
         self.assertIsNone(lock.live(lock.read()))
+
+
+class PlayAreaApplyTest(PlayAreaCase):
+    """A snapshot that is there always has a hold, so whoever finds it also finds who made it."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(steamvr, "background_client", lambda: contextlib.nullcontext(mock.Mock())))
+        self.enterContext(mock.patch.object(command, "_headset", return_value="null"))
+        self.enterContext(mock.patch.object(chaperone, "read", return_value=chaperone.State("ok", (4.0, 4.0))))
+        self.enterContext(mock.patch.object(chaperone, "export_live", return_value=""))
+        self.commit = self.enterContext(mock.patch.object(chaperone, "apply"))
+
+    def apply(self):
+        return _run(["chaperone", "apply", "--size", "4", "4"])
+
+    def test_the_lease_names_the_snapshot_when_the_play_area_changes(self):
+        def commit(*_):
+            snapshot, = chaperone.pending()
+            self.assertEqual(json.loads(snapshot.read_text())["content"], json.dumps(AREA))
+            self.assertEqual([(h["label"], h["snapshot"]) for h in lock.read()["holds"]], [("chaperone", str(snapshot.resolve()))])
+
+        self.commit.side_effect = commit
+        code, _, err = self.apply()
+        self.assertEqual((code, err), (output.OK, ""))
+        self.commit.assert_called_once()
+
+    def test_a_play_area_that_cannot_be_reserved_is_not_changed_and_leaves_no_snapshot(self):
+        write = lock._write
+
+        def full(lease):
+            if lease and lease["holds"]:
+                raise OSError("disk full")
+            write(lease)
+
+        with mock.patch.object(lock, "_write", full):
+            code, _, err = self.apply()
+        self.assertEqual(code, output.FAILED)
+        self.assertIn("disk full", err)
+        self.commit.assert_not_called()
+        self.assertEqual(list(Path("records/chaperone").iterdir()), [])
+        self.assertEqual(self.apply()[0], output.OK)  # nothing pending is in the way
 
 
 class PlayAreaOrderTest(PlayAreaCase):

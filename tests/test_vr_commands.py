@@ -172,7 +172,6 @@ class ChaperoneTest(unittest.TestCase):
         self.core.pending.return_value = []
         self.core.snapshot.return_value = Path("before.json")
         self.enterContext(mock.patch.object(chaperone.lock, "steamvr"))
-        self.hold = self.enterContext(mock.patch.object(chaperone.lock, "hold"))
         self.unhold = self.enterContext(mock.patch.object(chaperone.lock, "unhold"))
         self.enterContext(mock.patch.object(steamvr, "running_processes", return_value=["vrserver.exe"]))
         self.enterContext(mock.patch.object(chaperone, "driver"))
@@ -189,12 +188,10 @@ class ChaperoneTest(unittest.TestCase):
                 with self.subTest(size=size):
                     self.core.reset_mock()
                     self.client.reset_mock()
-                    self.hold.reset_mock()
                     code, out, err = _run(["chaperone", "apply", "--size", *size, "--walls"])
                     self.assertEqual((code, out), (output.USAGE, ""), err)
                     self.assertIn("--size", err)
                     self.client.assert_not_called()
-                    self.hold.assert_not_called()
                     self.assertEqual(self.core.mock_calls, [])
 
     def test_pending_snapshot_blocks_apply_before_openvr(self):
@@ -211,14 +208,12 @@ class ChaperoneTest(unittest.TestCase):
         self.core.snapshot.assert_not_called()
         self.core.apply.assert_not_called()
 
-    def test_failed_apply_has_already_reserved_the_snapshot(self):
-        self.core.attach_mock(self.hold, "hold")
+    def test_failed_apply_has_already_taken_the_snapshot(self):
         self.core.apply.side_effect = RuntimeError("commit failed")
         code, _, err = _run(self.apply)
         self.assertEqual(code, output.FAILED)
         self.assertIn("chaperone restore", err)
-        self.core.assert_has_calls([mock.call.snapshot(self.vr), mock.call.hold("chaperone", Path("before.json")),
-                                    mock.call.apply(self.vr, 2, 3, True)])
+        self.core.assert_has_calls([mock.call.snapshot(self.vr), mock.call.apply(self.vr, 2, 3, True)])
 
     def test_apply_compares_the_readback_to_the_request(self):
         for area, expected in [((2, 3), output.OK), ((2, 2), output.NOT_MET)]:

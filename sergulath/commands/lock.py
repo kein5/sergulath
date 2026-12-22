@@ -117,6 +117,8 @@ def _diagnosis_text(record: dict) -> str:
             lines += [f"  {key}: {COMPARISONS[comparison]}" for key, comparison in finding["keys"].items()]
         elif finding["state"] == "pending":
             lines.append("  not compared with the current values")
+        elif finding["state"] == "not_started":
+            lines.append("  this snapshot has not been saved, so the change has not been made either")
         elif finding["state"] == "partly_restored":
             lines.append("  the settings are back, but `hmd off` has not finished with the virtual headset's play area")
         if finding["kind"] == "universe" and finding["reason"] == "unclaimed_snapshot" and not applied:

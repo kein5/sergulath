@@ -11,12 +11,16 @@ on develop at `25b72f7`.
 the snapshots its holds name. It also lists pending snapshots without a hold in
 the current folder and the folders of those holds (`roots`). It gives one next
 step and exits as described below. `limits` in its output lists what it does not
-check yet: current settings against the snapshot, driver registration and
+check yet: the play area against its snapshot, driver registration and
 temporary files. A held change older than a snapshot without a hold gives
 review. If the held change is newer, its undo command stays and the status is
-blocked, because newest first is the right order. The JSON object leaves out the
-`owner`, `target`, `keys` and `comparison` of a finding, and the `reason` of a
-process. A sleep trial points to `sergulath sleep status` instead of a restore
+blocked, because newest first is the right order. Each changed setting is
+compared with the settings now, and `keys` maps its name to `before`, `after`,
+`both` or `neither`. It is null when they cannot be compared. The comparison
+does not change the status yet. SteamVR rewrites its settings file while it
+runs, and nobody has recorded what it does to these values, so a mismatch alone
+cannot prove a later change. The JSON object leaves out the `owner`, `target`
+and `comparison` of a finding, and the `reason` of a process. A sleep trial points to `sergulath sleep status` instead of a restore
 command. The rest of this page is still the plan.
 
 ## What the next operator sees

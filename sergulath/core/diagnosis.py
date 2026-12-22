@@ -13,6 +13,7 @@ import json
 import os
 import re
 import stat
+from contextlib import suppress
 from pathlib import Path
 
 from . import chaperone, lock, settings, watch_summary
@@ -20,9 +21,11 @@ from . import chaperone, lock, settings, watch_summary
 MAX_BYTES = 2 ** 20
 EXIT = {"clear_in_scope": 0, "blocked": 1, "review": 1, "error": 4}
 # What this version leaves to the reader. Even a clear result is only about the lease and `roots`.
-LIMITS = ("settings_not_compared", "other_folders_unsearched", "driver_registration_unsearched",
+LIMITS = ("play_area_not_compared", "other_folders_unsearched", "driver_registration_unsearched",
           "temporary_files_unsearched", "runtime_not_probed")
 ROLES = {"registration_pid": "registration", "input_pid": "input", "hmd_wrapper_pid": "hmd_wrapper"}
+# Whether a value now equals the one before the change, and the one the change set.
+MATCHES = {(True, False): "before", (False, True): "after", (True, True): "both", (False, False): "neither"}
 _TYPES = {"owner": str | None, "command": str | None, "since": str | None, "pids": list, "holds": list,
           "starts": dict, "suite_parents": list}
 
@@ -84,11 +87,32 @@ def _quotable(path: str) -> bool:
     return path.isprintable() and not re.search(r'["$`!%]' if os.name == "nt" else r'["$`!%\\]', path)
 
 
+def _keys(snapshot: Path) -> dict[str, str] | None:
+    """How each key of a settings snapshot stands now, or None when this PC's settings cannot tell.
+
+    It informs the person who decides and changes no decision: nobody has measured yet how SteamVR
+    rewrites these values while it runs. Raises when the snapshot itself is damaged."""
+    record = settings.load_snapshot(snapshot)
+    found = {}
+    try:
+        path = settings.settings_file()
+        if Path(record["file"]) != path:
+            return None
+        data = settings.read(path)
+        for change in record["changes"]:
+            now = settings.get(data, change["key"])
+            found[change["key"]] = MATCHES[tuple(now == then and isinstance(now, bool) == isinstance(then, bool)
+                                                 for then in (change["before"], change.get("after")))]
+    except (OSError, ValueError, RuntimeError, AttributeError):  # no SteamVR here, or its files are damaged
+        return None
+    return found
+
+
 def _finding(hold: dict, owner: str | None) -> dict:
     snapshot = Path(hold["snapshot"])
     kind = lock.hold_kind(hold["label"])
     finding = {"kind": kind, "label": hold["label"], "state": "unknown", "folder": None,
-               "snapshot": hold["snapshot"], "since": hold.get("since"), "reason": None}
+               "snapshot": hold["snapshot"], "since": hold.get("since"), "keys": None, "reason": None}
     layout = ("records", "chaperone" if kind == "chaperone" else "settings")
     if (kind is None or not snapshot.is_absolute() or ".." in snapshot.parts
             or snapshot.drive.startswith("\\\\") or snapshot.parts[-3:-1] != layout):
@@ -107,6 +131,11 @@ def _finding(hold: dict, owner: str | None) -> dict:
         finding["reason"] = "another_snapshot"
     elif kind == "settings" and not _quotable(hold["snapshot"]):
         finding["reason"] = "unsafe_path"
+    if kind != "chaperone":
+        try:
+            finding["keys"] = _keys(snapshot)
+        except (OSError, RuntimeError):
+            finding["reason"] = finding["reason"] or "snapshot_damaged"
     return finding
 
 
@@ -126,8 +155,13 @@ def _unclaimed(root: Path, holds: list[dict]) -> list[dict]:
         for name in sorted(names):
             if name.endswith(".json") and not name.endswith(".restored.json") and folder / name not in claimed:
                 label = next((k for k in ("hmd", "view", "sleep") if name.endswith(f"-{k}.json")), "settings")
+                keys = None
+                with suppress(OSError, ValueError, RuntimeError):  # damaged or not a file: the owner looks anyway
+                    if not kind and _exists(folder / name):
+                        keys = _keys(folder / name)
                 found.append({"kind": kind or label, "label": None, "state": "pending", "folder": str(root),
-                              "snapshot": str(folder / name), "since": None, "reason": "unclaimed_snapshot"})
+                              "snapshot": str(folder / name), "since": None, "keys": keys,
+                              "reason": "unclaimed_snapshot"})
     return found
 
 

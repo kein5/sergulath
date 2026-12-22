@@ -195,6 +195,61 @@ class DiagnoseTest(unittest.TestCase):
         self.assertEqual(record["owner"], os.path.normcase(str(self.a)))
         self.assertEqual((record["next"]["check"], record["next"]["command"]), ("sergulath sleep status", None))
 
+    def test_each_changed_key_is_compared_with_the_settings_now(self):
+        """The person who decides sees whether undoing would overwrite something newer. Never the values."""
+        self.vrsettings.write_text('{"power": {"turnOffScreensTimeout": 300}}')
+        saved = self.leave("settings set")
+        key = "power.turnOffScreensTimeout"
+        for now, comparison, said in (({"power": {"turnOffScreensTimeout": 1800}}, "after", "still changed"),
+                                      ({"power": {"turnOffScreensTimeout": 300}}, "before", "already back"),
+                                      ({"power": {"turnOffScreensTimeout": 777}}, "neither", "now a different value"),
+                                      ({}, "neither", "now a different value")):
+            with self.subTest(now):
+                self.vrsettings.write_text(json.dumps(now))
+                record, text = self.diagnose("blocked", output.NOT_MET)
+                self.assertEqual(record["findings"][0]["keys"], {key: comparison})
+                self.assertIn(f"{key}: {said}", text)
+                self.assertNotIn("777", text + json.dumps(record))
+                self.assertEqual(record["next"]["command"], f'sergulath settings restore --snapshot "{saved}"')
+        lock.lease_file().unlink()
+        self.vrsettings.write_text('{"power": {"turnOffScreensTimeout": 1800}}')
+        os.chdir(self.a)
+        record, _ = self.diagnose("review", output.NOT_MET)
+        self.assertEqual(record["findings"][0]["keys"], {key: "after"})
+
+    def test_a_value_of_another_type_or_a_change_without_effect_is_told_apart(self):
+        self.vrsettings.write_text('{"steamvr": {"showMirrorView": true}}')
+        self.leave("view open")  # it was on already
+        record, text = self.diagnose("blocked", output.NOT_MET)
+        self.assertEqual(record["findings"][0]["keys"], {"steamvr.showMirrorView": "both"})
+        self.vrsettings.write_text('{"steamvr": {"showMirrorView": 1}}')
+        record, text = self.diagnose("blocked", output.NOT_MET)
+        self.assertEqual(record["findings"][0]["keys"], {"steamvr.showMirrorView": "neither"})
+
+    def test_settings_that_cannot_be_compared_do_not_stop_the_diagnosis(self):
+        saved = self.leave("settings set")
+        other = self.root / "other.vrsettings"
+        for name, change in {"another settings file": lambda: mock.patch.object(settings, "settings_file", lambda: other),
+                             "no SteamVR": lambda: mock.patch.object(settings, "settings_file", side_effect=RuntimeError("none")),
+                             "damaged settings": lambda: mock.patch.object(settings, "read", side_effect=ValueError("bad")),
+                             "settings of another shape": lambda: mock.patch.object(settings, "read", return_value=[])}.items():
+            with self.subTest(name), change():
+                record, text = self.diagnose("blocked", output.NOT_MET)
+                self.assertIsNone(record["findings"][0]["keys"])
+                self.assertIn("not compared with the current values", text)
+                self.assertIn(str(saved), record["next"]["command"])
+
+    def test_a_damaged_snapshot_withholds_the_undo_that_would_fail(self):
+        saved = self.leave("settings set")
+        saved.write_text(saved.read_text()[:40])
+        record, _ = self.diagnose("review", output.NOT_MET)
+        self.assertEqual((record["next"]["reason"], record["next"]["command"]), ("snapshot_damaged", None))
+        self.assertEqual(record["findings"][0]["state"], "pending")
+        lock.lease_file().unlink()
+        os.chdir(self.a)
+        record, _ = self.diagnose("review", output.NOT_MET)
+        self.assertEqual(record["next"]["reason"], "unclaimed_snapshot")
+
     def test_a_change_the_lease_no_longer_names_is_found_in_its_folder(self):
         for command, kind in (("settings set", "settings"), ("view open", "view"), ("hmd on", "hmd"),
                               ("sleep run", "sleep"), ("chaperone apply", "chaperone")):

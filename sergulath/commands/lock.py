@@ -7,7 +7,8 @@
   lock diagnose          Read-only. Why a lease stays: which recorded processes still run, which
                          changes are pending, and the one next step, with the folder and command
                          for the session that made the change. It also finds changes that lost
-                         their lease, in this folder and the folders the lease names. Exit 0 when
+                         their lease, in this folder and the folders the lease names, and tells
+                         whether each changed setting still has the value it was given. Exit 0 when
                          nothing is left there, 1 when something is or the evidence is unclear, 4
                          when it cannot be read. It lists what it did not check.
   lock release --force   Drop the lease. Only after checking the session that holds it is gone:
@@ -37,6 +38,7 @@ REASONS = {
                            "the lease itself does not block a new command",
     "unrecognized_hold": "the lease names a change or a snapshot path this version does not know",
     "snapshot_missing": "the snapshot is gone and not marked restored; ask the owner where it went",
+    "snapshot_damaged": "the snapshot cannot be read, so the undo command would refuse it; ask the owner",
     "owner_missing": "the lease does not say who made the change",
     "owner_mismatch": "the snapshot is not in the owner's folder; ask the owner",
     "another_snapshot": "the undo command would restore a different, newer snapshot; the owner must sort them out",
@@ -44,6 +46,12 @@ REASONS = {
                           "must decide whether to undo it",
     "unsafe_path": "the snapshot path has characters that are unsafe to paste into a shell",
     "unreadable": "the lease could not be read",
+}
+COMPARISONS = {
+    "after": "still changed",
+    "before": "already back to the value before",
+    "both": "the change set the value it already had",
+    "neither": "now a different value; undoing this puts back the one from before it",
 }
 EFFECTS = {
     "needs_steamvr_stopped": "SteamVR must be stopped, or add --restart",
@@ -85,6 +93,10 @@ def _diagnosis_text(record: dict) -> str:
     for finding in record["findings"] or []:
         since = f", since {finding['since']}" if finding["reason"] != "unclaimed_snapshot" else ", not in the lease"
         lines.append(f"{finding['kind'] or finding['label']}: {finding['state']}{since}, {finding['snapshot']}")
+        if finding["keys"] is not None:
+            lines += [f"  {key}: {COMPARISONS[comparison]}" for key, comparison in finding["keys"].items()]
+        elif finding["state"] == "pending":
+            lines.append("  not compared with the current values")
     if step["actor"] == "owner":
         lines.append(f"next, only by whoever made the change{', in ' + step['folder'] if step['folder'] else ''}: "
                      f"check with `{step['check']}`"

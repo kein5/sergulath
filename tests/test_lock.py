@@ -280,6 +280,32 @@ class LeaseTest(unittest.TestCase):
                 self.assertIn("--lease-id", err)
                 self.assertEqual(lock.read(), before)
 
+    def test_a_lease_that_cannot_be_read_is_not_a_free_one(self):
+        lock._write({"owner": "B", "command": "hmd on", "since": "t", "pids": [], "holds": []})
+        file = lock.lease_file()
+        whole = file.read_bytes()
+        for name, content in {"truncated": whole[:40], "empty": b"", "zero-filled": bytes(len(whole)),
+                              "not UTF-8": b"\xff" + whole, "not an object": b"[]"}.items():
+            file.write_bytes(content)
+            for command in (["lock", "status"], ["steamvr", "stop"], ["lock", "release", "--force"]):
+                with self.subTest(name, command=command), mock.patch.object(driver, "quit_steamvr") as stop:
+                    code, out, err = _run(command)
+                    self.assertEqual((code, out), (output.FAILED, ""))
+                    self.assertIn(str(file), err)
+                    stop.assert_not_called()
+                    self.assertEqual(file.read_bytes(), content)
+        file.rename(file.with_name("moved-away"))
+        with mock.patch.object(driver, "quit_steamvr") as stop:
+            self.assertEqual(_run(["lock", "status"])[:2], (output.OK, "free\n"))
+            self.assertEqual(_run(["steamvr", "stop"])[0], output.OK)
+        stop.assert_called_once()
+
+    def test_a_lease_the_system_will_not_open_is_not_a_free_one(self):
+        lock.lease_file().mkdir()  # refused on every platform, unlike a file without permissions
+        code, out, err = _run(["lock", "status"])
+        self.assertEqual((code, out), (output.FAILED, ""))
+        self.assertIn(str(lock.lease_file()), err)
+
     def test_release_needs_force(self):
         self._other_live_process()
         self.assertEqual(_run(["lock", "release"])[0], output.USAGE)

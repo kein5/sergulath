@@ -67,9 +67,11 @@ sergulath lock diagnose        # why it stays, and the next step for its owner
 sergulath lock release --force --lease-id ID
 ```
 
-`lock diagnose` only reads. It names one next step, and withholds the undo command while a recorded process may still run or the evidence is unclear. It exits 0 when the lease holds nothing, 1 when it does or needs a review, and 4 when the lease cannot be read, which `lock status` reports as free. It covers the lease and the snapshots named there. The `not checked` line lists the rest, so an exit code of 0 does not prove the PC is back to normal.
+`lock diagnose` only reads. It names one next step, and withholds the undo command while a recorded process may still run or the evidence is unclear. It exits 0 when the lease holds nothing, 1 when it does or needs a review, and 4 when the lease cannot be read. It covers the lease and the snapshots named there. The `not checked` line lists the rest, so an exit code of 0 does not prove the PC is back to normal.
 
 Use the lease_id from lock status only after confirming the owner is gone. A different reservation requires a fresh check. Releasing an ordinary hold leaves its settings changed. Restore the snapshot before starting a sleep trial. A sleep reservation stays until verified recovery.
+
+If the lease file is there but cannot be read, `lock status`, `sleep status` and every command that needs the lease exit 4 and leave the file alone, because it may still hold a change. `lock release --force` refuses too. Try again first. If the error stays, close all SERGULATH clients and open the file: what is left may name the folder that made the change. Move the file away. Then run `sergulath settings pending` in that folder, look in its `records/chaperone` for a file whose name does not end in `.restored.json`, and undo what you find with the commands above. If the file names no folder, check each folder you use SERGULATH from.
 
 ## `frame overlays` cannot reach the headset
 

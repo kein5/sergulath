@@ -118,7 +118,7 @@ report cannot reserve the machine.
    including the lease generation or a digest for legacy records. Retry the
    entire scan once on change. Never combine generations. No lock acquisition,
    writes, directory creation, marker cleanup or waiting on a guard. Avoid
-   `lock.read()` (it collapses read errors into absence) and `live()` (it drops
+   `lock.read()` (it accepts any JSON object as a lease) and `live()` (it drops
    missing holds and may open a marker with `r+b` and attempt an exclusive lock).
    Use OS process queries only. Never initialize OpenVR, send UDP, invoke
    vrpathreg, launch children, contact the Frame or start or stop SteamVR.

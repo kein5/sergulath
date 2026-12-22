@@ -2,7 +2,8 @@
 
   lock status            Read-only. The lease's owner (a working folder), the command, the running
                          pids and what it holds (an `hmd on`, `view open`, `chaperone apply` or
-                         `settings set` not undone yet). Exit 0 when free, 1 when held.
+                         `settings set` not undone yet). Exit 0 when free, 1 when held, 4 when
+                         the lease cannot be read.
   lock diagnose          Read-only. Why a lease stays: which recorded processes still run, which
                          changes are pending, and the one next step, with the folder and command
                          for the session that made the change. Exit 0 when the lease holds nothing,

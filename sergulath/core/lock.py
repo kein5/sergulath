@@ -161,15 +161,22 @@ def alive(pid: int) -> bool:
 
 
 def read() -> dict | None:
+    """The lease, or None without a file. One that cannot be read may still hold a change, so it is an error."""
+    path = lease_file()
     try:
-        lease = json.loads(lease_file().read_text(encoding="utf-8"))
+        lease = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(lease, dict):
-            return None
-        if isinstance(lease.get("owner"), dict) and "sleep_owner" in lease["owner"]:
-            lease["owner"] = lease["owner"]["sleep_owner"]
-        return lease
-    except (OSError, ValueError):
+            raise ValueError("not a JSON object")
+    except FileNotFoundError:
         return None
+    except (OSError, ValueError) as e:
+        raise RuntimeError(
+            f"cannot read the SteamVR lease {path} ({type(e).__name__}: {e}). Try again. If it stays, close all "
+            "sergulath clients, move the file away, then undo any change still pending in the folder that made it"
+        ) from e
+    if isinstance(lease.get("owner"), dict) and "sleep_owner" in lease["owner"]:
+        lease["owner"] = lease["owner"]["sleep_owner"]
+    return lease
 
 
 def _try_lock(file) -> bool:

@@ -13,6 +13,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 - App profiles can declare how to isolate settings (#58). `app start --require-isolation` rejects missing support. The virtual suite also verifies fresh ASTAROT startup and core logs before switching headsets.
 - Linux ARM64 driver builds use `bin/linuxarm64` and look for the matching `vrpathreg`. Linux can fall back to the system OpenVR library if the bundled library fails to load.
 
+- `frame worn` keeps a Steam Frame that lies on a desk awake, as if someone wore it (`status`, `on`, `off` and `run -- CMD`). It changes two settings of the headset's own SteamVR over SSH, saves the earlier values on the PC first and reads them back after restoring. See [the setup guide](docs/frame-setup.md#keeping-the-headset-awake-frame-worn).
+
 - `sleep status`, `sleep run` and `sleep wait` for timed SteamVR power trials, verified restoration and read-only HMD tracking observations.
 
 ### Changed

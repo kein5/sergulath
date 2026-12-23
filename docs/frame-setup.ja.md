@@ -1,6 +1,6 @@
 # スタンドアロンのヘッドセットへ SSH で届く（`sergulath frame`）
 
-`sergulath frame overlays` は、スタンドアロンのヘッドセット自身のシステムオーバーレイ（Steam Frame は自身で SteamVR を動かしています）を SSH 越しに読みます。PC 側のコマンドは読み取りだけです。スクリプトはヘッドセットの `python3` へ標準入力で渡し、画像はヘッドセット上の一時フォルダーに置いて、コピー後に消します。ヘッドセットへ何もインストールしません。
+`sergulath frame overlays` は、スタンドアロンのヘッドセット自身のシステムオーバーレイ（Steam Frame は自身で SteamVR を動かしています）を SSH 越しに読みます。`frame overlays` は読み取りだけです。スクリプトはヘッドセットの `python3` へ標準入力で渡し、画像はヘッドセット上の一時フォルダーに置いて、コピー後に消します。ヘッドセットへ何もインストールしません。
 
 下記の初回設定が、ヘッドセット側で要る唯一の変更です：**`authorized_keys` への1行の追加**で、これは利用者自身が行います。
 
@@ -36,6 +36,21 @@ sergulath frame --host <FRAMEのアドレス> overlays
 ```
 
 `frame overlays` がヘッドセットのシステムオーバーレイ（有無、表示、アルファ）を一覧すれば完了です。既定の鍵パスを使い、Frame が既定のアドレスにあれば `--host` と `--identity` は省略できます。それは作者の環境の話で、すべての Frame の性質ではありません。
+
+## ヘッドセットを起こしておく（`frame worn`）
+
+机に置いた Frame は、起きてから約 5 秒でスタンバイに戻ります。近接センサーの近くに何もないためです。画面と追跡が止まり、PC からは位置の取れない `idle` に見えます。PC 側の設定では変わりません。
+
+```sh
+sergulath frame worn status                      # 読み取りだけ
+sergulath frame worn run -- sergulath watch --count 60
+sergulath frame worn on                          # 同じフォルダーで off するまで続く
+sergulath frame worn off
+```
+
+`on` と `run` は**ヘッドセット自身の SteamVR の設定を 2 つ変えます**。`driver_cv.disableProxSensor` を `true` にし、`power.turnOffScreensTimeout` を 86400 秒にします。何もインストールせず、パスワードも要りません。変更前の値は先に PC の `records/frame/` へ保存します。`off` を実行するか `run` のコマンドが終わると、失敗したときも元の値に戻して読み戻します。途中でヘッドセットとの接続が切れると変更が残ります。つながったら `off` を実行してください。
+
+`on` が `0` を返すのは、スタンバイに入らない状態が 10 秒続いたときだけです。`--timeout` までに続かなければ `1` を返します。`run` はその場合コマンドを始めません。起きていても追跡できているとは限りません。位置が取れているかは `pose_valid` で分かります。画面が点いたままになり電池を使うので、つけたままにしないでください。
 
 ## 補足
 

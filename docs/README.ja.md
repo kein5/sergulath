@@ -313,6 +313,7 @@ JSON Lines にはホストと UTC 差付き時刻を記録します。OS と SER
 | `sergulath view open` / `close` | 人の手なしで VR表示を開き（`steamvr.showMirrorView` の写しを取って SteamVR を起動し直す）、元に戻す。[docs/checks/view-and-chaperone.md](checks/view-and-chaperone.md) を参照 | 1（済み） |
 | `sergulath caption sample start` / `stop`、`sergulath caption check` | アプリのサンプルの字幕をセッションの側から送り、字幕のオーバーレイが描かれているかを確かめる | 0（済み） |
 | `sergulath frame overlays` | 単体で動くヘッドセット自身のシステムのオーバーレイを SSH で読む（状態と、読めるものは画像）。設定は [docs/frame-setup.ja.md](frame-setup.ja.md) | 1（試作） |
+| `sergulath frame worn status` / `on` / `off` / `run` | 机に置いた Steam Frame を装着中と同じように起こしておく。**ヘッドセット本体の設定を 1 つ変え**、あとで元に戻す。[docs/frame-setup.ja.md](frame-setup.ja.md#ヘッドセットを起こしておくframe-worn) | 試作 |
 
 ### SteamVRと設定
 

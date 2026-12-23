@@ -44,6 +44,15 @@ def _reason(done: subprocess.CompletedProcess) -> str:
     return f"exit {done.returncode}" + (f": {lines[-1][:300]}" if lines else "")
 
 
+def openvr_env() -> list[str]:
+    """The environment a probe needs on the headset to load OpenVR, as shell assignments."""
+    # Forward only the explicit headset override so a PC-local SERGULATH_OPENVR_LIB never breaks SSH probes.
+    openvr_lib = (os.environ.get("SERGULATH_FRAME_OPENVR_LIB") or "").strip()
+    parts = [f"SERGULATH_OPENVR_LIB={shlex.quote(openvr_lib)}"] if openvr_lib else []
+    ld_dir = posixpath.dirname(openvr_lib) or "/opt/steamvr/bin/linuxarm64"
+    return parts + [f"LD_LIBRARY_PATH={shlex.quote(ld_dir)}"]
+
+
 def overlay_states(target: Target, keys: list[str], save_to: Path | None,
                    on_left: Callable[[str, str], None] | None = None) -> list[dict]:
     """Run the overlay probe on the headset; with `save_to`, copy drawn images back there.
@@ -62,15 +71,7 @@ def overlay_states(target: Target, keys: list[str], save_to: Path | None,
         f"SERGULATH_KEYS={shlex.quote(','.join(keys))}",
         f"SERGULATH_SAVE_DIR={shlex.quote(remote_dir)}",
     ]
-    # Forward only the explicit headset override so a PC-local SERGULATH_OPENVR_LIB never breaks SSH probes.
-    openvr_lib = (os.environ.get("SERGULATH_FRAME_OPENVR_LIB") or "").strip()
-    ld_dir = "/opt/steamvr/bin/linuxarm64"
-    if openvr_lib:
-        env_parts.append(f"SERGULATH_OPENVR_LIB={shlex.quote(openvr_lib)}")
-        lib_dir = posixpath.dirname(openvr_lib)
-        if lib_dir:
-            ld_dir = lib_dir
-    env_parts.append(f"LD_LIBRARY_PATH={shlex.quote(ld_dir)}")
+    env_parts += openvr_env()
     command = " ".join(env_parts) + " timeout 60 python3 -"
     try:
         done = _run(target.ssh_base() + [target.login, command], stdin=script)

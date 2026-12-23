@@ -1,6 +1,6 @@
-# ASTAROT 0.9.0 checks on Windows, 2026-12-18 to 2026-12-19
+# ASTAROT 0.9.0 checks on Windows, 2026-12-18 to 2026-12-23
 
-**I1 passed on ASTAROT 0.9.0; S1 on the unworn physical Steam Frame is inconclusive and requires an attended re-measurement.**
+**I1 passed on ASTAROT 0.9.0. S1 passed in two of three conditions on 2026-12-23; the baseline did not, so 0.2.0 is not released** ([latest results](#i1-again-msvc-driver-and-s1-2026-12-23-jst)).
 The 2026-12-12 VR View lease was recovered on 2026-12-19. The bundled `ASTAROT3` coordinates and bounds now match ASTAROT 0.9.0 (`[target_versions.ASTAROT3] = "0.9.0"`). The [earlier 26-case suite result](e2e-suite.md) used 0.7.0-beta.3.
 
 - SERGULATH develop at `d1bae72`, Windows build 26320, SteamVR 2.19.7. The intended physical
@@ -100,3 +100,25 @@ All launches used a fresh empty settings folder with `--require-isolation --veri
 - Windows CI (`windows-latest`) verifies MSVC `cargo test --locked`, `sergulath driver build`, and staging of `bin/win64/driver_sergulath.dll` without SteamVR or a headset.
 - The pre-installed `1.100.0-x86_64-pc-windows-gnu` toolchain (released 2026-11-09, no new installs) passed all 5 Rust driver tests, built `driver_sergulath.dll` (exporting `HmdDriverFactory` and importing only Windows system DLLs), and loaded cleanly into live SteamVR 2.19.7 for all I1 sessions.
 - Live SteamVR loading of the MSVC-built DLL remains unverified locally; 0.2.0 remains source-only.
+
+## I1 again, MSVC driver and S1, 2026-12-23 JST
+
+SteamVR 2.19.7 on Windows build 26320, SteamOS 0.5.11 on the Frame. The headset was not worn.
+
+**I1 passed** on the candidate merged with develop (`c8907afb`), with the bundled profile and a fresh isolated ASTAROT 0.9.0: 6/6 guarded transitions, `cleanup_errors: []`, exit 0. In the calibration session before it, ASTAROT connected while SteamVR was still starting, failed with `VROverlayError 24` and did not recover. Restarting the app fixed that. No press had been sent.
+
+**The MSVC driver loads in SteamVR.** Windows CI built it from `c8907afb` (SHA-256 `855d3cfa7decc421ccca0b2a9ecde06a75ea36fb655443899a186554e6b91c67`). `vrserver.exe` loaded that file, and I1 ran on it.
+
+**S1.** The Frame was kept awake with `sergulath frame worn` and stood where its cameras could see a lit room, so `tracking` was `running_ok`. The VR View was recorded at up to 30 fps with a counter overlay drawn by SteamVR's compositor, for 930 s per condition. The mirror setting was changed together with each power setting through `settings set` and put back with `settings restore`, instead of `sleep run`, which refuses a pending mirror snapshot.
+
+| Condition | Continuous evaluable s | Longest gap s | Longest freeze s | Result |
+| --- | ---: | ---: | ---: | --- |
+| Screen timeout 1800 s only | 930.3 | 0.034 | 1.067 | Pass |
+| Pause compositor on standby set to false only | 930.0 | 0.034 | 1.066 | Pass by the owner's decision |
+| Baseline (300 s, pause key absent), driver asked to block standby | 271.3 | 658.8 | 1.067 | **Not passed** |
+
+- The counter changes once a second, so a freeze of about 1 s is the normal value.
+- In the second row the PC's SteamVR entered standby after about 262 s and went on rendering. The [procedure](windows-020.md) does not let footage in standby certify a pass. The owner decided on 2026-12-23 to accept the row on its numbers.
+- In the baseline the driver answered `ShouldBlockStandbyMode` with true throughout (approved by the owner for this condition only). SteamVR still entered standby 269 s after the first sample, and the VR View turned black. Nobody moved the headset, so this does not show what a wearer would see.
+- An earlier attempt without `frame worn` gave no evaluable time in any condition. A first attempt with it was discarded because the counter program stopped after 200 updates.
+- After every condition the PC settings, the driver registration and the Frame's own setting were back at their earlier values. A mirror does not prove that the displays stayed lit.

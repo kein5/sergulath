@@ -6,7 +6,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ## [0.2.0] - Draft
 
-This source-only candidate passed ASTAROT 0.9.0 wrist checks (I1, 6/6) and still needs an attended physical Frame S1 run ([Windows checks](docs/checks/astarot-090.md)).
+This source-only candidate passed ASTAROT 0.9.0 wrist checks (I1, 6/6) and two of three physical Frame S1 conditions. The S1 baseline has not passed yet ([Windows checks](docs/checks/astarot-090.md)).
 
 ### Added
 
@@ -18,7 +18,7 @@ This source-only candidate passed ASTAROT 0.9.0 wrist checks (I1, 6/6) and still
 - Linux ARM64 driver builds use `bin/linuxarm64` and look for the matching `vrpathreg`. Linux can fall back to the system OpenVR library if the bundled library fails to load (#47, #49).
 - `controller dashboard close --require-input` checks that the dashboard closes and apps regain input within three seconds (#66).
 - `sleep status`, `sleep run` and `sleep wait` for timed SteamVR power trials, verified restoration and read-only HMD tracking observations (#54).
- (#337).
+- `frame worn` keeps a Steam Frame that lies on a desk awake, as if someone wore it (`status`, `on`, `off` and `run -- CMD`). It changes one setting of the headset's own SteamVR over SSH (the standby timeout), saves the earlier value on the PC first and reads it back after restoring. See [the setup guide](docs/frame-setup.md#keeping-the-headset-awake-frame-worn) (#337).
 
 ### Changed
 

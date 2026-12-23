@@ -1,6 +1,6 @@
 # Windows acceptance procedure for 0.2.0
 
-The release was accepted on 2026-12-24 with these [results](astarot-090.md#i1-again-msvc-driver-and-s1-2026-12-23-jst). They name each departure from this procedure: the Frame's standby timeout was changed with `frame worn`, the PC settings were set with `settings set`, one row was accepted although the PC was in standby, and the baseline reported the headset as worn.
+The release was accepted on 2026-12-24 with these [results](astarot-090.md#i1-again-msvc-driver-and-s1-2026-12-23-and-24-jst). They name each departure from this procedure: the Frame's standby timeout was changed with `frame worn`, the PC settings were set with `settings set`, one row was accepted although the PC was in standby, and the baseline reported the headset as worn.
 
 Keep the [observations](astarot-090.md) separate from this procedure. A plan or a
 successful settings restore supplies no evidence of an input event or a rendered frame.

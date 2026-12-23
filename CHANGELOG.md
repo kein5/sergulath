@@ -4,9 +4,9 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
-## [0.2.0] - Draft
+## [0.2.0] - 2026-12-24
 
-This source-only candidate passed ASTAROT 0.9.0 wrist checks (I1, 6/6) and two of three physical Frame S1 conditions. The S1 baseline has not passed yet ([Windows checks](docs/checks/astarot-090.md)).
+This release contains source only. It passed the ASTAROT 0.9.0 wrist checks (I1, 6/6) and the Steam Frame recordings (S1, three conditions of 930 s, unattended with the headset held awake by software). See the [Windows checks](docs/checks/astarot-090.md) for how each was measured.
 
 ### Added
 

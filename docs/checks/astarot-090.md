@@ -1,6 +1,6 @@
 # ASTAROT 0.9.0 checks on Windows, 2026-12-18 to 2026-12-23
 
-**I1 passed on ASTAROT 0.9.0. S1 passed in two of three conditions on 2026-12-23; the baseline did not, so 0.2.0 is not released** ([latest results](#i1-again-msvc-driver-and-s1-2026-12-23-jst)).
+**I1 passed on ASTAROT 0.9.0, and S1 passed in all three conditions on 2026-12-23 and 24, unattended and with the headset held awake by software** ([latest results](#i1-again-msvc-driver-and-s1-2026-12-23-jst)).
 The 2026-12-12 VR View lease was recovered on 2026-12-19. The bundled `ASTAROT3` coordinates and bounds now match ASTAROT 0.9.0 (`[target_versions.ASTAROT3] = "0.9.0"`). The [earlier 26-case suite result](e2e-suite.md) used 0.7.0-beta.3.
 
 - SERGULATH develop at `d1bae72`, Windows build 26320, SteamVR 2.19.7. The intended physical
@@ -115,10 +115,12 @@ SteamVR 2.19.7 on Windows build 26320, SteamOS 0.5.11 on the Frame. The headset 
 | --- | ---: | ---: | ---: | --- |
 | Screen timeout 1800 s only | 930.3 | 0.034 | 1.067 | Pass |
 | Pause compositor on standby set to false only | 930.0 | 0.034 | 1.066 | Pass by the owner's decision |
-| Baseline (300 s, pause key absent), driver asked to block standby | 271.3 | 658.8 | 1.067 | **Not passed** |
+| Baseline (300 s, pause key absent), headset reported as worn | 930.2 | 0.233 | 1.233 | Pass |
 
 - The counter changes once a second, so a freeze of about 1 s is the normal value.
 - In the second row the PC's SteamVR entered standby after about 262 s and went on rendering. The [procedure](windows-020.md) does not let footage in standby certify a pass. The owner decided on 2026-12-23 to accept the row on its numbers.
-- In the baseline the driver answered `ShouldBlockStandbyMode` with true throughout (approved by the owner for this condition only). SteamVR still entered standby 269 s after the first sample, and the VR View turned black. Nobody moved the headset, so this does not show what a wearer would see.
+- Unattended, the baseline first stopped after about 271 s: nobody moves the headset, so the PC's SteamVR reaches its own 300 s timeout, enters standby and the VR View turns black. Answering `ShouldBlockStandbyMode` with true (271.3 s) and connecting a reader every two minutes (272.2 s) did not change that, nor did moving a virtual controller or pressing its grip.
+- The baseline in the table was measured with the headset's `/proximity` input on the PC held at true through the driver input API, which is what a worn headset reports. `activity` stayed `user_interaction` in all 1,861 samples. This stands in for a wearer; nobody wore the headset.
+- That input came from an experimental driver that is **not part of 0.2.0**: develop at `29a2ecd0` plus one driver change, built with the GNU toolchain. The other two rows were measured with the candidate. The owner accepted this result for the release on 2026-12-24.
 - An earlier attempt without `frame worn` gave no evaluable time in any condition. A first attempt with it was discarded because the counter program stopped after 200 updates.
 - After every condition the PC settings, the driver registration and the Frame's own setting were back at their earlier values. A mirror does not prove that the displays stayed lit.

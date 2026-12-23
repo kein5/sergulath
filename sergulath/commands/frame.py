@@ -10,9 +10,9 @@
       copied back (`copy_error`) or the probe stopped before it read every overlay (`unread`).
 
   frame worn status | on | off | run -- CMD ...
-      Keep a headset that lies on a desk awake, as if someone wore it. This CHANGES two settings of
-      the headset's own SteamVR (proximity sensor off, long standby timeout); `off` puts back the
-      values from before, saved on the PC in records/frame/. `run` does on, CMD, off, also when CMD
+      Keep a headset that lies on a desk awake, as if someone wore it. This CHANGES a setting of the
+      headset's own SteamVR (a long standby timeout); `off` puts back the value from before, saved
+      on the PC in records/frame/. `run` does on, CMD, off, also when CMD
       fails. The displays stay lit meanwhile, so do not leave it on.
 
 Needs SSH on the headset and a registered key (default ~/.ssh/id_ed25519_steamframe for
@@ -52,7 +52,7 @@ def add_arguments(parser) -> None:
     o.add_argument("--key", action="append", help="overlay key to read instead of the default system set (repeatable)")
     o.add_argument("--save", metavar="DIR", help="copy readable overlay images to DIR/<key>.png")
     output.add_format(o)
-    worn = sub.add_parser("worn", help="keep the headset awake as if worn (changes two settings on it), and undo that")
+    worn = sub.add_parser("worn", help="keep the headset awake as if worn (changes a setting on it), and undo that")
     worn_sub = worn.add_subparsers(dest="worn", required=True, metavar="ACTION")
     output.add_format(worn_sub.add_parser("status", help="whether it is kept awake, and its state (read-only)"))
     on = worn_sub.add_parser("on", help="save its settings, change them and wait until it stays awake")

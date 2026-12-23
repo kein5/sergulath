@@ -1,14 +1,12 @@
 """Make a standalone headset lying on a desk act as if someone wore it, and undo that.
 
-A Steam Frame's own SteamVR sends it to standby a few seconds after nothing is near its proximity
-sensor: the displays and the tracking stop, and the PC sees `idle` without a pose. Nothing on the PC
-prevents that. Two settings of the headset's own SteamVR do (both are Valve's, with a default):
+A Steam Frame's own SteamVR sends it to standby seconds after nobody uses it: the displays and the
+tracking stop, and the PC sees `idle` without a pose. Nothing on the PC prevents that. One setting
+of the headset's own SteamVR does: power.turnOffScreensTimeout, 5 seconds by default there. (Measured
+on 2026-12-23 on SteamOS 0.5.11: driver_cv.disableProxSensor alone does not, and adds nothing.)
 
-  driver_cv.disableProxSensor   true: the headset does not use the sensor
-  power.turnOffScreensTimeout   seconds without use before standby (5 by default on the Frame)
-
-They are written through OpenVR's settings interface over SSH. The values from before go to a
-snapshot on the PC first (records/frame/), and `restore` puts back exactly those keys.
+It is written through OpenVR's settings interface over SSH. The value from before goes to a snapshot
+on the PC first (records/frame/), and `restore` puts back exactly that.
 """
 
 from __future__ import annotations
@@ -24,8 +22,8 @@ from pathlib import Path
 from . import frame
 
 SNAPSHOTS = Path("records") / "frame"
-KEYS = [["driver_cv", "disableProxSensor", "bool"], ["power", "turnOffScreensTimeout", "float"]]
-WORN = {("driver_cv", "disableProxSensor"): True, ("power", "turnOffScreensTimeout"): 86400.0}
+KEYS = [["power", "turnOffScreensTimeout", "float"]]
+WORN = {("power", "turnOffScreensTimeout"): 86400.0}
 HOLD_S = 10.0  # longer than the Frame's 5 s: a wake that does not last is not enough
 ACTIVITY = {-1: "unknown", 0: "idle", 1: "user_interaction", 2: "user_interaction_timeout", 3: "standby",
             4: "idle_timeout"}

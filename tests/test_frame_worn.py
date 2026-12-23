@@ -15,11 +15,12 @@ from sergulath import output
 from sergulath.core import frame, frame_worn
 from tests.test_cli import _run
 
-DEFAULTS = {("driver_cv", "disableProxSensor"): False, ("power", "turnOffScreensTimeout"): 5.0}
+KEY = ("power", "turnOffScreensTimeout")
+DEFAULTS = {KEY: 5.0}
 
 
 class Headset:
-    """Valve's defaults, the user's own settings, and standby unless both keys keep it awake."""
+    """Valve's defaults, the user's own settings, and standby unless its timeout is long."""
 
     def __init__(self, stored=None):
         self.stored = dict(stored or {})
@@ -52,7 +53,7 @@ class Headset:
                 return subprocess.CompletedProcess(args, 255, "", "Connection closed")
             records.append({"after": self.values(),
                             "saved": all(self.stored.get((s, k)) == v for s, k, v in ask["set"])})
-        awake = self.stored.get(("driver_cv", "disableProxSensor")) is True and not self.stays_asleep
+        awake = self.stored.get(KEY, 5.0) > 3600 and not self.stays_asleep
         records.append({"awake": awake, "activity": 0 if awake else 3, "pose_valid": awake})
         return subprocess.CompletedProcess(args, 0, "\n".join(map(json.dumps, records)), "")
 
@@ -91,7 +92,7 @@ class FrameWornTest(unittest.TestCase):
         self.assertEqual(_run(["frame", "worn", "off"])[0], output.NOT_MET)
 
     def test_off_puts_back_the_users_own_value_on_the_headset_it_came_from(self):
-        own = {("power", "turnOffScreensTimeout"): 60}
+        own = {KEY: 60}
         headset = self.use(Headset(own))
         _run(["frame", "--host", "192.0.2.7", "worn", "on"])
         self.assertEqual(_run(["frame", "worn", "off"])[0], output.OK)
@@ -105,7 +106,7 @@ class FrameWornTest(unittest.TestCase):
         self.assertEqual(len(headset.writes), 1)
 
     def test_on_refuses_a_headset_already_kept_awake_elsewhere(self):
-        headset = self.use(Headset({("driver_cv", "disableProxSensor"): True}))
+        headset = self.use(Headset({KEY: 86400.0}))
         code, _, err = _run(["frame", "worn", "on"])
         self.assertEqual((code, headset.writes, self.pending()), (output.FAILED, [], []))
         self.assertIn("another folder", err)

@@ -54,8 +54,8 @@ def write_png(path, w, h, rgba):
                 + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
-size = 4096 * 4096 * 4
-buf = ctypes.create_string_buffer(size)
+MAX_BYTES = 4096 * 4096 * 4
+ARRAY_TOO_SMALL = 22
 for key in KEYS:
     handle = H(0)
     e = find(key.encode(), ctypes.byref(handle))
@@ -65,11 +65,18 @@ for key in KEYS:
     a = ctypes.c_float(0)
     alpha_fn(handle, ctypes.byref(a))
     w, h = ctypes.c_uint32(0), ctypes.c_uint32(0)
-    e = image(handle, buf, size, ctypes.byref(w), ctypes.byref(h))
+    e = image(handle, None, 0, ctypes.byref(w), ctypes.byref(h))
+    data = b""
+    if e == ARRAY_TOO_SMALL and w.value and h.value:
+        needed = w.value * h.value * 4
+        if needed <= MAX_BYTES:
+            buf = ctypes.create_string_buffer(needed)
+            e = image(handle, buf, needed, ctypes.byref(w), ctypes.byref(h))
+            if not e and w.value and h.value:
+                data = buf.raw[: w.value * h.value * 4]
     rec = {"key": key, "found": True, "visible": bool(visible_fn(handle)), "alpha": round(a.value, 2),
            "image_error": e, "width": w.value, "height": h.value, "drawn_px": 0}
-    if not e and w.value:
-        data = buf.raw[: w.value * h.value * 4]
+    if not e and data:
         rec["drawn_px"] = len(data[3::4]) - data[3::4].count(0)
         if SAVE_DIR and rec["drawn_px"]:
             path = os.path.join(SAVE_DIR, key + ".png")

@@ -1,6 +1,7 @@
 """The stand-in speech.cpp server, driven by a raw WebSocket client (no SteamVR, no app)."""
 
 import base64
+import io
 import json
 import os
 import socket
@@ -8,8 +9,11 @@ import struct
 import threading
 import unittest
 import urllib.request
+from unittest import mock
 
-from sergulath.core.fake_asr import FakeSpeechServer, Script, accept_key, frame
+from sergulath.commands import asr
+from sergulath.core.fake_asr import FakeSpeechServer, Script, accept_key, frame, read_frame
+from tests.test_cli import _run
 
 
 def client_frame(payload: bytes) -> bytes:
@@ -75,6 +79,93 @@ class FakeAsrTest(unittest.TestCase):
             sock.close()
         finally:
             server.stop()
+
+
+class FramingTest(unittest.TestCase):
+    def test_masked_and_unmasked_length_boundaries(self):
+        for size, header in [(0, b"\x00"), (125, b"\x7d"), (126, b"\x7e\x00\x7e"),
+                             (65535, b"\x7e\xff\xff"), (65536, b"\x7f" + struct.pack(">Q", 65536))]:
+            with self.subTest(size=size):
+                payload = b"x" * size
+                self.assertEqual(frame(payload), b"\x81" + header + payload)
+                for wire in [client_frame(payload), frame(payload)]:
+                    sock = mock.Mock(recv=io.BytesIO(wire).read)
+                    self.assertEqual(read_frame(sock), (1, payload))
+
+    def test_eof_in_length_mask_or_payload_is_a_connection_error(self):
+        for wire in [b"\x81\x7e\0", b"\x81\x80xx", client_frame(b"hi")[:-1]]:
+            with self.subTest(wire=wire), self.assertRaises(ConnectionError):
+                read_frame(mock.Mock(recv=io.BytesIO(wire).read))
+
+    def test_partial_reads_reassemble_a_ping(self):
+        sock = mock.Mock()
+        sock.recv.side_effect = [b"\x89", b"\x03", b"a", b"bc"]
+        self.assertEqual(read_frame(sock), (9, b"abc"))
+
+
+class ScriptTest(unittest.TestCase):
+    def test_speakers_and_text_cycle_independently(self):
+        script = Script(["one", "two"], ["A", "B", "C"])
+        text, speakers = script.utterance(4)
+        self.assertEqual((text, speakers), ("one", [{"speaker": "B", "start_ms": 0, "end_ms": 1500}]))
+
+    def test_no_diarization_omits_the_model_and_speaker_labels(self):
+        script = Script(["hello"], [], model="custom", language="en")
+        self.assertEqual(script.utterance(0), ("hello", None))
+        model, = script.models()["data"]
+        self.assertEqual((model["id"], model["speech"]["languages"]), ("custom", ["en"]))
+
+    def test_serve_rejects_invalid_utterance_interval(self):
+        for every in ["-1", "nan", "inf", "-inf", "1e999"]:
+            with self.subTest(every=every):
+                code, out, err = _run(["asr", "serve", f"--every={every}", "--duration", "0.1"])
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn("--every", err)
+
+    def test_serve_rejects_invalid_duration(self):
+        for duration in ["-1", "nan", "inf", "-inf", "1e999"]:
+            with self.subTest(duration=duration), mock.patch.object(asr.time, "sleep", side_effect=KeyboardInterrupt):
+                code, out, err = _run(["asr", "serve", f"--duration={duration}"])
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn("--duration", err)
+
+    def test_serve_rejects_an_empty_model(self):
+        for model in [["--model", ""], ["--model="], ["--model", "   "], ["--model", "\t"], ["--model", "\u3000"]]:
+            with self.subTest(model=model):
+                code, out, err = _run(["asr", "serve", *model, "--duration", "0.1"])
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn("--model", err)
+
+    def test_timed_server_reports_new_utterances_once_then_stops(self):
+        with mock.patch.object(asr, "FakeSpeechServer") as server, mock.patch.object(asr, "threading"), \
+                mock.patch.object(asr, "time") as clock:
+            server.return_value.base_url = "http://127.0.0.1:1234"
+            clock.monotonic.side_effect = [0, 0, 0.2, 0.4]
+            sent = {"time": "00:00:00", "text": "hello", "speakers": None}
+
+            def tick(seconds):
+                script = server.call_args.args[0]
+                if not script.sent:
+                    script.sent.append(sent)
+
+            clock.sleep.side_effect = tick
+            code, out, _ = _run(["asr", "serve", "--duration", "0.4", "--no-diarization", "--format", "json"])
+            self.assertEqual(code, 0)
+            start, message = map(json.loads, out.splitlines())
+            self.assertEqual(start["speakers"], [])
+            self.assertEqual(message, sent)
+            server.return_value.stop.assert_called_once_with()
+
+    def test_serve_rejects_a_port_out_of_range(self):
+        for port in ["-1", "65536"]:
+            with self.subTest(port=port):
+                code, out, err = _run(["asr", "serve", "--port", port, "--duration", "0.1"])
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn("--port", err)
 
 
 if __name__ == "__main__":

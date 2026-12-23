@@ -6,7 +6,8 @@
                                           play area (and four walls around it with --walls) through
                                           the chaperone setup API. It takes effect at once.
   chaperone restore                       Stop SteamVR, write the file back as the snapshot kept it,
-                                          start SteamVR through Steam, and compare.
+                                          start SteamVR through Steam, and compare. If `hmd off` ran
+                                          first, the virtual headset's play area is left out.
 
 The API's "temporary" commit is meant to last for the session only, but SteamVR 2.19.4 writes it
 to chaperone_info.vrchap at once, so a change lasts until `chaperone restore`; a snapshot left
@@ -19,7 +20,9 @@ checked. On the virtual headset (`sergulath hmd on`) only the virtual headset's 
 
 from __future__ import annotations
 
-import json
+import math
+import os
+import re
 
 from .. import output
 from ..core import chaperone, driver, lock, steamvr
@@ -34,7 +37,7 @@ def add_arguments(parser) -> None:
     output.add_format(show)
     change = sub.add_parser("apply", help="snapshot, then set a play area")
     change.add_argument("--size", nargs=2, type=float, required=True, metavar=("WIDTH", "DEPTH"),
-                        help="play area in metres (x, z)")
+                        help="play area in metres (x, z), each finite and greater than 0")
     change.add_argument("--walls", action="store_true", help="also set four walls around it")
     change.add_argument("--real-headset", action="store_true",
                         help="allow it while a real headset is SteamVR's headset (unchecked on a Steam Frame)")
@@ -68,6 +71,9 @@ def _show(args) -> int:
 
 
 def _apply(args) -> int:
+    if not all(math.isfinite(metres) and metres > 0 for metres in args.size):
+        output.note("--size WIDTH and DEPTH must be finite and greater than 0")
+        return output.USAGE
     if chaperone.pending():
         output.note("a chaperone snapshot is still pending; run `sergulath chaperone restore` first")
         return output.FAILED
@@ -78,7 +84,6 @@ def _apply(args) -> int:
                         "use `sergulath hmd on` or pass --real-headset")
             return output.FAILED
         snapshot = chaperone.snapshot(openvr)
-        lock.hold("chaperone", snapshot)  # until `chaperone restore`
         width, depth = args.size
         try:
             chaperone.apply(openvr, width, depth, args.walls)
@@ -98,18 +103,23 @@ def _restore(args) -> int:
         output.note("no chaperone snapshot is pending: nothing to restore")
         return output.NOT_MET
     snapshot = pending[-1]
-    kept = json.loads(snapshot.read_text(encoding="utf-8"))
+    kept = chaperone.load_snapshot(snapshot)
+    token = os.environ.pop("SERGULATH_BOUNDARY_TOKEN", "")
+    if re.fullmatch(r"[0-9a-f]{32}", token):
+        (snapshot.parent / f"{token}.restoring").write_bytes(bytes(snapshot.resolve()))
     if "vrserver.exe" in steamvr.running_processes():
         driver.quit_steamvr()
     path = chaperone.write_back(snapshot)
     driver.start_steamvr()
     now = path.read_text(encoding="utf-8") if path.is_file() else None
-    same = chaperone.universes(now) == chaperone.universes(kept["content"])
+    same = chaperone.same_areas(now, kept["content"])
     done = chaperone.mark_restored(snapshot)
     lock.unhold("chaperone")
-    output.emit({"file": str(path), "snapshot": str(done), "matches_snapshot": same},
+    output.emit({"file": str(path), "snapshot": str(done), "matches_snapshot": same, "left_out": kept["left_out"]},
                 f"{path} written back from {snapshot.name}; SteamVR restarted; "
-                + ("same as the snapshot" if same else "DIFFERS from the snapshot"), args.format)
+                + ("same as the snapshot" if same else "DIFFERS from the snapshot")
+                + (", without the virtual headset's play area that `hmd off` took out" if kept["left_out"] else ""),
+                args.format)
     return output.OK if same else output.NOT_MET
 
 

@@ -12,7 +12,8 @@
 
 SteamVR reads showMirrorView only when it starts: changing it while SteamVR runs does not open the
 window, so `view open` restarts SteamVR. While the headset is not tracking (a Steam Frame lying in
-standby), the VR View is an empty grey below its toolbar; `view save` reports that as blank.
+standby), the VR View is one flat colour (black or grey) below its toolbar; `view save` reports that
+as blank.
 
 Neither includes screens a standalone headset draws itself, such as a Steam Frame's
 "outside the play area" camera screen: those never pass through the PC's compositor.
@@ -20,11 +21,12 @@ Neither includes screens a standalone headset draws itself, such as a Steam Fram
 
 from __future__ import annotations
 
+import math
 import time
 from pathlib import Path
 
 from .. import output
-from ..core import driver, headset_view, lock, placement, png, screenshots, settings, steamvr, window_capture
+from ..core import driver, headset_view, host, lock, placement, png, screenshots, settings, steamvr, window_capture
 
 NAME = "view"
 HELP = "open the VR View, and save what the headset shows: the VR View (scene and overlays) or a screenshot"
@@ -33,17 +35,25 @@ VR_VIEW_TITLES = ("VR View", "VRビュー")
 LABEL = "view"
 KEY = "steamvr.showMirrorView"
 
+# Why a saved window can be blank. Under the virtual headset, SteamVR 2.19.4's null driver gave the
+# VR View no mirror (2026-11-23); on 2.19.6 the VR View showed the scene (2026-12-01).
+BLANK_TRACKING = "the headset may have lost tracking or be in standby"
+BLANK_VR_VIEW = (BLANK_TRACKING + ", or, under the virtual headset on SteamVR 2.19.4, the null driver may give the "
+                 "VR View no mirror (`view save --headset` saves that headset's own window)")
+
 
 def add_arguments(parser) -> None:
     sub = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
     opener = sub.add_parser("open", help="open the VR View (snapshot, showMirrorView=true, restart SteamVR)")
-    opener.add_argument("--timeout", type=float, default=60.0, help="seconds to wait for the window (default 60)")
+    opener.add_argument("--timeout", type=float, default=60.0,
+                        help="seconds to wait for the window (finite, non-negative, default 60)")
     output.add_format(opener)
     closer = sub.add_parser("close", help="undo `view open` (restore its snapshot, restart SteamVR)")
     output.add_format(closer)
     save = sub.add_parser("save", help="save the VR View window as PNG (needs the window open, not minimized)")
     save.add_argument("--out", required=True, help="PNG file to write")
-    save.add_argument("--title", action="append", help="VR View window title to look for (default: VR View, VRビュー)")
+    titles = output.help_text("VR View, VRビュー", "VR View and its Japanese title")
+    save.add_argument("--title", action="append", help=f"VR View window title to look for (default: {titles})")
     save.add_argument("--headset", action="store_true",
                       help="save the virtual headset's own window instead (`sergulath hmd on`): what the compositor sends "
                            "to the null headset, both eyes, at the window size `hmd on --window` set; opens by itself")
@@ -90,10 +100,10 @@ def _open(args) -> int:
     if settings.latest_snapshot(label=LABEL):
         output.note("a `view open` snapshot is still pending but the window is not open; run `sergulath view close` first")
         return output.FAILED
+    settings.read()  # before SteamVR stops
     if "vrserver.exe" in steamvr.running_processes():
         driver.quit_steamvr()
-    done, snapshot = settings.apply({KEY: True}, settings.settings_file(), label=LABEL)
-    lock.hold(LABEL, snapshot)  # until `view close` restores it
+    done, snapshot = settings.apply({KEY: True}, settings.settings_file(), label=LABEL, reserve=True)
     driver.start_steamvr()
     window = _wait_window(args.timeout)
     record = {"open": window is not None, "changed": True, "snapshot": str(snapshot),
@@ -109,6 +119,7 @@ def _close(args) -> int:
     if not snapshot:
         output.note("no `view open` snapshot is pending: nothing to undo (a VR View opened by hand stays open)")
         return output.NOT_MET
+    settings.check_restorable(snapshot)  # before SteamVR stops
     if "vrserver.exe" in steamvr.running_processes():
         driver.quit_steamvr()
     undone = settings.restore(snapshot)
@@ -162,7 +173,7 @@ def _save_overlay(args, window) -> int:
         return output.NOT_MET
     cw, ch, part = headset_view.cut(width, rgba, crop.box)
     png.write_rgba(out, cw, ch, part)
-    blank = window_capture.is_blank(part)
+    blank = window_capture.is_blank(part, every_pixel=True)
     record.update({"file": str(out), "box": crop.box, "inside": crop.inside, "blank": blank,
                    "width": cw, "height": ch})
     text = (f"{out}: {args.overlay} in the {args.eye} eye, {cw}x{ch} px at {crop.box[:2]}"
@@ -185,7 +196,8 @@ def _save(args) -> int:
         output.note("the VR View window is not open; run `sergulath view open`")
         return output.NOT_MET
     if window.minimized:
-        output.note("the VR View window is minimized; restore it first")
+        name = "the virtual headset's window" if args.headset else "the VR View window"
+        output.note(f"{name} is minimized; restore it first")
         return output.NOT_MET
     if args.overlay:
         return _save_overlay(args, window)
@@ -195,20 +207,35 @@ def _save(args) -> int:
     png.write_rgba(out, width, height, rgba)
     blank = window_capture.is_blank(rgba) if args.headset else window_capture.vr_view_is_blank(rgba, width, height)
     record = {"file": str(out), "width": width, "height": height, "blank": blank, "window": window.title}
-    text = f"{out}: {width}x{height}" + (" (blank: the headset may have lost tracking or be in standby)" if blank else "")
+    text = f"{out}: {width}x{height}" + (f" (blank: {BLANK_TRACKING if args.headset else BLANK_VR_VIEW})" if blank else "")
     output.emit(record, text, args.format)
     return output.NOT_MET if blank else output.OK
 
 
 def _screenshot(args) -> int:
+    folder = Path(args.dir).resolve()  # the compositor writes from its own process: an absolute path
     with steamvr.background_client() as openvr:
-        files = screenshots.take_stereo(openvr, Path(args.dir), args.name)
+        files, missing = screenshots.take_stereo(openvr, folder, args.name)
     for f in files:
         output.emit({"file": str(f)}, str(f), args.format)
-    return output.OK if files else output.NOT_MET
+    if missing:
+        output.note(screenshots.not_written(folder, missing))
+    return output.NOT_MET if missing else output.OK
 
 
 def run(args) -> int:
+    if args.action == "open" and (not math.isfinite(args.timeout) or args.timeout < 0):
+        output.note("--timeout must be finite and non-negative")
+        return output.USAGE
+    if args.action == "save" and args.overlay is not None and not args.overlay.strip():
+        output.note("--overlay requires a non-empty key")
+        return output.USAGE
+    if args.action == "screenshot" and (args.dir == "" or (host.WINDOWS and not args.dir.strip(" "))):
+        output.note("--dir requires a non-empty folder")
+        return output.USAGE
+    if args.action == "save" and args.out == "":
+        output.note("--out requires a non-empty path")
+        return output.USAGE
     if args.action != "screenshot":  # before anything changes: open restarts SteamVR, then looks for the window
         window_capture.require_supported(f"view {args.action}")
     return {"open": _open, "close": _close, "save": _save, "screenshot": _screenshot}[args.action](args)

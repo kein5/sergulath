@@ -13,10 +13,11 @@ from __future__ import annotations
 import ctypes
 import json
 import time
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import driver
+from . import driver, lock
 
 SNAPSHOTS = Path("records") / "chaperone"
 WALL_HEIGHT = 2.43  # SteamVR's room setup draws walls this high
@@ -102,7 +103,8 @@ def walls(openvr, width: float, depth: float, height: float = WALL_HEIGHT):
 
 
 def snapshot(openvr, path: Path | None = None, snapshot_dir: Path | None = None) -> Path:
-    """Keep the chaperone file as it is now (None when absent) and the live chaperone's export."""
+    """Keep the chaperone file as it is now (None when absent) and the live chaperone's export.
+    The lease names it before it is there, like a settings snapshot, and until `chaperone restore`."""
     path = path or chaperone_file()
     snapshot_dir = snapshot_dir or SNAPSHOTS
     snapshot_dir.mkdir(parents=True, exist_ok=True)
@@ -110,7 +112,13 @@ def snapshot(openvr, path: Path | None = None, snapshot_dir: Path | None = None)
     record = {"taken": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "file": str(path),
               "content": path.read_text(encoding="utf-8") if path.is_file() else None,
               "state": read(openvr).to_dict(), "live": export_live(openvr)}
-    out.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+    temporary = out.with_suffix(".tmp")
+    try:
+        temporary.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+        with lock.reserving("chaperone", out):
+            temporary.replace(out)
+    finally:
+        temporary.unlink(missing_ok=True)
     return out
 
 
@@ -134,9 +142,50 @@ def apply(openvr, width: float, depth: float, with_walls: bool) -> None:
         raise RuntimeError("SteamVR refused to commit the working chaperone")
 
 
+def load_snapshot(path: Path) -> dict:
+    """A snapshot `snapshot` wrote, with the content to put back and the universes `left_out` of it.
+    Read it before SteamVR stops, so a damaged one leaves SteamVR running."""
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if not (isinstance(record, dict) and isinstance(record.get("file"), str) and "content" in record
+                and isinstance(record["content"], str | None)):
+            raise ValueError("it does not hold the file and its content")
+    except ValueError as e:
+        raise RuntimeError(f"not a play area snapshot: {path} ({e})") from e
+    return {**record, **_without_virtual(path, record)}
+
+
+def _without_virtual(path: Path, record: dict) -> dict:
+    """Leaves out the virtual headset's universe when `hmd off` took it out of the file after this snapshot
+    was taken (`restore_universe` notes that). Putting it back would leave it there for good: the next
+    `hmd on` would take it for the user's own."""
+    whole = {"content": record["content"], "left_out": []}
+    if record["content"] is None:
+        return whole
+    folder = path.parent / UNIVERSE_SNAPSHOTS.name
+    removed = []
+    for file in folder.glob("*.restored.json"):
+        with suppress(OSError, RuntimeError):  # old evidence that cannot be read changes nothing
+            done = load_universe(file)
+            if isinstance(done.get("also_in"), list) and path.name in done["also_in"] and done["file"] == record["file"]:
+                removed.append(done)
+    if not removed or universe_pending(folder):  # the virtual headset is on again: its `hmd off` takes it out
+        return whole
+    try:
+        data = json.loads(record["content"])
+        kept = [u for u in data["universes"] if str(u.get("universeID")) not in {done["universe"] for done in removed}]
+    except (ValueError, TypeError, KeyError, AttributeError):  # the file was damaged already: put that back
+        return whole
+    if len(kept) == len(data["universes"]):
+        return whole
+    created = not kept and not all(done.get("file_existed") for done in removed)
+    return {"content": None if created else json.dumps({**data, "universes": kept}, indent=3) + "\n",
+            "left_out": sorted({done["universe"] for done in removed})}
+
+
 def write_back(snapshot_path: Path) -> Path:
     """Put the chaperone file back as the snapshot kept it. SteamVR must be stopped."""
-    record = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    record = load_snapshot(snapshot_path)
     path = Path(record["file"])
     if record["content"] is None:
         path.unlink(missing_ok=True)
@@ -155,6 +204,14 @@ def universes(text: str | None) -> dict:
     for universe in json.loads(text).get("universes", []):
         found[universe.get("universeID")] = {k: v for k, v in universe.items() if k not in ("time", "universeID")}
     return found
+
+
+def same_areas(now: str | None, kept: str | None) -> bool:
+    """Whether two chaperone files hold the same play areas. One that was damaged already can only match as it is."""
+    try:
+        return universes(now) == universes(kept)
+    except (ValueError, TypeError, AttributeError):
+        return now == kept
 
 
 # ---- a calibrated universe for the virtual headset -------------------------------------------
@@ -187,9 +244,20 @@ def standing_universe(universe_id: str, width: float = PLAY_AREA[0], depth: floa
             "time": time.strftime("%a %b %d %H:%M:%S %Y"), "universeID": universe_id}
 
 
-def _read_file(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else \
-        {"jsonid": "chaperone_info", "universes": [], "version": 5}
+def read_file(path: Path | None = None) -> dict:
+    """SteamVR's play areas. `hmd on` and `hmd off` read them once before they stop SteamVR."""
+    path = path or chaperone_file()
+    if not path.is_file():
+        return {"jsonid": "chaperone_info", "universes": [], "version": 5}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        areas = data.get("universes", []) if isinstance(data, dict) else None
+        if not isinstance(areas, list) or not all(isinstance(u, dict) for u in areas):
+            raise ValueError("it holds no list of play areas")
+    except ValueError as e:
+        raise RuntimeError(f"cannot read SteamVR's play areas {path} ({e}). Try again. If it stays, quit SteamVR, "
+                           "move that file away and set up the play area again") from e
+    return data
 
 
 def _write_file(path: Path, data: dict) -> None:
@@ -208,7 +276,7 @@ def ensure_universe(universe_id: str = NULL_UNIVERSE, path: Path | None = None, 
     snapshot_dir = snapshot_dir or UNIVERSE_SNAPSHOTS
     snapshot_dir.mkdir(parents=True, exist_ok=True)
     existed = path.is_file()
-    data = _read_file(path)
+    data = read_file(path)
     before = next((u for u in data.get("universes", []) if str(u.get("universeID")) == universe_id), None)
     out = snapshot_dir / (time.strftime("%Y%m%dT%H%M%S") + (f"-{label}" if label else "") + ".json")
     out.write_text(json.dumps({"taken": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "file": str(path),
@@ -220,14 +288,36 @@ def ensure_universe(universe_id: str = NULL_UNIVERSE, path: Path | None = None, 
     return out
 
 
+def load_universe(snapshot: Path) -> dict:
+    try:
+        record = json.loads(snapshot.read_text(encoding="utf-8"))
+        if not (isinstance(record, dict) and all(isinstance(record.get(k), str) for k in ("file", "universe"))):
+            raise ValueError("it does not name the file and the play area")
+    except ValueError as e:
+        raise RuntimeError(f"cannot read {snapshot} ({e}), so the virtual headset's play area cannot be taken out. "
+                           "To go on without that, move the snapshot away and try again") from e
+    return record
+
+
+def check_universes(label: str) -> None:
+    """Raise when `restore_universe` would fail for a pending snapshot. Call it before SteamVR stops."""
+    for snapshot in universe_pending(label=label):
+        record = load_universe(snapshot)
+        if record.get("added"):
+            read_file(Path(record["file"]))
+
+
 def restore_universe(snapshot: Path) -> dict:
     """Undo `ensure_universe`: take out the universe it added (or the file it created).
     SteamVR must be stopped. Returns what was done and marks the snapshot restored."""
-    record = json.loads(snapshot.read_text(encoding="utf-8"))
+    record = load_universe(snapshot)
+    applied = [p.name for p in pending(snapshot.parent.parent)]
+    if record.get("added") and applied:  # the file kept by a pending `chaperone apply` has this universe in it
+        _write_file(snapshot, {**record, "also_in": applied})
     path, universe_id = Path(record["file"]), record["universe"]
     done = {"universe": universe_id, "removed": False, "file_removed": False}
     if record.get("added") and path.is_file():
-        data = _read_file(path)
+        data = read_file(path)
         kept = [u for u in data.get("universes", []) if str(u.get("universeID")) != universe_id]
         done["removed"] = len(kept) != len(data.get("universes", []))
         if not kept and not record.get("file_existed"):

@@ -316,6 +316,10 @@ def read_version(exe: Path) -> str | None:
     return read_exe_version(exe) if sys.platform == "win32" else read_manifest_version(exe)
 
 
+# Where `read_version` looks, for messages.
+VERSION_SOURCE = "the executable's version resource" if sys.platform == "win32" else "build-manifest.json"
+
+
 def file_names(process_names: Sequence[str]) -> list[str]:
     """Executable file names from the profile's process names: `astarot.exe` on Windows, `astarot`
     on Linux (process names keep the Windows spelling on both, see core/host.py)."""
@@ -854,20 +858,29 @@ def run_upgrade_check(
             raise steamvr.SteamVRNotRunning("SteamVR is not running (missing: " + ", ".join(missing) + ")")
 
     # 2. Resolve and stage the old version (0.6.0) into a fresh sandbox folder.
+    source_old = from_path.resolve() if from_path is not None else None
+    for label, package in (("old", source_old), ("new", target_source)):
+        if package is None:
+            continue
+        problem = ""
+        if not package.exists():
+            problem = f"{label} package does not exist: {package}"
+        elif package.is_relative_to(install_dir):
+            problem = f"{label} package is inside the install folder that this check clears: {package}"
+        elif install_dir.is_relative_to(package):  # copying it into the install folder would never end
+            problem = f"{label} package holds the install folder that it is copied into: {package}"
+        if problem:
+            return UpgradeResult(
+                status="fail", ok=False, from_version=from_version, delivery=delivery, channel=channel,
+                work_dir=str(work_dir), reason=problem,
+            )
+
     if install_dir.exists():
         shutil.rmtree(install_dir)
     install_dir.mkdir(parents=True, exist_ok=True)
 
-    if from_path is not None:
-        source_old = from_path.resolve()
-        if not source_old.exists():
-            return UpgradeResult(
-                status="fail", ok=False, from_version=from_version, delivery=delivery, channel=channel,
-                work_dir=str(work_dir), reason=f"old package does not exist: {source_old}",
-            )
-    else:
+    if source_old is None:
         # The asset is named after the app at that version, so try the current name, then older ones.
-        source_old = None
         download_error: Exception | None = None
         for asset in asset_names(package_templates, from_version):
             old_url = _github_release_asset_url(repository, from_version, asset)
@@ -952,14 +965,21 @@ def run_upgrade_check(
 
     # The update may have renamed the executable (0.7: vrct-vox.exe to astarot.exe).
     exe_path = find_exe(install_dir, exe_names) or exe_path
-    actual_new = version_reader(exe_path) or (expect_version or "")
+    actual_new = version_reader(exe_path) or ""
     report_stage("apply", version=actual_new, method="installer" if use_installer else "package")
 
     # 5. Pre-launch checks: version, settings, models.
     problems: list[str] = []
-    if expect_version and actual_new and actual_new != expect_version:
+    if not actual_new:  # nothing to compare, so neither the expected version nor a change is confirmed
+        unread = f"could not read the updated version from {VERSION_SOURCE}"
+        if expect_version:
+            problems.append(f"{unread}, expected {expect_version}")
+        elif not allow_same_version:
+            problems.append(f"{unread}, so a change from {actual_old} is not confirmed "
+                            "(pass --allow-same-version to permit this)")
+    elif expect_version and actual_new != expect_version:
         problems.append(f"updated version is {actual_new}, expected {expect_version}")
-    elif not allow_same_version and actual_new and actual_old and actual_new == actual_old:
+    elif not allow_same_version and actual_new == actual_old:
         problems.append(f"version stayed at {actual_new} (pass --allow-same-version to permit same-version checks)")
 
     pre_settings_ok, pre_settings_probs = verify_settings(install_dir, sentinel_settings)

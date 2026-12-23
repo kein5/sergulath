@@ -4,9 +4,11 @@ ending processes. The rest of the package asks here instead of calling `tasklist
 Process names keep the Windows spelling on both systems (lower case, ending in `.exe`), so
 callers compare one name: on Linux `vrserver` is listed as `vrserver.exe`.
 
-Features that only exist on Windows (UI Automation, WASAPI loopback, window capture, the virtual
-controller DLL) call `require_windows`, which raises `NotSupportedHere`. The command line turns
-that into a one-line message and exit code 1, with `"status": "unsupported"` in JSON output.
+Features that are unavailable on the current operating system (for example outside Windows and
+Linux, or when a Linux desktop lacks `DISPLAY`) raise `NotSupportedHere` (helpers may also call
+`require_windows` for Windows-only paths). Missing Linux AT-SPI Python bindings raise
+`RuntimeError` instead. The command line turns `NotSupportedHere` into a one-line message and exit
+code 1, with `"status": "unsupported"` in JSON output.
 """
 
 from __future__ import annotations
@@ -100,6 +102,17 @@ def _linux_name(proc: Path) -> str | None:
         return None
 
 
+def linux_process_state(proc: Path) -> tuple[str | None, str | None]:
+    """State and start ticks from /proc/PID/stat (fields 3 and 22)."""
+    try:
+        fields = (proc / "stat").read_bytes().rpartition(b")")[2].split()
+    except OSError:
+        return None, None
+    state = fields[0].decode("ascii", "replace") if fields else None
+    ticks = fields[19].decode("ascii") if len(fields) > 19 and fields[19].isdigit() else None
+    return state, ticks
+
+
 def _proc_table(root: Path = Path("/proc")) -> list[tuple[str, int]]:
     found = []
     try:
@@ -109,8 +122,9 @@ def _proc_table(root: Path = Path("/proc")) -> list[tuple[str, int]]:
     for entry in entries:
         if not entry.name.isdigit():
             continue
-        name = _linux_name(Path(entry.path))
-        if name:
+        proc = Path(entry.path)
+        name = _linux_name(proc)
+        if name and linux_process_state(proc)[0] not in ("Z", "X", "x"):
             found.append((normalize(name), int(entry.name)))
     return found
 

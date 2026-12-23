@@ -31,7 +31,7 @@ def add_arguments(parser) -> None:
     sub = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
     serve = sub.add_parser("serve", help="serve speech requests")
     serve.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free one)")
-    serve.add_argument("--seconds", type=float, default=3.0, help="length of the tone (default 3)")
+    serve.add_argument("--seconds", type=float, default=3.0, help="length of the tone, 0 or more (default 3)")
     serve.add_argument("--wav", metavar="FILE", help="answer with this WAV (16-bit mono 48 kHz) instead of a tone")
     serve.add_argument("--duration", type=float, default=0.0, help="stop after this many seconds (default: never)")
     output.add_format(serve)
@@ -50,7 +50,10 @@ def read_wav(path: str) -> bytes:
     with wave.open(path, "rb") as source:
         if (source.getsampwidth(), source.getnchannels(), source.getframerate()) != (2, 1, 48000):
             raise ValueError("the WAV must be 16-bit mono at 48 kHz")
-        return source.readframes(source.getnframes())
+        pcm = source.readframes(source.getnframes())
+        if len(pcm) < source.getnframes() * 2:
+            raise ValueError("the WAV is truncated: it holds less audio than its header declares")
+        return pcm
 
 
 def make_server(pcm: bytes, port: int, on_request) -> ThreadingHTTPServer:
@@ -90,6 +93,18 @@ def make_server(pcm: bytes, port: int, on_request) -> ThreadingHTTPServer:
 
 
 def run(args) -> int:
+    if not 0 <= args.port <= 65535:
+        output.note("--port must be between 0 and 65535")
+        return output.USAGE
+    if args.wav == "":
+        output.note("--wav requires a non-empty path")
+        return output.USAGE
+    if not args.wav and (not math.isfinite(args.seconds) or args.seconds < 0):
+        output.note("--seconds must be finite and 0 or more")
+        return output.USAGE
+    if not math.isfinite(args.duration) or args.duration < 0:
+        output.note("--duration must be finite and 0 or more")
+        return output.USAGE
     pcm = read_wav(args.wav) if args.wav else tone(args.seconds)
     requests: list[dict] = []
     server = make_server(pcm, args.port, requests.append)

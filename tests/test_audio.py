@@ -3,12 +3,21 @@
 import array
 import json
 import math
+import subprocess
+import sys
+import tempfile
 import threading
+import time
 import unittest
 import urllib.request
+import wave
+from pathlib import Path
+from unittest import mock
 
+from sergulath import output
 from sergulath.commands import tts
 from sergulath.core import audio
+from tests.test_cli import _run
 
 
 class MeasureTest(unittest.TestCase):
@@ -46,6 +55,355 @@ class FakeTtsTest(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_port_out_of_range_is_rejected_before_audio_and_zero_serves(self):
+        serve = ["tts", "serve", "--duration", "0.1", "--seconds", "0.01", "--port"]
+        with tempfile.TemporaryDirectory() as folder:
+            missing = str(Path(folder) / "missing.wav")
+            for port in ("-1", "65536"):
+                with self.subTest(port=port):
+                    code, out, err = _run([*serve, port, "--wav", missing])
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("--port", err)
+        code, out, _ = _run([*serve, "0"])
+        self.assertEqual(code, output.OK)
+        self.assertIn("serving http://127.0.0.1:", out)
+
+    def test_empty_wav_path_does_not_serve_a_tone(self):
+        code, out, err = _run(["tts", "serve", "--wav", "", "--duration", "0.1"])
+        self.assertEqual((code, out), (output.USAGE, ""), err)
+        self.assertIn("--wav", err)
+
+    def test_nonfinite_or_negative_tone_seconds_are_rejected(self):
+        for seconds in ("nan", "inf", "-inf", "-1", "-0.01"):
+            with self.subTest(seconds=seconds):
+                code, out, err = _run(["tts", "serve", "--duration", "0.1", f"--seconds={seconds}"])
+                self.assertEqual((code, out), (output.USAGE, ""), err)
+                self.assertIn("--seconds", err)
+
+    def test_invalid_duration_is_rejected_before_audio_and_zero_is_not(self):
+        with tempfile.TemporaryDirectory() as folder:
+            serve = ["tts", "serve", "--wav", str(Path(folder) / "missing.wav")]
+            for duration in ("-1", "nan", "inf", "-inf", "1e999"):
+                with self.subTest(duration=duration):
+                    code, out, err = _run([*serve, f"--duration={duration}"])
+                    self.assertEqual((code, out), (output.USAGE, ""), err)
+                    self.assertIn("--duration", err)
+            code, _, err = _run([*serve, "--duration=0"])
+            self.assertEqual(code, output.FAILED)
+            self.assertIn("missing.wav", err)
+
+    def test_truncated_wav_is_rejected_before_serving_and_a_complete_one_serves(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "speech.wav"
+            with wave.open(str(path), "wb") as wav:
+                wav.setparams((1, 2, 48000, 0, "NONE", "NONE"))
+                wav.writeframes(bytes(960))
+            complete = path.read_bytes()
+            serve = ["tts", "serve", "--duration", "0.1", "--wav", str(path)]
+            for missing in (1, 2, 960):
+                with self.subTest(missing=missing):
+                    path.write_bytes(complete[:-missing])
+                    code, out, err = _run(serve)
+                    self.assertEqual((code, out), (output.FAILED, ""), err)
+            path.write_bytes(complete)
+            code, out, err = _run(serve)
+            self.assertEqual(code, output.OK, err)
+            self.assertIn("serving http://127.0.0.1:", out)
+
+
+class AudioLevelTest(unittest.TestCase):
+    device = audio.Device(1, "Cable", "output", 1, 1000)
+
+    def test_threshold_is_strict_and_minimum_counts_separate_bursts(self):
+        raw = array.array("h", [16384] * 40 + [0] * 20 + [16384] * 20).tobytes()
+        level = audio.level_of(self.device, raw, 0.08, -7, 60, None)
+        self.assertEqual((level.active_ms, level.longest_active_ms, level.sound), (60, 40, True))
+        self.assertFalse(audio.level_of(self.device, raw, 0.08, -7, 61, None).sound)
+        self.assertEqual(audio.level_of(self.device, raw, 0.08, -6, 1, None).active_ms, 0)
+
+    def test_wav_preserves_delivered_stereo_but_metrics_include_missing_time(self):
+        device = audio.Device(1, "Cable", "output", 2, 1000)
+        raw = array.array("h", [-32768, 0] * 20).tobytes()
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "new" / "capture.wav"
+        level = audio.level_of(device, raw, 0.04, -50, 20, path)
+        self.assertEqual((level.frames, level.rms_dbfs, level.peak_dbfs), ([-3.0, -120.0], -6.0, 0.0))
+        with wave.open(str(path)) as wav:
+            self.assertEqual(wav.getparams()[:4], (2, 2, 1000, 20))
+            self.assertEqual(wav.readframes(20), raw)
+
+    def test_exact_name_wins_and_ambiguous_playback_is_rejected(self):
+        other = audio.Device(2, "Cable Two", "output", 1, 1000)
+        found = [other, self.device]
+        self.assertIs(audio.find("CABLE", found=found), self.device)
+        with self.assertRaisesRegex(ValueError, "several devices"):
+            audio.find("cab", found=found)
+
+    def test_a_name_that_fits_several_recording_devices_picks_none(self):
+        """The first one listed is not the microphone the user agreed to."""
+        mics = [audio.Device(2, "Mic A", "input", 1, 1000), audio.Device(3, "Mic B", "input", 1, 1000)]
+        with self.assertRaisesRegex(ValueError, "several devices: Mic A, Mic B$"):
+            audio.find("mic", True, mics)
+        self.assertIs(audio.find("mic b", True, mics), mics[1])
+        self.assertIs(audio.find("mic", True, mics[1:]), mics[1])
+        with self.assertRaisesRegex(PermissionError, "--allow-input"):
+            audio.find("mic", False, mics)
+        self.assertIs(audio.find("c", True, [*mics, self.device]), self.device)  # a playback device still goes first
+
+    def test_devices_of_one_name_are_told_apart_by_their_own_names(self):
+        for kind in ("input", "output"):
+            with self.subTest(kind=kind):
+                twins = [audio.Device(i, "USB Audio", kind, 1, 1000, f"usb.{i}", f"usb.{i}") for i in (1, 2)]
+                with self.assertRaisesRegex(ValueError, r"several devices: USB Audio \(usb\.1\), USB Audio \(usb\.2\)$"):
+                    audio.find("USB Audio", True, twins)
+                self.assertIs(audio.find("usb.2", True, twins), twins[1])
+
+    def test_empty_name_is_rejected_before_device_lookup_and_whitespace_still_matches(self):
+        spaced = audio.Device(2, "Cable Two", "output", 1, 1000)
+        with mock.patch.object(audio, "devices", return_value=[self.device]) as devices:
+            with self.assertRaisesRegex(ValueError, "empty"):
+                audio.find("")
+            devices.assert_not_called()
+            devices.return_value = [self.device, spaced]
+            self.assertIs(audio.find(" "), spaced)
+
+
+class AudioCommandTest(unittest.TestCase):
+    def setUp(self):
+        self.device = audio.Device(1, "Cable", "output", 1, 1000)
+        self.devices = self.enterContext(mock.patch.object(audio, "devices", return_value=[self.device]))
+        self.check = self.enterContext(mock.patch.object(audio, "check"))
+
+    def test_no_match_or_no_consent_never_records(self):
+        self.devices.return_value = [audio.Device(2, "Mic", "input", 1, 1000)]
+        for name, reason in [("Mic", "--allow-input"), ("unknown", "no audio device")]:
+            code, out, err = _run(["audio", "check", "--device", name])
+            self.assertEqual((code, out), (output.USAGE, ""))
+            self.assertIn(reason, err)
+        self.check.assert_not_called()
+
+    def test_negative_seconds_are_rejected_before_device_lookup(self):
+        check = ["audio", "check", "--device", "Cable", "--expect", "silence"]
+        self.check.return_value = audio.level_of(self.device, b"", 0, -50, 300, None)
+        code, out, err = _run([*check, "--seconds=-0.01"])
+        self.assertEqual((code, out), (output.USAGE, ""), err)
+        self.assertIn("--seconds", err)
+        self.devices.assert_not_called()
+        code, _, err = _run([*check, "--seconds=0"])
+        self.assertEqual(code, output.OK, err)
+
+    def test_nonfinite_options_are_rejected_before_device_lookup(self):
+        self.devices.side_effect = RuntimeError("device lookup reached")
+        for option in ("--seconds", "--threshold"):
+            for value in ("nan", "inf", "-inf", "1e999"):
+                with self.subTest(option=option, value=value):
+                    code, out, err = _run(["audio", "check", "--device", "Cable", f"{option}={value}"])
+                    self.assertEqual((code, out), (output.USAGE, ""), err)
+                    self.assertIn(option, err)
+
+    def test_a_threshold_that_no_or_every_sound_exceeds_is_rejected_before_device_lookup(self):
+        """`--threshold 50 --expect silence` passed whatever was playing."""
+        for value in ("50", "0", "-0.0", "-120.1", "-200"):
+            with self.subTest(value=value):
+                code, out, err = _run(["audio", "check", "--device", "Cable", f"--threshold={value}"])
+                self.assertEqual((code, out), (output.USAGE, ""), err)
+                self.assertIn("--threshold", err)
+                self.devices.assert_not_called()
+
+    def test_any_accepted_threshold_tells_the_loudest_sound_from_silence(self):
+        loudest, nothing = array.array("h", [-32768, 32767] * 500).tobytes(), bytes(2000)
+        for value in ("-120", "-50", "-0.1"):
+            for raw, heard in ((loudest, "sound"), (nothing, "silence")):
+                with self.subTest(value=value, heard=heard):
+                    self.check.side_effect = lambda device, seconds, threshold, min_active, *_: audio.level_of(
+                        device, raw, 1, threshold, min_active, None)
+                    code, _, err = _run(["audio", "check", "--device", "Cable", f"--threshold={value}", "--expect", heard])
+                    self.assertEqual(code, output.OK, err)
+
+    def test_negative_min_active_is_rejected_before_device_lookup_and_zero_is_not(self):
+        self.check.side_effect = lambda device, seconds, threshold, min_active, *_: audio.level_of(
+            device, b"", seconds, threshold, min_active, None)
+        check = ["audio", "check", "--device", "Cable"]
+        for value in ("-1", "-300"):
+            with self.subTest(value=value):
+                code, out, err = _run([*check, f"--min-active={value}"])
+                self.assertEqual((code, out), (output.USAGE, ""), err)
+                self.assertIn("--min-active", err)
+                self.devices.assert_not_called()
+        code, out, err = _run([*check, "--min-active=0"])
+        self.assertEqual(code, output.OK, err)
+        self.assertIn(": sound;", out)
+
+    def test_empty_save_path_is_rejected_before_device_lookup(self):
+        self.check.return_value = audio.level_of(self.device, b"", 1, -50, 300, None)
+        code, out, err = _run(["audio", "check", "--device", "Cable", "--save", "", "--expect", "silence"])
+        self.assertEqual((code, out), (output.USAGE, ""), err)
+        self.assertIn("--save", err)
+        self.devices.assert_not_called()
+        self.check.assert_not_called()
+
+    def test_during_command_is_deferred_until_recording_and_uses_the_same_python(self):
+        self.check.return_value = audio.level_of(self.device, b"", 1, -50, 300, None)
+        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
+            code, _, _ = _run(["audio", "check", "--device", "Cable", "--", "sergulath", "profiles"])
+            self.assertEqual(code, output.NOT_MET)
+            run.assert_not_called()
+            during = self.check.call_args.args[-1]
+            during()
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args, ([sys.executable, "-m", "sergulath", "profiles"],))
+
+    def test_a_failed_command_never_passes_the_check(self):
+        """Silence proves nothing about the app when the command that should make it speak did not work."""
+        tone = array.array("h", [16384] * 1000).tobytes()
+        for heard, raw in (("silence", b""), ("sound", tone)):
+            def listen(device, *args):
+                args[-1]()
+                return audio.level_of(device, raw, 1, -50, 300, None)
+
+            self.check.side_effect = listen
+            check = ["audio", "check", "--device", "Cable", "--expect", heard, "--", sys.executable, "-c"]
+            for name, script, reason in (
+                    ("last line of stderr", "import sys; print('data'); sys.exit('looking\\nno field x')", "exited 1.*: no field x"),
+                    ("stdout when stderr is empty", "print('not here'); raise SystemExit(3)", "exited 3.*: not here"),
+                    ("silent", "raise SystemExit(4)", "exited 4")):
+                with self.subTest(name, heard=heard):
+                    code, out, err = _run([*check, script])
+                    self.assertEqual((code, out), (output.FAILED, ""), err)
+                    self.assertRegex(err, reason)
+                    self.assertEqual(len(err.splitlines()), 1, err)
+            with self.subTest("works", heard=heard):
+                code, out, err = _run([*check, "print('sent')"])
+                self.assertEqual((code, err), (output.OK, ""))
+                self.assertIn(f": {heard};", out)
+
+    def test_listing_reports_device_metadata_without_recording(self):
+        code, out, _ = _run(["audio", "devices", "--format", "json"])
+        self.assertEqual(code, output.OK)
+        self.assertEqual(json.loads(out), {"name": "Cable", "kind": "output", "index": 1, "rate": 1000, "channels": 1})
+        self.check.assert_not_called()
+
+    def test_heard_and_expected_determine_exit_code(self):
+        self.check.return_value = audio.level_of(self.device, b"", 1, -50, 300, None)
+        for expected, status in [("sound", output.NOT_MET), ("silence", output.OK)]:
+            code, out, _ = _run(["audio", "check", "--device", "Cable", "--expect", expected, "--format", "json"])
+            record = json.loads(out)
+            self.assertEqual((code, record["heard"], record["expected"]), (status, "silence", expected))
+            self.assertNotIn("frames", record)
+
+
+class BackendTest(unittest.TestCase):
+    def test_parec_pipes_close_on_success_and_callback_failure(self):
+        device = audio.Device(1, "Cable", "output", 1, 1000, "cable.monitor")
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                # Keep a reference so garbage collection cannot hide an unclosed pipe.
+                command = [sys.executable, "-c", "import sys; sys.stdout.buffer.write(bytes(40))"]
+                proc = self.enterContext(subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+                with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
+                        mock.patch.object(subprocess, "Popen", return_value=proc):
+                    if fail:
+                        with self.assertRaisesRegex(RuntimeError, "callback failed"):
+                            audio._record_pulse(device, 0.02, during=mock.Mock(side_effect=RuntimeError("callback failed")))
+                    else:
+                        self.assertEqual(audio._record_pulse(device, 0.02), (bytes(40), 0.02))
+                self.assertTrue(proc.stdout.closed)
+                self.assertTrue(proc.stderr.closed)
+                self.assertIsNotNone(proc.returncode)
+
+    def test_a_recording_that_stops_early_is_not_silence(self):
+        """parec delivers silence too, so missing audio was never heard. The rate gives 40 bytes for 0.02 s."""
+        device = audio.Device(1, "Cable", "output", 1, 1000, "cable.monitor")
+        write = "import sys, time; sys.stdout.buffer.write(bytes(38)); sys.stdout.flush(); "
+        for name, script, reason in (("dies", write + "sys.exit('banner\\nConnection terminated')", ": banner; Connection terminated$"),
+                                     ("ends", write, "$"), ("stalls", write + "time.sleep(60)", "$")):
+            with self.subTest(name):
+                proc = self.enterContext(subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+                # Once the first data is there, do not wait long for the rest from one that stalls.
+                during = mock.Mock(side_effect=lambda: setattr(audio, "LATE_S", 0.1) if name == "stalls" else None)
+                with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
+                        mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
+                        mock.patch.object(audio, "LATE_S", 5.0), mock.patch.object(subprocess, "Popen", return_value=proc), \
+                        self.assertRaisesRegex(RuntimeError, r"cable\.monitor stopped after 0\.019 of 0\.02 s" + reason):
+                    audio.check(device, 0.02, during=during)
+                during.assert_called_once_with()
+                self.assertIsNotNone(proc.returncode)
+
+    def test_parec_hears_what_follows_a_command_that_outlasts_the_seconds(self):
+        """The stand-in for parec delivers in real time: silence, and a tone from 0.1 s after the command is done."""
+        script = ("import array, pathlib, sys, time\n"
+                  "done = None\n"
+                  "while True:\n"
+                  "    now = time.monotonic()\n"
+                  "    if done is None and pathlib.Path(sys.argv[1]).exists(): done = now\n"
+                  "    loud = done is not None and now - done > 0.1\n"
+                  "    sys.stdout.buffer.write(array.array('h', [16384 * loud] * 20).tobytes()); sys.stdout.buffer.flush()\n"
+                  "    time.sleep(0.02)\n")
+        device = audio.Device(1, "Cable", "output", 1, 1000, "cable.monitor")
+        with tempfile.TemporaryDirectory() as root:
+            sent = Path(root) / "sent"
+
+            def during():
+                time.sleep(0.8)
+                sent.touch()
+
+            proc = self.enterContext(subprocess.Popen([sys.executable, "-c", script, str(sent)],
+                                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+            with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
+                    mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
+                    mock.patch.object(subprocess, "Popen", return_value=proc):
+                level = audio.check(device, 0.6, min_active_ms=200, during=during)
+        self.assertTrue(level.sound, level)
+        self.assertGreaterEqual(level.seconds, 1.4)
+        self.assertLess(level.active_ms, 700)
+
+    def test_without_a_command_the_seconds_are_those_asked_for(self):
+        device = audio.Device(1, "Cable", "output", 1, 1000, "cable.monitor")
+        command = [sys.executable, "-c", "import array, sys; sys.stdout.buffer.write(array.array('h', [16384] * 20 + [0] * 180).tobytes())"]
+        proc = self.enterContext(subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+        with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
+                mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
+                mock.patch.object(subprocess, "Popen", return_value=proc):
+            level = audio.check(device, 0.123)
+        self.assertEqual((level.seconds, len(level.frames), level.active_ms), (0.123, 7, 20))
+
+    def test_pactl_failure_reports_the_source_and_stderr(self):
+        with mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
+                mock.patch.object(audio, "_pulse_tool", return_value="pactl"), mock.patch.object(subprocess, "run") as run:
+            run.side_effect = [subprocess.CompletedProcess([], 0, "[]"), subprocess.CompletedProcess([], 1, "", "offline")]
+            with self.assertRaisesRegex(RuntimeError, "sources failed: offline"):
+                audio.devices()
+
+    def test_wasapi_ignores_other_apis_and_non_loopback_outputs(self):
+        with mock.patch.object(audio.host, "WINDOWS", True), mock.patch.object(audio, "_pyaudio") as api:
+            pa = api.return_value.PyAudio.return_value
+            pa.get_host_api_info_by_type.return_value = {"index": 3}
+            pa.get_device_count.return_value = 4
+            pa.get_device_info_by_index.side_effect = [
+                {"hostApi": 0}, {"hostApi": 3, "maxInputChannels": 0},
+                dict(hostApi=3, name="Cable [Loopback]", isLoopbackDevice=True, maxInputChannels=2, defaultSampleRate=48000),
+                dict(hostApi=3, name="Mic", maxInputChannels=1, defaultSampleRate=44100)]
+            self.assertEqual(audio.devices(), [audio.Device(2, "Cable", "output", 2, 48000),
+                                               audio.Device(3, "Mic", "input", 1, 44100)])
+            pa.terminate.assert_called_once_with()
+
+    def test_wasapi_callback_collects_audio_before_the_command_finishes(self):
+        with mock.patch.object(audio.host, "WINDOWS", True), mock.patch.object(audio, "_pyaudio") as api, \
+                mock.patch.object(audio, "time") as clock:
+            clock.monotonic.side_effect = [0, 1]
+            pa = api.return_value.PyAudio.return_value
+            stream = pa.open.return_value
+
+            def during():
+                stream.start_stream.assert_called_once_with()
+                pa.open.call_args.kwargs["stream_callback"](array.array("h", [16384] * 20).tobytes())
+
+            level = audio.check(audio.Device(1, "Cable", "output", 1, 1000), 0.02, during=during)
+            self.assertEqual(level.active_ms, 20)
+            clock.sleep.assert_called_once_with(0.02)  # the command took 1 s: the seconds count from its end
+            self.assertEqual(level.seconds, 1.02)
+            stream.close.assert_called_once_with()
+            pa.terminate.assert_called_once_with()
 
 
 if __name__ == "__main__":

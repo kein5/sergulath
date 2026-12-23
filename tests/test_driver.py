@@ -6,13 +6,15 @@ import json
 import math
 import os
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 from sergulath import cli, output
-from sergulath.core import aim, driver, host, placement, steamvr
+from sergulath.core import aim, driver, host, lock, placement, steamvr, steamvr_status
 
 
 def close(a, b, places=6):
@@ -59,6 +61,70 @@ class RegistryTest(unittest.TestCase):
         self.assertFalse(driver.is_registered(folder, {"external_drivers": None}))
         self.assertTrue(driver.is_registered(folder, {"external_drivers": [str(folder) + os.sep]}))
 
+    def test_platform_folder_resolves_windows_x86_64_and_arm64(self):
+        with mock.patch.object(host, "WINDOWS", True):
+            self.assertEqual(driver.platform_folder("x86_64"), "win64")
+            self.assertEqual(driver.platform_folder("aarch64"), "win64")
+        with mock.patch.object(host, "WINDOWS", False):
+            self.assertEqual(driver.platform_folder("aarch64"), "linuxarm64")
+            self.assertEqual(driver.platform_folder("arm64"), "linuxarm64")
+            self.assertEqual(driver.platform_folder("x86_64"), "linux64")
+            self.assertEqual(driver.platform_folder("amd64"), "linux64")
+            self.assertEqual(driver.platform_folder("riscv64"), "linux64")
+
+    def test_vrpathreg_resolves_linuxarm64_and_system_runtime(self):
+        with tempfile.TemporaryDirectory() as root:
+            root_path = Path(root)
+            rt = root_path / "steamvr"
+            arm_exe = rt / "bin" / "linuxarm64" / "vrpathreg"
+            x64_exe = rt / "bin" / "linux64" / "vrpathreg"
+            arm_exe.parent.mkdir(parents=True)
+            x64_exe.parent.mkdir(parents=True)
+            arm_exe.write_text("", encoding="utf-8")
+            x64_exe.write_text("", encoding="utf-8")
+
+            with mock.patch.object(host, "WINDOWS", False), mock.patch.object(host, "LINUX", True), \
+                    mock.patch.object(driver, "openvr_paths", lambda: {"runtime": [str(rt)]}), \
+                    mock.patch.object(steamvr, "_LINUX_SYSTEM_RUNTIMES", ()):
+                self.assertEqual(driver.vrpathreg(machine="aarch64"), arm_exe)
+                self.assertEqual(driver.vrpathreg(machine="x86_64"), x64_exe)
+
+            sys_rt = root_path / "opt-steamvr"
+            sys_arm_exe = sys_rt / "bin" / "linuxarm64" / "vrpathreg"
+            sys_arm_exe.parent.mkdir(parents=True)
+            sys_arm_exe.write_text("", encoding="utf-8")
+
+            with mock.patch.object(host, "WINDOWS", False), mock.patch.object(host, "LINUX", True), \
+                    mock.patch.object(driver, "openvr_paths", lambda: {}), \
+                    mock.patch.object(steamvr, "_LINUX_SYSTEM_RUNTIMES", (sys_rt,)):
+                self.assertEqual(driver.vrpathreg(machine="aarch64"), sys_arm_exe)
+
+            with mock.patch.object(host, "WINDOWS", False), mock.patch.object(host, "LINUX", True), \
+                    mock.patch.object(driver, "openvr_paths", lambda: {}), \
+                    mock.patch.object(steamvr, "_LINUX_SYSTEM_RUNTIMES", ()):
+                with self.assertRaises(driver.DriverError) as raised:
+                    driver.vrpathreg(machine="aarch64")
+            self.assertIn("bin/linuxarm64", str(raised.exception))
+
+    def test_vrpathreg_resolves_windows_exe(self):
+        with tempfile.TemporaryDirectory() as root:
+            rt = Path(root) / "SteamVR"
+            win_exe = rt / "bin" / "win64" / "vrpathreg.exe"
+            win_exe.parent.mkdir(parents=True)
+            win_exe.write_text("", encoding="utf-8")
+
+            with mock.patch.object(host, "WINDOWS", True), mock.patch.object(host, "LINUX", False), \
+                    mock.patch.object(driver, "openvr_paths", lambda: {"runtime": [str(rt)]}):
+                self.assertEqual(driver.vrpathreg(), win_exe)
+
+    def test_openvr_paths_file_honors_override_and_xdg(self):
+        with mock.patch.object(host, "WINDOWS", True), \
+                mock.patch.dict(os.environ, {"VR_PATHREG_OVERRIDE": "/custom/openvrpaths.vrpath"}, clear=False):
+            self.assertEqual(driver.openvr_paths_file(), Path("/custom/openvrpaths.vrpath"))
+        with mock.patch.object(host, "WINDOWS", False), \
+                mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/xdg/cfg", "VR_PATHREG_OVERRIDE": ""}, clear=False):
+            self.assertEqual(driver.openvr_paths_file(), Path("/xdg/cfg/openvr/openvrpaths.vrpath"))
+
     def test_a_reply_that_is_not_ok_is_an_error(self):
         class Socket:
             def __init__(self, reply):
@@ -93,6 +159,179 @@ def _run(argv):
     return code, out.getvalue(), err.getvalue()
 
 
+# What SteamVR's startup logs said in the measured failures (Linux, 2026-11-29 and 2026-12-01).
+LAUNCHER = ("[2026-11-29 20:15:09] steam-runtime-launch-client[3530228]: E: Unable to connect to any of the "
+            "specified bus names (is steam-runtime-launcher-service running?)\n")
+DRM_LEASE = ("Tue Dec 01 2026 22:34:57.081485 [Info] - Failed to start compositor: "
+             "VRInitError_Compositor_CannotDRMLeaseDisplay\n")
+NO_HMD = "Tue Dec 01 2026 22:39:06.680599 [Info] - VR_Init error, exiting: Hmd Not Found (108)\n"
+COMPOSITOR_CONNECT = ("Tue Dec 01 2026 22:36:38.243537 [Info] - VR_Init error, exiting: "
+                      "Shared IPC Compositor Connect Failed (306)\n")
+
+
+class StartFailureHintTest(unittest.TestCase):
+    folder = Path(tempfile.gettempdir()) / "logs"
+
+    def test_each_sign_names_its_cause(self):
+        cases = [({"vrstartup-linux.txt": LAUNCHER}, "Steam's runtime launcher service"),
+                 ({"vrcompositor.txt": DRM_LEASE, "vrstartup.txt": COMPOSITOR_CONNECT}, "DRM lease"),
+                 ({"vrstartup.txt": NO_HMD}, "no headset was found")]
+        for texts, cause in cases:
+            hint = driver.start_failure_hint(texts, self.folder)
+            self.assertIn(cause, hint)
+            self.assertNotIn(str(self.folder), hint)
+
+    def test_the_launcher_service_comes_first(self):
+        # Without the launcher service the compositor cannot start at all, whatever else follows.
+        texts = {"vrstartup-linux.txt": LAUNCHER, "vrcompositor.txt": DRM_LEASE, "vrstartup.txt": NO_HMD}
+        self.assertIn("signed in", driver.start_failure_hint(texts, self.folder))
+
+    def test_without_a_known_sign_the_hint_names_the_log(self):
+        hint = driver.start_failure_hint({"vrstartup.txt": COMPOSITOR_CONNECT}, self.folder)
+        self.assertIn(str(self.folder / "vrstartup.txt"), hint)
+        self.assertIn("not found", driver.start_failure_hint({}, None))
+
+    def test_only_what_the_start_wrote_counts(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            # newline="": the logs are read as bytes, so Windows must not turn \n into \r\n here
+            (folder / "vrstartup.txt").write_text(NO_HMD, newline="")  # an earlier start's failure
+            (folder / "vrcompositor.txt").write_text(DRM_LEASE * 3, newline="")
+            marks = driver.log_marks(folder)
+            self.assertEqual(marks["vrstartup-linux.txt"], (0, None))  # not there yet
+            with (folder / "vrstartup.txt").open("a", newline="") as f:
+                f.write(COMPOSITOR_CONNECT)
+            (folder / "vrcompositor.txt").write_text("started anew\n", newline="")  # shorter: a new log
+            (folder / "vrstartup-linux.txt").write_text(LAUNCHER, newline="")
+            texts = driver.written_since(folder, marks)
+        self.assertEqual(texts, {"vrstartup.txt": COMPOSITOR_CONNECT, "vrcompositor.txt": "started anew\n",
+                                 "vrstartup-linux.txt": LAUNCHER})
+        self.assertEqual(driver.written_since(None, {}), {})
+
+    def test_a_log_replaced_by_a_longer_one_is_read_from_its_start(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            (folder / "vrstartup.txt").write_text(COMPOSITOR_CONNECT, newline="")
+            marks = driver.log_marks(folder)
+            # Another file takes the name (both exist at once, so it cannot reuse the inode).
+            (folder / "new.txt").write_text(NO_HMD + COMPOSITOR_CONNECT * 2, newline="")
+            os.replace(folder / "new.txt", folder / "vrstartup.txt")
+            texts = driver.written_since(folder, marks)
+        if marks["vrstartup.txt"][1] is None:
+            self.skipTest("this file system gives no file identity")
+        self.assertEqual(texts["vrstartup.txt"], NO_HMD + COMPOSITOR_CONNECT * 2)
+        self.assertIn("no headset was found", driver.start_failure_hint(texts, folder))
+
+    def test_a_long_log_is_read_from_its_end_and_other_entries_are_skipped(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(driver, "MAX_LOG_READ", len(NO_HMD)):
+            folder = Path(root)
+            (folder / "vrstartup.txt").write_text(COMPOSITOR_CONNECT + NO_HMD, newline="")
+            (folder / "vrcompositor.txt").mkdir()  # not a plain file: left unread
+            texts = driver.written_since(folder, {})
+        self.assertEqual(texts, {"vrstartup.txt": NO_HMD})
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "named pipes in the file system are POSIX only")
+    def test_a_pipe_in_place_of_a_log_does_not_block(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            os.mkfifo(folder / "vrstartup.txt")  # no writer: a plain open would wait for one
+            self.assertEqual(driver.written_since(folder, {}), {})
+
+    def test_a_failed_read_still_reports_the_failed_start(self):
+        with mock.patch.object(host, "steam_launcher", lambda: ["steam"]), \
+                mock.patch.object(driver, "startup_logs_folder", lambda: self.folder), \
+                mock.patch.object(driver, "log_marks", lambda folder: {}), \
+                mock.patch.object(driver, "written_since", side_effect=MemoryError), \
+                mock.patch.object(driver, "_wait", lambda *a, **k: False), \
+                mock.patch.object(driver, "quit_steamvr", lambda: None), \
+                mock.patch.object(driver.time, "sleep", lambda s: None), \
+                mock.patch("subprocess.Popen", lambda *a, **k: None):
+            with self.assertRaises(driver.DriverError) as raised:
+                driver.start_steamvr(timeout=1)
+        self.assertIn(str(self.folder / "vrstartup.txt"), str(raised.exception))
+
+    def test_a_stalled_or_failed_read_gives_the_default(self):
+        release = threading.Event()
+        try:
+            started = time.monotonic()
+            self.assertEqual(driver.best_effort(release.wait, "default", seconds=0.05), "default")
+            self.assertLess(time.monotonic() - started, 2)
+        finally:
+            release.set()  # let the left-behind thread end
+        self.assertEqual(driver.best_effort(lambda: 1 / 0, "default"), "default")
+        self.assertEqual(driver.best_effort(lambda: "read", "default"), "read")
+
+    def test_no_thread_to_be_had_gives_the_default(self):
+        class NoThread:
+            def __init__(self, **kwargs):
+                pass
+
+            def start(self):
+                raise RuntimeError("can't start new thread")
+
+        with mock.patch.object(driver.threading, "Thread", NoThread):
+            self.assertEqual(driver.best_effort(lambda: "read", "default"), "default")
+
+    def test_a_first_start_still_finds_the_logs_folder(self):
+        # Before SteamVR has written vrserver.txt, the folder comes from Steam's own folder.
+        steam = Path(tempfile.gettempdir()) / "Steam"
+        with mock.patch.object(steamvr_status, "steam_logs_folder", lambda: None), \
+                mock.patch.object(host, "steam_root", lambda: steam):
+            self.assertEqual(driver.startup_logs_folder(), steam / "logs")
+        with mock.patch.object(steamvr_status, "steam_logs_folder", lambda: None), \
+                mock.patch.object(host, "steam_root", lambda: None):
+            self.assertIsNone(driver.startup_logs_folder())
+
+    def test_a_failed_log_search_does_not_stop_the_start(self):
+        launched = []
+        with mock.patch.object(host, "steam_launcher", lambda: ["steam"]), \
+                mock.patch.object(driver, "startup_logs_folder", side_effect=PermissionError), \
+                mock.patch.object(driver, "_wait", lambda *a, **k: False), \
+                mock.patch.object(driver, "quit_steamvr", lambda: None), \
+                mock.patch.object(driver.time, "sleep", lambda s: None), \
+                mock.patch("subprocess.Popen", lambda *a, **k: launched.append(a)):
+            with self.assertRaises(driver.DriverError) as raised:
+                driver.start_steamvr(timeout=1)
+        self.assertEqual(len(launched), 2)
+        self.assertIn("logs folder was not found", str(raised.exception))
+
+    def test_steamvr_start_rejects_invalid_timeout_before_launch(self):
+        with (mock.patch.object(lock, "steamvr", return_value=contextlib.nullcontext()),
+              mock.patch("sergulath.core.settings.pending", return_value=[]),
+              mock.patch.object(steamvr, "missing_processes", return_value=["vrserver.exe"]),
+              mock.patch.object(driver, "start_steamvr") as start):
+            for timeout in ("-1", "nan", "inf", "-inf", "1e999"):
+                with self.subTest(timeout=timeout):
+                    code, out, err = _run(["steamvr", "start", f"--timeout={timeout}"])
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("--timeout", err)
+                    start.assert_not_called()
+            self.assertEqual(_run(["steamvr", "start", "--timeout=0"])[0], output.OK)
+            start.assert_called_once_with(0.0)
+
+    def test_steamvr_start_exits_4_with_the_cause_on_stderr(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            (folder / "vrstartup.txt").write_text(COMPOSITOR_CONNECT)
+
+            def launch(*a, **k):  # each try of the start ends at Hmd Not Found
+                with (folder / "vrstartup.txt").open("a") as f:
+                    f.write(NO_HMD)
+
+            with mock.patch.object(host, "steam_launcher", lambda: ["steam"]), \
+                    mock.patch.object(driver, "startup_logs_folder", lambda: folder), \
+                    mock.patch.object(driver, "_wait", lambda *a, **k: False), \
+                    mock.patch.object(driver, "quit_steamvr", lambda: None), \
+                    mock.patch.object(driver.time, "sleep", lambda s: None), \
+                    mock.patch.object(steamvr, "missing_processes", lambda: ["vrserver.exe"]), \
+                    mock.patch.object(lock, "steamvr", lambda command: contextlib.nullcontext()), \
+                    mock.patch("subprocess.Popen", launch):
+                code, out, err = _run(["steamvr", "start", "--timeout", "1"])
+        self.assertEqual(code, output.FAILED)
+        self.assertEqual(out, "")
+        self.assertIn("SteamVR did not start within 1 s (2 attempts); no headset was found", err)
+
+
 class CommandsTest(unittest.TestCase):
     def test_driver_status_without_steamvr_says_not_loaded(self):
         with mock.patch.object(driver, "is_registered", lambda *a: False), \
@@ -102,9 +341,65 @@ class CommandsTest(unittest.TestCase):
         record = json.loads(out)
         self.assertEqual((record["registered"], record["loaded"]), (False, False))
 
+    def worn(self, state, replies):
+        sent = []
+        replies = iter(replies)
+        with mock.patch.object(driver, "send", side_effect=lambda line: sent.append(line) or ""), \
+                mock.patch.object(driver, "state", side_effect=lambda: {"worn_error": next(replies)}), \
+                mock.patch.object(driver.time, "monotonic", side_effect=iter(range(100))), \
+                mock.patch.object(driver.time, "sleep"), \
+                mock.patch.object(lock, "steamvr", lambda command: contextlib.nullcontext()):
+            code, _, err = _run(["driver", "worn", state])
+        return code, sent, err
+
+    def test_driver_worn_waits_until_steamvr_took_the_input(self):
+        self.assertEqual(self.worn("on", [None, 0])[:2], (output.OK, ["worn hold"]))
+        self.assertEqual(self.worn("off", [])[:2], (output.OK, ["worn release"]))
+
+    def test_driver_worn_lets_go_when_steamvr_refuses_the_input(self):
+        code, sent, err = self.worn("on", [None] + [4] * 9)
+        self.assertEqual((code, sent), (output.FAILED, ["worn hold", "worn release"]))
+        self.assertIn("input error 4", err)
+
+    def test_driver_build_rejects_an_empty_target_dir(self):
+        for option in (["--target-dir", ""], ["--target-dir="]):
+            with self.subTest(option=option), \
+                    mock.patch.object(driver, "build", return_value=Path("staged")) as build:
+                code, out, err = _run(["driver", "build", *option])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("--target-dir", err)
+                build.assert_not_called()
+
+    def test_driver_build_passes_on_a_given_or_omitted_target_dir(self):
+        for option, target in (([], None), (["--target-dir", "custom"], "custom")):
+            with self.subTest(option=option), \
+                    mock.patch.object(driver, "build", return_value=Path("staged")) as build:
+                self.assertEqual(_run(["driver", "build", *option])[0], output.OK)
+                build.assert_called_once_with("cargo", None, target)
+
+    def test_driver_build_rejects_a_space_only_target_dir_on_windows(self):
+        for option in (["--target-dir", " "], ["--target-dir=   "]):
+            with self.subTest(option=option), mock.patch.object(host, "WINDOWS", True), \
+                    mock.patch.object(driver, "build", return_value=Path("staged")) as build:
+                code, out, err = _run(["driver", "build", *option])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("--target-dir", err)
+                build.assert_not_called()
+
+    def test_driver_build_passes_on_a_target_dir_the_platform_can_create(self):
+        for windows, option, target in ((True, [], None),
+                                        (True, ["--target-dir", " target"], " target"),
+                                        (True, ["--target-dir", "\u3000"], "\u3000"),
+                                        (False, ["--target-dir", " "], " ")):
+            with self.subTest(windows=windows, option=option), mock.patch.object(host, "WINDOWS", windows), \
+                    mock.patch.object(driver, "build", return_value=Path("staged")) as build:
+                self.assertEqual(_run(["driver", "build", *option])[0], output.OK)
+                build.assert_called_once_with("cargo", None, target)
+
     def test_driver_run_unregisters_even_when_the_command_fails(self):
         calls = []
-        with mock.patch.object(driver, "register", lambda *a: calls.append("register")), \
+        with mock.patch.object(driver, "is_registered", side_effect=[False, True]), \
+                mock.patch.object(driver, "register", lambda *a: calls.append("register")), \
                 mock.patch.object(driver, "unregister", lambda *a: calls.append("unregister")), \
                 mock.patch("subprocess.run", lambda *a, **k: SimpleNamespace(returncode=7)):
             code, _, _ = _run(["driver", "run", "--", "false"])
@@ -113,9 +408,11 @@ class CommandsTest(unittest.TestCase):
 
     @mock.patch.object(host, "WINDOWS", True)  # pressing needs the Windows-only driver; mocked here
     def test_press_needs_a_button_the_profile_knows(self):
-        code, _, err = _run(["overlay", "press", "--overlay", "ASTAROT3", "--button", "nothing"])
-        self.assertEqual(code, output.USAGE)
-        self.assertIn("log", err)
+        for name in ("nothing", ""):
+            with self.subTest(name=name):
+                code, _, err = _run(["overlay", "press", "--overlay", "ASTAROT3", "--button", name])
+                self.assertEqual(code, output.USAGE, err)
+                self.assertIn("log", err)
 
     @mock.patch.object(host, "WINDOWS", True)
     def test_press_reports_the_hit_and_exits_1_without_one(self):
@@ -132,6 +429,133 @@ class CommandsTest(unittest.TestCase):
             code, out, _ = _run(["overlay", "press", "--overlay", "ASTAROT3", "--button", "log", "--dry-run"])
         self.assertEqual(code, output.NOT_MET)
         self.assertIn("does not hit", out)
+
+    @mock.patch.object(host, "WINDOWS", True)
+    def test_press_rejects_invalid_distance_or_timing_before_steamvr(self):
+        cases = [(option, value) for option in ("--distance", "--hold")
+                 for value in ("0", "-1", "nan", "inf", "-inf", "1e999")]
+        cases += [("--hover", value) for value in ("-1", "nan", "inf", "-inf", "1e999")]
+        for option, value in cases:
+            for extra in ([], ["--dry-run"]):
+                with self.subTest(option=option, value=value, extra=extra), \
+                        mock.patch.object(steamvr, "background_client",
+                                          return_value=contextlib.nullcontext(object())) as client:
+                    code, out, err = _run(["overlay", "press", "--overlay", "ASTAROT3", "--at", "0.5", "0.5",
+                                           f"{option}={value}", *extra])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+                    self.assertIn(option, err)
+                    client.assert_not_called()
+
+    @mock.patch.object(host, "WINDOWS", True)
+    def test_press_rejects_malformed_button_coordinates_before_steamvr(self):
+        spots = ("[-0.1, 0]", "[0, 1.1]", "[nan, 0]", "[0, inf]", "[true, 0]", "[0, false]", '["x", 0]',
+                 "[]", "[0]", "[0, 0, 0]", "1", '"01"', "{u = 0, v = 0}")
+        for spot in spots:
+            with self.subTest(spot=spot), tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(steamvr, "background_client",
+                                      side_effect=RuntimeError("SteamVR reached")) as client:
+                profile = Path(d) / "app.toml"
+                profile.write_text(f"[buttons.TEST]\nspot = {spot}\n", encoding="utf-8")
+                code, out, err = _run(["overlay", "press", "--profile", str(profile), "--overlay", "TEST",
+                                       "--button", "spot"])
+                self.assertEqual(code, output.USAGE, err)
+                self.assertEqual(out, "")
+                self.assertIn("spot", err)
+                client.assert_not_called()
+
+    @mock.patch.object(host, "WINDOWS", True)
+    def test_press_rejects_malformed_profile_fields_before_steamvr(self):
+        for field, text in (
+            ("holders.TEST", '[holders]\nTEST = "Left"'),
+            ("holders.TEST", '[holders]\nTEST = ""'),
+            ("holders", "holders = 3"),
+            ("laser.pitch_up_deg", "[laser]\npitch_up_deg = nan"),
+            ("laser.pitch_up_deg", '[laser]\npitch_up_deg = "up"'),
+            ("laser", "laser = 3"),
+            ("button_bounds.TEST.spot", "[button_bounds.TEST]\nspot = [0.4, 0.6]"),
+            ("button_bounds.TEST.spot", "[button_bounds.TEST]\nspot = [0.1, 0.1, 0.2, 0.2]"),
+        ):
+            for extra in ([], ["--dry-run"]):
+                with self.subTest(text=text, extra=extra), tempfile.TemporaryDirectory() as d, \
+                        mock.patch.object(steamvr, "background_client",
+                                          side_effect=RuntimeError("SteamVR reached")) as client:
+                    profile = Path(d) / "app.toml"
+                    profile.write_text(f"{text}\n[buttons.TEST]\nspot = [0.5, 0.5]\n", encoding="utf-8")
+                    code, out, err = _run(["overlay", "press", "--profile", str(profile), "--overlay", "TEST",
+                                           "--button", "spot", *extra])
+                    self.assertEqual((code, out), (output.USAGE, ""), err)
+                    self.assertIn(field, err)
+                    client.assert_not_called()
+
+    @mock.patch.object(host, "WINDOWS", True)
+    def test_press_ignores_mistakes_in_fields_it_does_not_read(self):
+        from sergulath.core import press
+
+        result = press.PressResult("TEST", "right", [0.5, 0.5], hit=True)
+        text = ('[holders]\nOTHER = "Left"\n[buttons.OTHER]\nspot = 3\n[buttons.TEST]\nspot = [0.5, 0.5]\nbad = [2, 0]\n'
+                "[button_bounds.TEST]\nbad = 3\nunknown = [0, 0, 1, 1]\n")
+        for spot in (["--button", "spot"], ["--at", "0.5", "0.5"]):
+            with self.subTest(spot=spot), tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(steamvr, "background_client", return_value=contextlib.nullcontext(object())), \
+                    mock.patch.object(press, "press", return_value=result):
+                profile = Path(d) / "app.toml"
+                profile.write_text(text, encoding="utf-8")
+                code, _, err = _run(["overlay", "press", "--profile", str(profile), "--overlay", "TEST", *spot, "--dry-run"])
+                self.assertEqual(code, output.OK, err)
+
+    @mock.patch.object(host, "WINDOWS", True)
+    def test_press_accepts_button_coordinates_up_to_the_edges(self):
+        from sergulath.core import press
+
+        result = press.PressResult("TEST", "right", [0, 0], hit=True)
+        for spot, expected in (("[0, 1]", (0, 1)), ("[1.0, 0.0]", (1, 0)), ("[0.3, 0.8]", (0.3, 0.8))):
+            with self.subTest(spot=spot), tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(steamvr, "background_client",
+                                      return_value=contextlib.nullcontext(object())), \
+                    mock.patch.object(press, "press", return_value=result) as pressed:
+                profile = Path(d) / "app.toml"
+                profile.write_text(f"[buttons.TEST]\nspot = {spot}\nunused = [2, 0]\n", encoding="utf-8")
+                code, _, err = _run(["overlay", "press", "--profile", str(profile), "--overlay", "TEST",
+                                     "--button", "spot", "--dry-run"])
+                self.assertEqual(code, output.OK, err)
+                self.assertEqual(pressed.call_args.args[2:4], expected)
+
+    @mock.patch.object(host, "WINDOWS", True)
+    def test_press_rejects_invalid_coordinates_before_steamvr(self):
+        for u, v in (("-0.1", "0"), ("0", "1.1"), ("nan", "0"), ("0", "inf")):
+            with self.subTest(u=u, v=v), mock.patch.object(steamvr, "background_client") as client:
+                code, out, err = _run(["overlay", "press", "--overlay", "ASTAROT3", "--at", u, v])
+                self.assertEqual(code, output.USAGE)
+                self.assertEqual(out, "")
+                self.assertIn("--at", err)
+                client.assert_not_called()
+
+    @mock.patch.object(host, "WINDOWS", True)
+    def test_press_rejects_a_blank_overlay_key_before_steamvr(self):
+        for key in ("", "  ", "\t"):
+            for extra in ([], ["--dry-run"]):
+                with self.subTest(key=key, extra=extra), \
+                        mock.patch.object(steamvr, "background_client",
+                                          side_effect=RuntimeError("connected")) as client:
+                    code, out, err = _run(["overlay", "press", "--overlay", key, "--at", "0.5", "0.5", *extra])
+                    self.assertEqual(code, output.USAGE, err)
+                    self.assertEqual(out, "")
+                    self.assertIn("--overlay", err)
+                    client.assert_not_called()
+
+    @mock.patch.object(host, "WINDOWS", True)
+    def test_press_accepts_zero_hover_and_positive_hold(self):
+        from sergulath.core import press
+
+        result = press.PressResult("ASTAROT3", "right", [0.5, 0.5], hit=True, pressed=True)
+        with mock.patch.object(steamvr, "background_client", return_value=contextlib.nullcontext(object())) as client, \
+                mock.patch.object(press, "press", return_value=result) as pressed:
+            code, _, _ = _run(["overlay", "press", "--overlay", "ASTAROT3", "--at", "0.5", "0.5",
+                               "--hold", "0.001", "--hover", "0"])
+        self.assertEqual(code, output.OK)
+        client.assert_called_once()
+        self.assertEqual((pressed.call_args.kwargs["hold_s"], pressed.call_args.kwargs["hover_s"]), (0.001, 0))
 
 
 if __name__ == "__main__":

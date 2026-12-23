@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,7 +10,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from sergulath import cli, profiles
-from sergulath.core import overlay, steamvr
+from sergulath.core import host, overlay, steamvr, window_capture
 
 AMBER_RGBA = bytes((212, 161, 98, 255))
 AMBER_BGRA = bytes((98, 161, 212, 255))
@@ -45,6 +46,20 @@ class FakeOverlay:
 
 
 class OverlayPixelsTest(unittest.TestCase):
+    def test_image_path_and_error_are_escaped_only_for_text(self):
+        key = "panel\nsecond"
+        path = Path("records") / f"{key}.png"
+        state = overlay.OverlayState(key, True, width_px=1, height_px=1, image=path)
+        text = overlay.describe(state)
+        self.assertEqual(len(text.splitlines()), 1)
+        self.assertIn(f" -> {str(path)!r}", text)
+        self.assertEqual(state.to_dict()["image"], str(path))
+
+        state.image = None
+        state.error = f"cannot save {path}"
+        self.assertIn(f"({state.error!r})", overlay.describe(state))
+        self.assertEqual(state.to_dict()["error"], state.error)
+
     def test_swap(self):
         self.assertEqual(overlay.bgra_to_rgba(AMBER_BGRA * 2), AMBER_RGBA * 2)
 
@@ -72,6 +87,228 @@ class OverlayPixelsTest(unittest.TestCase):
 
     def test_the_byte_order_can_be_forced(self):
         self.assertEqual(self._save(["--pixels", "rgba"]), (AMBER_RGBA, AMBER_BGRA))
+
+    def test_an_empty_save_directory_is_rejected_before_the_profile_and_steamvr(self):
+        openvr = SimpleNamespace(IVROverlay=lambda: FakeOverlay({"ASTAROT0": AMBER_RGBA}))
+        spaces = (["--save", " "], ["--save", "   "]) if host.WINDOWS else ()
+        for save in (["--save", ""], ["--save="], *spaces):
+            with self.subTest(save=save), \
+                    mock.patch.object(profiles, "load", wraps=profiles.load) as load, \
+                    mock.patch.object(steamvr, "background_client",
+                                      return_value=contextlib.nullcontext(openvr)) as client, \
+                    contextlib.redirect_stdout(io.StringIO()) as out, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                code = cli.main(["overlay", "--key", "ASTAROT0", *save])
+                self.assertEqual(code, 2)
+                load.assert_not_called()
+                client.assert_not_called()
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn("--save", err.getvalue())
+
+    def test_probes_exact_image_size_when_function_table_is_present(self):
+        calls = []
+
+        class FakeOverlayError(Exception):
+            @staticmethod
+            def check_error_value(code):
+                if code != 0:
+                    raise FakeOverlayError(f"code={code}")
+
+        def raw_get_image(handle, buf, size, w_ptr, h_ptr):
+            calls.append(("probe", handle, buf, size))
+            if handle == "BAD":
+                return 24
+            if handle == "HUGE":
+                w_ptr._obj.value = 10000
+                h_ptr._obj.value = 10000
+                return 22
+            w_ptr._obj.value = 2
+            h_ptr._obj.value = 1
+            return 22
+
+        class TableOverlay(FakeOverlay):
+            function_table = SimpleNamespace(getOverlayImageData=raw_get_image)
+
+            def getOverlayImageData(self, handle, buffer, size):
+                calls.append(("read", handle, size))
+                data = self.images[handle]
+                buffer[: len(data)] = data
+                return 2, 1
+
+        fake = TableOverlay({"GOOD": AMBER_RGBA * 2})
+        openvr = SimpleNamespace(
+            IVROverlay=lambda: fake,
+            VROverlayError_ArrayTooSmall=22,
+            error_code=SimpleNamespace(OverlayError=FakeOverlayError),
+        )
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(root, True))
+        states = overlay.capture(openvr, ["GOOD", "BAD", "HUGE"], root, retries=1)
+        self.assertEqual(calls[0], ("probe", "GOOD", None, 0))
+        self.assertEqual(calls[1], ("read", "GOOD", 8))
+        self.assertEqual((states[0].width_px, states[0].height_px, states[0].drawn_px), (2, 1, 2))
+        self.assertEqual(_read_png_pixel(root / "GOOD.png"), AMBER_RGBA)
+        self.assertIn("code=24", states[1].error)
+        self.assertIn("exceeds limit", states[2].error)
+
+    def test_zero_dimensions_skip_the_second_read(self):
+        fake = FakeOverlay({})
+        fake.function_table = SimpleNamespace(getOverlayImageData=lambda *args: 22)
+        self.assertEqual(overlay._read_image_data(SimpleNamespace(), fake, "empty"), (0, 0, b""))
+
+    def test_transient_read_failure_clears_on_retry_and_counts_partial_alpha(self):
+        fake = FakeOverlay({})
+        fake.function_table = SimpleNamespace(getOverlayImageData=lambda *args: 22)
+        pixels = bytes(4) + bytes([0, 0, 0, 1])
+        with mock.patch.object(overlay, "_read_image_data", side_effect=[RuntimeError("busy"), (2, 1, pixels)]) as read, \
+                mock.patch.object(overlay.time, "sleep"):
+            state, = overlay.capture(SimpleNamespace(IVROverlay=lambda: fake), ["key"], retries=2, read_pixels=True)
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual((state.error, state.drawn_px), ("", 1))
+
+    def test_save_failure_does_not_discard_the_next_overlay(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        fake = FakeOverlay({"a": AMBER_RGBA, "b": AMBER_RGBA})
+        (root / "a.png").mkdir()
+        with mock.patch.object(overlay, "_MAX_BYTES", 4):
+            first, second = overlay.capture(SimpleNamespace(IVROverlay=lambda: fake), ["a", "b"], root)
+        self.assertIn("image:", first.error)
+        self.assertIsNone(first.image)
+        self.assertEqual(_read_png_pixel(second.image), AMBER_RGBA)
+
+
+class InvalidTexture(Exception):
+    """What SteamVR answers for the pixels of an overlay drawn from a GPU texture."""
+
+
+class SaveVerdictTest(unittest.TestCase):
+    """`--save` asks for files: the exit code says whether they are there."""
+
+    def _run(self, argv, images, unwritable=(), save=True):
+        """`images` maps each overlay to its pixels, b"" (no image yet), an exception, or None (not found)."""
+        class Overlay(FakeOverlay):
+            def findOverlay(self, key):
+                if self.images[key] is None:
+                    raise LookupError("UnknownOverlay")
+                return key
+
+            def getOverlayImageData(self, handle, buffer, size):
+                if isinstance(self.images[handle], Exception):
+                    raise self.images[handle]
+                return super().getOverlayImageData(handle, buffer, size) if self.images[handle] else (0, 0)
+
+        openvr = SimpleNamespace(IVROverlay=lambda: Overlay(images), error_code=SimpleNamespace(OverlayError=LookupError))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for key in unwritable:
+            (root / f"{key}.png").mkdir()
+        with mock.patch.object(steamvr, "background_client", return_value=contextlib.nullcontext(openvr)), \
+                mock.patch.object(overlay, "_MAX_BYTES", 4), mock.patch.object(overlay.time, "sleep"), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = cli.main([*argv, *(["--save", str(root)] if save else [])])
+        return code, out.getvalue(), err.getvalue(), sorted(f.stem for f in root.glob("*.png") if f.is_file())
+
+    def test_overlay_save_that_saves_nothing_is_not_done(self):
+        texture = InvalidTexture()
+        for images in ({"a": texture}, {"a": b""}, {"a": texture, "b": b""}, {"a": None, "b": texture}):
+            with self.subTest(images=images):
+                argv = ["overlay", *(arg for key in images for arg in ("--key", key))]
+                code, out, err, saved = self._run(argv, images)
+                self.assertEqual((code, saved), (1, []))
+                self.assertEqual(len(out.splitlines()), len(images), "every overlay is still listed")
+                self.assertIn("no pixels were saved", err)
+                self.assertEqual(self._run(argv, images, save=False)[::2], (0, ""), "a plain listing asks for no pixels")
+
+    def test_overlay_save_is_done_when_an_overlay_was_saved(self):
+        code, out, err, saved = self._run(["overlay", "--key", "a", "--key", "b"], {"a": InvalidTexture(), "b": AMBER_RGBA})
+        self.assertEqual((code, err, saved), (0, "", ["b"]))
+        self.assertIn("InvalidTexture", out)
+
+    def test_overlay_save_without_any_overlay_says_nothing_about_pixels(self):
+        self.assertEqual(self._run(["overlay", "--key", "a"], {"a": None})[::2], (1, ""))
+
+    def test_a_file_that_cannot_be_written_fails_the_command(self):
+        for argv, images, saved in ((["overlay", "--key", "ASTAROT0"], {"ASTAROT0": AMBER_RGBA}, []),
+                                    (["overlay", "--key", "ASTAROT0", "--key", "b"], {"ASTAROT0": AMBER_RGBA, "b": AMBER_RGBA}, ["b"]),
+                                    (["caption", "check"], {"ASTAROT0": AMBER_RGBA}, [])):
+            with self.subTest(argv=argv):
+                code, out, err, written = self._run(argv, images, unwritable=["ASTAROT0"])
+                self.assertEqual((code, written), (4, saved))
+                self.assertIn("ASTAROT0", out)
+                self.assertIn("could not save ASTAROT0", err)
+
+    def test_caption_check_keeps_its_verdict_when_the_file_is_there_or_not_asked_for(self):
+        self.assertEqual(self._run(["caption", "check"], {"ASTAROT0": AMBER_RGBA})[::2], (0, ""))
+        self.assertEqual(self._run(["caption", "check"], {"ASTAROT0": AMBER_RGBA}, save=False)[::2], (0, ""))
+        self.assertEqual(self._run(["caption", "check"], {"ASTAROT0": InvalidTexture()})[0], 1)
+
+    def test_caption_check_says_in_text_why_it_saw_no_caption(self):
+        for image, reason in ((None, "(overlay not found)"), (InvalidTexture("lost"), "drawn_px=0); pixels not read: InvalidTexture lost"),
+                              (bytes(4), "drawn_px=0)"), (b"", "drawn_px=0)")):
+            with self.subTest(image=image):
+                code, out, err, _ = self._run(["caption", "check"], {"ASTAROT0": image}, save=False)
+                self.assertEqual((code, err), (1, ""))
+                self.assertTrue(out.strip().endswith(reason), out)
+        # Pixels that were read but not written are a matter of the file, and stderr names it.
+        _, out, err, _ = self._run(["caption", "check"], {"ASTAROT0": AMBER_RGBA}, unwritable=["ASTAROT0"])
+        self.assertIn("could not save", err)
+        self.assertNotIn("not read", out)
+
+    def test_caption_check_says_in_text_that_the_vr_view_was_blank(self):
+        window = SimpleNamespace(visible=True, minimized=False, title="VR View", hwnd=1)
+        view = Path(self.enterContext(tempfile.TemporaryDirectory())) / "new folder" / "view.png"
+        for blank in (True, False):
+            with self.subTest(blank=blank), mock.patch.object(window_capture, "require_supported"), \
+                    mock.patch.object(window_capture, "windows", return_value=[window]), \
+                    mock.patch.object(window_capture, "capture_client", return_value=(1, 1, AMBER_RGBA)), \
+                    mock.patch.object(window_capture, "vr_view_is_blank", return_value=blank):
+                code, out, _, _ = self._run(["caption", "check", "--view", str(view)], {"ASTAROT0": AMBER_RGBA}, save=False)
+                self.assertEqual(code, 0)  # the exit code is about the caption
+                self.assertTrue(out.strip().endswith(f"VR View -> {view}" + (" (blank)" if blank else "")), out)
+                self.assertTrue(view.is_file())
+
+    def _view(self, view, windows, capture=(1, 1, AMBER_RGBA), images=None, save=False, unwritable=(), extra=()):
+        capture = {"side_effect": capture} if isinstance(capture, Exception) else {"return_value": capture}
+        windows = {"side_effect": windows} if isinstance(windows, Exception) else {"return_value": windows}
+        with mock.patch.object(window_capture, "require_supported"), \
+                mock.patch.object(window_capture, "windows", **windows), \
+                mock.patch.object(window_capture, "capture_client", **capture):
+            return self._run(["caption", "check", "--view", str(view), *extra], images or {"ASTAROT0": AMBER_RGBA},
+                             save=save, unwritable=unwritable)[:3]
+
+    def test_caption_check_fails_when_the_vr_view_was_not_saved(self):
+        """It exited 0, and an image from an earlier run could be taken for the new one."""
+        window = SimpleNamespace(visible=True, minimized=False, title="VR View", hwnd=1)
+        minimized = SimpleNamespace(visible=True, minimized=True, title="VR View", hwnd=1)
+        hidden = SimpleNamespace(visible=False, minimized=False, title="VR View", hwnd=1)
+        other = SimpleNamespace(visible=True, minimized=False, title="Settings", hwnd=2)
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (folder / "file").touch()
+        for name, windows, capture, reason in (
+            ("a.png", [], None, "the VR View window is not open"),
+            ("a.png", [hidden, other], None, "the VR View window is not open"),
+            ("a.png", [other, minimized], None, "the VR View window is minimized"),
+            ("a.png", OSError(0, "cannot open the X display"), None, "cannot open the X display"),
+            ("a.png", [window], OSError(0, "the window is gone"), "the window is gone"),
+            ("file/a.png", [window], (1, 1, AMBER_RGBA), "file"),
+        ):
+            for image, verdict in ((AMBER_RGBA, "caption (ASTAROT0): rendered"), (bytes(4), "caption (ASTAROT0): not rendered")):
+                with self.subTest(reason=reason, verdict=verdict):
+                    code, out, err = self._view(folder / name, windows, capture, {"ASTAROT0": image})
+                    self.assertEqual(code, 4)
+                    self.assertIn(verdict, out)  # what was seen of the caption is still told
+                    self.assertIn(f"could not save {folder / name} (", err)
+                    self.assertIn(reason, err)
+        self.assertEqual([f.name for f in folder.iterdir()], ["file"])
+
+    def test_caption_check_names_every_image_it_did_not_save(self):
+        code, _, err = self._view(Path("view.png"), [], save=True, unwritable=["ASTAROT0"])
+        self.assertEqual((code, err.count("could not save")), (4, 2), err)
+
+    def test_caption_check_tells_in_json_why_the_vr_view_was_not_saved(self):
+        code, out, _ = self._view(Path("view.png"), [], extra=["--format", "json"])
+        record = json.loads(out)
+        self.assertEqual((code, record["rendered"]), (4, True))
+        self.assertEqual(record["view"], {"file": None, "error": "the VR View window is not open"})
 
 
 if __name__ == "__main__":

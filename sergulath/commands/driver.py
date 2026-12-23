@@ -2,14 +2,18 @@
 
   driver build [--toolchain NAME]   Build the driver with cargo and stage the folder SteamVR loads
                                     (build/driver/sergulath): a DLL in bin/win64 on Windows, a
-                                    shared library in bin/linux64 on Linux. Needs a Rust toolchain.
+                                    shared library in bin/linux64 (x86-64) or bin/linuxarm64
+                                    (ARM64) on Linux. Needs a Rust toolchain.
   driver register [--restart]       Add the staged driver to SteamVR's driver list (vrpathreg).
                                     SteamVR loads it at its next start; --restart quits SteamVR
                                     through its status window and starts it again through Steam.
   driver unregister [--restart]     Remove it again, and with --restart start SteamVR without it.
   driver status                     Whether it is registered, loaded, and what its controllers do.
-  driver run [--restart] -- CMD ... Register, run CMD, and unregister afterwards, also when CMD
-                                    fails or is interrupted (exit code: CMD's).
+  driver worn on | off              Tell SteamVR on this PC that someone wears the headset (its
+                                    proximity input), so it does not go to standby during a check
+                                    nobody wears. Needs the driver loaded; ends with SteamVR.
+                                    A Steam Frame also has to be kept awake: `frame worn`.
+  driver run [--restart] -- CMD ... Temporarily register for CMD. Refuse an existing registration.
 
 The driver adds its two controllers (left and right hand) only when asked
 (`sergulath controller connect`), so a driver left registered adds nothing. It is meant for a
@@ -18,11 +22,13 @@ check, not for an ordinary VR session: unregister it when done.
 
 from __future__ import annotations
 
-import subprocess
-import sys
+import argparse
+import os
+import uuid
 
 from .. import output
-from ..core import driver
+from ..core import driver, host, registration, settings
+from ._run import with_recovery
 
 NAME = "driver"
 HELP = "build, register, remove and check SERGULATH's virtual controller driver"
@@ -39,11 +45,17 @@ def add_arguments(parser) -> None:
     for name, text in (("register", "add the driver to SteamVR"), ("unregister", "remove the driver from SteamVR")):
         p = sub.add_parser(name, help=text)
         p.add_argument("--restart", action="store_true", help="restart SteamVR so the change takes effect now")
+        if name == "register":
+            p.add_argument("--suite-hmd-v1", action="store_true", help=argparse.SUPPRESS)
         output.add_format(p)
     status = sub.add_parser("status", help="registered, loaded, and the controllers' state")
     output.add_format(status)
-    run = sub.add_parser("run", help="register, run a command, and always unregister")
+    worn = sub.add_parser("worn", help="tell SteamVR on this PC that the headset is worn, or stop that")
+    worn.add_argument("state", choices=("on", "off"))
+    output.add_format(worn)
+    run = sub.add_parser("run", help="temporarily register an unregistered driver")
     run.add_argument("--restart", action="store_true", help="restart SteamVR before and after")
+    run.add_argument("--strict-restore", action="store_true", help="return 4 if recovery fails")
     run.add_argument("command", nargs="+", help="the command to run, after --")
 
 
@@ -68,11 +80,16 @@ def _status_text(record: dict) -> str:
             pressed = [name for name, down in c["buttons"].items() if down]
             text += (f"\n  {hand}: {'connected' if c['connected'] else 'not connected'}, device {c['object_id']}, "
                      f"at {c['position']}, pressed {pressed or 'none'}")
+    if record.get("controllers", {}).get("hold_worn"):
+        text += "\n  headset: reported as worn (`sergulath driver worn off` ends it)"
     return text
 
 
 def run(args) -> int:
     if args.action == "build":
+        if args.target_dir == "" or (host.WINDOWS and args.target_dir and not args.target_dir.strip(" ")):
+            output.note("--target-dir must not be empty")
+            return output.USAGE
         folder = driver.build(args.cargo, args.toolchain, args.target_dir)
         output.emit({"folder": str(folder)}, f"staged {folder}", args.format)
         return output.OK
@@ -80,8 +97,20 @@ def run(args) -> int:
         record = _status_record()
         output.emit(record, _status_text(record), args.format)
         return output.OK if record["registered"] else output.NOT_MET
+    if args.action == "worn":
+        driver.hold_worn(args.state == "on")
+        output.emit({"worn": args.state == "on"},
+                    "SteamVR takes the headset for worn; end it with `sergulath driver worn off`" if args.state == "on"
+                    else "the headset is no longer reported as worn", args.format)
+        return output.OK
     if args.action == "register":
-        driver.register()
+        expected = os.environ.pop("SERGULATH_EXPECTED_HMD", "") if args.suite_hmd_v1 else ""
+        if expected:
+            registration.hand_over(registration.add(str((settings.SNAPSHOTS / expected).resolve())))
+        else:
+            driver.require_supported()
+            snapshot = settings.latest_snapshot(label="hmd") or settings.restored_snapshot_name("hmd")
+            registration.manual_change(driver.register, hmd_snapshot=snapshot)
         if args.restart:
             output.note("restarting SteamVR to load the driver")
             driver.restart_steamvr()
@@ -89,7 +118,7 @@ def run(args) -> int:
         output.emit(record, _status_text(record), args.format)
         return output.OK
     if args.action == "unregister":
-        driver.unregister()
+        registration.manual_change(driver.unregister)
         if args.restart:
             output.note("restarting SteamVR without the driver")
             driver.restart_steamvr()
@@ -97,20 +126,22 @@ def run(args) -> int:
         output.emit(record, _status_text(record), args.format)
         return output.OK
     # run
-    command = args.command
-    driver.register()
-    try:
+    session = uuid.uuid4().hex
+    registration.add(session)
+
+    def setup():
         if args.restart:
             output.note("restarting SteamVR to load the driver")
             driver.restart_steamvr()
-        if command and command[0] == "sergulath":
-            command = [sys.executable, "-m", "sergulath", *command[1:]]
-        return subprocess.run(command).returncode
-    finally:
-        try:
-            driver.unregister()
-            if args.restart:
-                output.note("restarting SteamVR without the driver")
-                driver.restart_steamvr()
-        except Exception as e:  # noqa: BLE001 - say so loudly: the driver must not stay registered
-            output.note(f"could not remove the driver ({e}); run `sergulath driver unregister --restart`")
+
+    def recover(interrupted):
+        if interrupted:
+            raise RuntimeError("interrupted, leaving registration in place")
+        owned = registration.claim(session)
+        if owned:
+            registration.remove(owned)
+        if args.restart:
+            output.note("restarting SteamVR without the driver")
+            driver.restart_steamvr()
+
+    return with_recovery(args, setup, recover, "Check `sergulath driver status` before manual cleanup.")

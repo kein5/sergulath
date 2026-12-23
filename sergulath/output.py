@@ -22,17 +22,34 @@ FAILED = 4
 FORMATS = ("text", "json")
 
 
-def add_format(parser) -> None:
-    parser.add_argument("--format", choices=FORMATS, default="text",
+def help_text(text: str, fallback: str) -> str:
+    encoding = getattr(sys.stdout, "encoding", None)
+    if encoding:
+        try:
+            text.encode(encoding)
+        except UnicodeEncodeError:
+            return fallback
+    return text
+
+
+def add_format(parser, *, default="text") -> None:
+    parser.add_argument("--format", choices=FORMATS, default=default,
                         help="text for people (default) or json (JSON Lines, one object per record)")
 
 
-def emit(record: dict[str, Any], text: str, fmt: str, stream=None) -> None:
+def emit(record: dict[str, Any], text: str, fmt: str, stream=None, *, ensure_ascii: bool = False) -> None:
     stream = stream or sys.stdout
     if fmt == "json":
-        stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+        try:
+            stream.write(json.dumps(record, ensure_ascii=ensure_ascii) + "\n")
+        except UnicodeEncodeError:
+            stream.write(json.dumps(record, ensure_ascii=True) + "\n")
     else:
-        stream.write(text + "\n")
+        try:
+            stream.write(text + "\n")
+        except UnicodeEncodeError:
+            encoding = stream.encoding
+            stream.write(text.encode(encoding, "backslashreplace").decode(encoding) + "\n")
     stream.flush()
 
 

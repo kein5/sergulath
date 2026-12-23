@@ -4,6 +4,166 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+This release contains source only. It passed the ASTAROT 0.9.0 wrist checks (I1, 6/6) and the Steam Frame recordings (S1, three conditions of 930 s, unattended with the headset held awake by software). See the [Windows checks](docs/checks/astarot-090.md) for how each was measured.
+
+### Added
+
+- `suite plan` previews selected cases and phase operations offline (#51). `suite run --strict-cleanup` returns 4 if reset or teardown fails, even when a case fails too (#53).
+- `profiles check` validates the parts of a profile needed by a command without starting SteamVR (#52).
+- `watch --profile` samples an app's current overlays in profile order (#59). `watch summary` finds intervals of invalid headset poses in saved JSON Lines without connecting to SteamVR (#57).
+- The ASTAROT virtual suite checks that controller input reaches apps and that a wrist press opens the VR panel and a second press closes it (E16, #55). `overlay press` can check the ray against button bounds and verify a visibility transition after release. Bundled `ASTAROT3` coordinates and bounds now target ASTAROT 0.9.0 (two-button launcher, [0.9.0 check record](docs/checks/astarot-090.md)).
+- App profiles can declare how to isolate settings (#58). `app start --require-isolation` rejects missing support. The virtual suite also verifies fresh ASTAROT startup and core logs before switching headsets.
+- Linux ARM64 driver builds use `bin/linuxarm64` and look for the matching `vrpathreg`. Linux can fall back to the system OpenVR library if the bundled library fails to load (#47, #49).
+- `controller dashboard close --require-input` checks that the dashboard closes and apps regain input within three seconds (#66).
+- `sleep status`, `sleep run` and `sleep wait` for timed SteamVR power trials, verified restoration and read-only HMD tracking observations (#54).
+- `frame worn` keeps a Steam Frame that lies on a desk awake, as if someone wore it (`status`, `on`, `off` and `run -- CMD`). It changes one setting of the headset's own SteamVR over SSH (the standby timeout), saves the earlier value on the PC first and reads it back after restoring. See [the setup guide](docs/frame-setup.md#keeping-the-headset-awake-frame-worn) (#337).
+- `driver worn on` tells SteamVR on this PC that someone wears the headset, through the virtual controller driver, so that it stays out of standby during a check nobody wears. `driver worn off` or quitting SteamVR ends it (#277).
+
+### Changed
+
+- `driver run`, `hmd on` and `hmd run` check for an existing registration of the staged driver before stopping SteamVR (#67). Cleanup removes only a registration the session confirmed it added.
+
+- `profiles check --for overlay-press` checks button points, rectangles, the laser angle and holders offline. It also reports a rectangle whose name matches no button, which `overlay press` would ignore.
+
+- `profiles check` now reports keys that are not part of the profile format as `unknown` and exits 1. Commands ignore such keys, so a misspelled optional key, such as `[overlay_pixels]`, went unnoticed. The JSON `summary` has a new `unknown` count. `installer_asset` in `[upgrade]` is now one of these keys. No command ever read it, so it is gone from the format and the bundled profile.
+
+- `settings set` now exits 2 before stopping SteamVR or writing settings if a key is invalid or lacks `=`. Use `section.name=` to set an empty string.
+
+- `hmd on` and `hmd run` now exit 2 before stopping SteamVR if the `--window` width or height is zero or negative. X and Y can still be negative.
+
+- `app press` now exits 2 before opening the window if `--timeout` is negative or non-finite. Use `--timeout 0` to look for each control once.
+
+- `overlay press --distance` now requires a finite, positive distance in metres. Invalid values exit 2 before connecting to SteamVR.
+
+- `steamvr wait` now exits 2 for a negative or non-finite `--timeout`. A timeout of zero looks once, without waiting.
+
+- `frame overlays` now exits 3 for headset OpenVR initialization errors and 4 for interface errors. Exit 1 still means no overlay was found. Custom suite steps that matched these errors with `unsupported_when` now fail by default. See [troubleshooting](docs/troubleshooting.md#frame-overlays-cannot-reach-the-headset).
+
+- `lock diagnose` explains why a lease stays and names the folder and command that undo the held change. It also lists pending changes that are no longer in the lease, such as after a forced release, in the current folder and the folders the lease names, and tells whether each changed setting still has the value it was given and whether the play area is the one from before. A driver that an interrupted `driver run` or `hmd` command left registered is reported from any folder, and so is SteamVR if it is not running. If `hmd off` stopped halfway, with the settings back but not the virtual headset's play area, it says to run `hmd off` again. If a command stopped before it changed anything, it says so instead of asking where the snapshot went. It only reads, withholds the command while a recorded process may still run or when the undo could not read its snapshot, and exits 4 for a damaged lease.
+
+- `suite run` now exits 2 before setup if `--record` receives an empty directory name.
+
+- `suite list`, `plan` and `run` now exit 2 if the case file has an unknown key, and `list` and `run` name it. Previously only the keys of a step were checked: a misspelled `teardown` did not run, a misspelled `manual` started the case, and `[[cases]]` passed with no case. Put free text in a case's `note`.
+
+- `suite run` now says what it found when no JSON line meets a step's `json` condition: the values that differ in the closest line, or that the output has no JSON line. Previously it repeated only the condition, so you had to open the `--record` log, or run the case again to get one, to see the value.
+
+- `steamvr start` now exits 2 before launching SteamVR when `--timeout` is negative or non-finite. Zero remains valid.
+
+- Dropping a pending non-sleep reservation with `lock release --force` now requires `--lease-id ID` from `lock status`. A running command with a verified identity cannot be released. Sleep reservations remain until recovery succeeds.
+
+### Fixed
+
+- SteamVR log timestamps with English month names parse independently of the PC locale, including fractional seconds on Linux (#49).
+- Suite validation catches malformed case tables and command arguments before setup. Duplicate JSON fields and nonstandard numeric constants in step output can no longer satisfy assertions (#217, #218, #226).
+- `watch summary` rejects duplicate fields and invalid device, overlay and Frame records before counting samples (#227–235).
+
+- `overlay press` now normalizes OpenVR `ComputeOverlayIntersection` `vUVs` through `getOverlayTextureBounds` into overlay-local top-left `(u, v)` coordinates so `button_bounds` guards work on cropped shared-texture overlays.
+- `overlay press --button ""` now lists the available buttons and exits 2 when the profile has no empty button name. Previously it reported a `TypeError` and exited 4.
+
+- `controller pose` now exits 2 before connecting to SteamVR if any `--position` coordinate is non-finite.
+
+- `controller pose --rotation` now turns the controller the way a quaternion says whatever its length. Previously one that was not of length 1 could give another orientation without a warning: `0.7 0.7 0 0` was 2 degrees off and `0.5 0.5 0 0` was 53. A rotation of all zeros exits 2, and so do non-finite values for `--rotation`, `--look-at`, `--distance` and `--below`, before connecting to SteamVR.
+
+- `settings set` now exits 2 for `NaN`, `Infinity` and numbers too large to store, before it stops SteamVR. Previously it wrote them to `steamvr.vrsettings` and exited 0, and the whole file was no longer valid JSON. Put such a word in JSON quotes to set it as text.
+
+- `overlay press` now exits 2 before connecting to SteamVR if the profile's holder, laser angle, point or rectangle for that press is invalid. Previously `--dry-run` accepted a bad holder and the press failed only after moving the hand, and a laser angle of `nan` was sent to the virtual controller.
+
+- `view screenshot` now reports the files SteamVR wrote also when they replace those of an earlier shot with the same `--name`. Previously it said that no file was written and exited 1. It exits 1 and names the file if only one of the two was written, and no longer lists files that other tools put in the folder.
+
+- `view save --headset --overlay` no longer calls a short caption blank and exits 1 when it covers few pixels, as in the 480 x 270 window `hmd on` opens by default. It looked at one pixel in 97 of the cut-out, which could all miss the text. It now looks at every pixel.
+
+- On Linux, `view open` no longer restarts SteamVR when the VR View is open but minimized, and `view save` says that the window is minimized. Previously both took a minimized window for a closed one, and `view save` advised running `view open`. `view save --headset` did the same with the virtual headset's window and advised `hmd on`.
+
+- `logs` now reads back to the start of the requested period, and `--minutes 0` reads each log in full. Previously it read only the last 8 MiB of each file and left out older lines without a warning.
+
+- `app start` now recognizes an app started through an AppImage or a script (Linux). It looked only for a process with the file name of `--exe` or `SERGULATH_APP_EXE`, which the app inside does not have. `--verify-isolation` therefore exited 4 with an AppImage while the app ran, and without it the result depended on timing. An app that ends right away is now reported at once instead of after `--wait`.
+
+- `app press`, and the other commands that press the app's buttons, now fail on Linux when a control is disabled, and say `disabled`. GTK 3 answers that the press was done although nothing happens, so `app press` exited 0. A web page's disabled control already failed, with `no usable pattern` as the reason.
+
+- `app type` and `app press` now say on Linux why they cannot use a web page's control (`reason` in the step). WebKitGTK gives a page's text fields no way to set their text, and presses a `<summary>` only if it has a click handler of its own or `role=button`. The README said that both work.
+
+- Commands now work in the folder of an unpacked Linux ASTAROT. Previously `astarot`, the default for `--profile`, meant the executable of that name there, and they failed because it is not TOML. A profile file named `astarot` is still read, and `./astarot` still means the file.
+
+- `controller button` no longer reports a press as done when the virtual controller is not connected. No app got the press, and `--state down` stayed held until the controller was connected later. It now exits 4 and says how to connect; `--state up` still works without a controller. `controller pose` no longer takes a real controller's pose for the virtual one: when a real controller has that hand, it exits 1.
+
+- `tts serve --wav ""` now exits 2 before starting the server. Omit `--wav` to serve a tone.
+
+- `soak` now watches the app for at least `--duration`, rounded up to a whole number of intervals. Previously it dropped the part left over: `--duration 110 --interval 60` ended after 60 s, and a crash or a leak after that passed.
+
+- `soak` no longer passes the memory check without comparing anything. When only one sample was left after `--warmup`, as with `--duration 120` and the defaults, any leak passed. Now all samples are judged then, and the summary says how many were used.
+
+- `soak --overlay` no longer fails an overlay whose alpha is exactly `--min-alpha`. SteamVR keeps alpha as a 32-bit float, so 0.9 came back as 0.89999998 and failed `--min-alpha 0.9` in every sample. An overlay below `--min-alpha` was also shown as `ok` in each sample's line. The line and the summary now say whether an overlay was not found, hidden or below `--min-alpha`, and JSON samples have a new `problem` field per overlay.
+
+- `steamvr wait` now also waits while SteamVR is starting. Previously it exited 4 at once if SteamVR's processes ran but did not take connections yet, with only the name of an OpenVR error. On a timeout it says what was missing (`reason` in JSON). Other commands that connect too early still exit 4, and now say that SteamVR may still be starting.
+
+- `steamvr wait` and `sleep wait` now look once more at the end of `--timeout`. They missed a headset that became ready after their last look, up to 2 s before the end with `steamvr wait` and 1 s with `sleep wait`. `steamvr wait --timeout 0` never looked at all and always exited 1, and `steamvr wait` could run up to 2 s longer than `--timeout`.
+
+- `chaperone apply` now reserves SteamVR before it saves its snapshot, like the other commands that change it. If it was interrupted in between, it left a snapshot that no lease named. The next `chaperone apply` was refused until a `chaperone restore`, although nothing had changed.
+
+- `chaperone restore` no longer brings back the virtual headset's play area if `hmd off` ran first. That area stayed in SteamVR's file for good, because the next `hmd on` took it for the user's own. It is now left out, and the output says so (`left_out` in JSON). A play area left by an earlier version is not removed.
+
+- `frame overlays` now exits 4 when it did not get everything from the headset. If the probe there stops early, such as on a dropped connection, the overlays it did not read are listed (`unread` in JSON). If an image cannot be copied back, the record says why (`copy_error`). `--save` exits 1 when there was no image to save. Previously all of these exited 0. `watch --frame` no longer says that no system screen is shown when it could not read them.
+
+- `frame overlays --save` now says when its temporary images could not be removed from the headset, and names their folder there. Previously they stayed without a word. If the removal or the copy of one image gets no answer for 90 seconds, the command still reports what it read and copied. Previously it ended without printing any of it.
+
+- `caption check` now says in its text output that the overlay was not found or why its pixels could not be read, and that the image saved with `--view` is blank. Previously only the JSON output did, and the text looked like that of a hidden or empty caption.
+
+- `overlay --save` now exits 1 when it saved no image at all, and 4 when a PNG could not be written. `caption check --save` also exits 4 then. Previously both exited 0, and a PNG from an earlier run could be taken for the new one. If at least one image was saved, overlays without readable pixels still only show their error.
+
+- `caption check --view` now exits 4 when it did not save the VR View, and says why: the window is closed or minimized, or the image could not be read or written. Previously it exited 0 if the window was closed or minimized and the caption was shown, and an image from an earlier run could be taken for the new one. The result for the caption is now printed in every case.
+
+- `audio check ... -- COMMAND` now counts `--seconds` from the end of COMMAND, and its `seconds` output is how long it listened in all. Previously they counted from the start, so when COMMAND took most of the time, or more than all of it, a sound that followed it went unheard and `--expect silence` passed.
+
+- `audio check` now exits 2 before listening if `--threshold` is below -120 or is 0 or more. No sound exceeds 0 dBFS, so `--threshold 50` (a forgotten minus sign) with `--expect silence` passed whatever was playing. Below -120, silence counted as sound.
+
+- `audio check` on Linux now exits 4 if the recording stopped before `--seconds` were heard, such as when the device was removed or the sound server restarted, and says how much was heard. Previously the missing time counted as silence, so `--expect silence` passed.
+
+- `upgrade check` now refuses a `--to` package inside `<work-dir>/install`, as it did for `--from`, and a package folder that holds `<work-dir>`. Previously it deleted the first with the previous install and, with `--allow-same-version`, passed after comparing the old version with itself. It copied the second into itself until Python gave up.
+
+- `upgrade check` no longer passes without reading the updated version. It took the expected version (from `--expect-version` or the update channel) for the one it could not read, and reported it as `to_version`. It now fails and leaves `to_version` empty. For a local package without version information, use `--allow-same-version` without `--expect-version`.
+
+- `audio check ... -- COMMAND` now exits 4 and says why when COMMAND fails. Previously the failure was dropped, so `--expect silence` passed although nothing had been sent to the app.
+
+- When another folder holds SteamVR, the refusal now names the command that undoes each change it holds, newest first, including `settings restore --snapshot FILE` for `settings set`. Previously it always listed `hmd off`, `view close` and `chaperone restore`, none of which undoes `settings set`.
+
+- A command that changed SteamVR and then failed or was interrupted now says that its change is not undone, and names the command that undoes it or points to `lock diagnose`. This covers `hmd on`, `view open` and `settings set --restart`. Previously they printed only the error.
+
+- A lease file that exists but cannot be read now stops `lock status`, `sleep status` and every command that needs the lease, with exit 4 and what to do next. Previously it counted as free, so another folder could overwrite it and lose the record of whose change was pending. `lock release --force` no longer deletes such a file. See [troubleshooting](docs/troubleshooting.md#another-command-refuses-to-run-the-pc-lock-exit-4).
+
+- `watch` now records a round in which SteamVR lists no headset and no controller, with its number and time: a `no_devices` row in JSON, a row with only `time` and `sample` in CSV, and a line that starts with the time in text. Previously the JSON and CSV had no row for it, so `watch summary` reported `missing=0` when the devices were gone at the end of a recording, and counted repeated Frame probe failures as one.
+
+- `audio check` now exits 2 before looking up the device if `--save` has an empty path. Omit `--save` to check audio without writing a WAV file.
+
+- `overlay press` now exits 2 before connecting to SteamVR if `--hold` or `--hover` is invalid. Both durations must be finite. Use a positive hold time and a hover time of zero or more.
+- `overlay press --at U V` now exits 2 before connecting to SteamVR if either coordinate falls outside 0 to 1 inclusive or is not finite.
+
+- `controller pose --show` now exits 2 if you supply `--look-at` or `--rotation`. Use `--position` to set the orientation yourself.
+- `controller pose --show ""` now exits 2 before connecting to SteamVR and asks for a non-empty overlay key.
+
+- `settings restore`, `view close` and `hmd off` now check the snapshot before they stop SteamVR, and name the file if it is not a settings snapshot. Previously `settings restore --restart --snapshot FILE` with another file, such as a play area snapshot, stopped SteamVR, failed with `KeyError` and left it stopped.
+
+- `settings set`, `settings restore`, `view open`, `view close` and `hmd off` now read SteamVR's settings before they stop SteamVR, and name the file if it is damaged. Previously they stopped SteamVR, failed and left it stopped.
+
+- `hmd on`, `hmd run` and `hmd off` now read SteamVR's play areas, and `hmd off` and `chaperone restore` their snapshots, before they stop SteamVR. They exit 4 and name a damaged file. Previously they stopped SteamVR first, and `hmd on`, `hmd off` and sometimes `chaperone restore` left it stopped. `chaperone restore` also finishes when the play area file was already damaged before the change; it used to stay pending.
+
+- `app press --prefix` now exits 2 before opening the window if any name is empty. An empty prefix could match the first control.
+
+- `app stop`, `app press`, `app type`, `app home`, `soak` and `caption sample` now exit 2 and name the field when the profile lacks something they read, before they end, start or press anything. Previously `legacy_process = "old.exe"`, written as text instead of a list, made `app stop` force-quit programs named after its single letters, and a missing button label failed only after starting the app.
+
+- Every command that takes `--profile` now names a profile file with a typo, says where the typo is and exits 2, as `watch` and `profiles check` did. So does a file that is not UTF-8 and a name that matches no profile. Previously the other commands exited 4 with only `TOMLDecodeError` and the position, and `app start` exited 2 without saying which profile or why.
+
+- `watch summary --input ""` now exits 2 and asks for a non-empty path. Previously it tried to open the current directory and exited 4.
+
+- `controller button --state click` now exits 2 when `--hold` is negative or not finite, and sends nothing to the driver. Before, it pressed and released the button, then exited 4.
+
+- `audio check --device ""` now exits 2 before looking up devices. Previously the empty name matched every device, so the command could listen to one you did not name.
+
+- `audio check --allow-input` no longer records the first microphone listed when `--device` fits several. Which one was read, and so the result, depended on their order. It now exits 2 and lists them, as it already did for playback devices. On Linux the list has each device's own name, which tells apart two devices of the same description.
+
+- On Windows, `app start --settings-dir` now exits 2 before launching the app if the name contains only spaces. Windows resolved that name to the current folder, so `--fresh` could overwrite its `config.json`. Use `.` to choose the current folder.
+
 ## [0.1.0] - 2026-12-01
 
 First tagged release: the tools as they stand at the end of stage 2, plus the public-readiness pass that followed the 2026-12-01 audit. Install from the release's source archive or a clone (see the README's "Use" section). The virtual controller driver is built from source (`sergulath driver build`); no prebuilt driver binary is attached to this release, and there is no PyPI package yet.

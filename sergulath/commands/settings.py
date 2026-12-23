@@ -5,12 +5,12 @@
   settings set KEY=VALUE ... [--restart]  Snapshot the keys, then write the new values. SteamVR
                                           must be stopped; --restart stops it through its status
                                           window first and starts it through Steam after.
-  settings restore [--snapshot FILE] [--restart]
+  settings restore [--snapshot FILE] [--restart [--timeout SECONDS]]
                                           Put back the keys of the latest (or the named) snapshot.
   settings pending                        Snapshots not restored yet (a check that did not finish).
 
-Values are JSON (300, false, "null"); other text is a string. Snapshots are kept in
-records/settings/ (ignored by git); a restored one is renamed *.restored.json.
+Values are JSON (300, false, "null"); other text is a string. A number must be finite. Snapshots
+are kept in records/settings/ (ignored by git); a restored one is renamed *.restored.json.
 
 Example: keep the screens on during a check, then put it back.
   sergulath settings set power.turnOffScreensTimeout=1800 --restart
@@ -19,10 +19,12 @@ Example: keep the screens on during a check, then put it back.
 
 from __future__ import annotations
 
+import math
+from functools import partial
 from pathlib import Path
 
 from .. import output
-from ..core import driver, lock, settings, steamvr
+from ..core import driver, host, lock, settings, steamvr
 
 NAME = "settings"
 HELP = "show SteamVR settings, change them with a snapshot, and restore them"
@@ -40,6 +42,7 @@ def add_arguments(parser) -> None:
     restore = sub.add_parser("restore", help="put back a snapshot's keys")
     restore.add_argument("--snapshot", help="snapshot file (default: the latest not restored)")
     restore.add_argument("--restart", action="store_true", help="stop SteamVR first and start it after")
+    restore.add_argument("--timeout", type=float, help="startup seconds per attempt with --restart (default 90)")
     restore.add_argument("--allow-virtual-before", action="store_true",
                          help="restore even a snapshot taken while a virtual headset was on (its before holds "
                               "forcedDriver null); refused otherwise")
@@ -48,13 +51,53 @@ def add_arguments(parser) -> None:
     output.add_format(pending)
 
 
+def _start(timeout):
+    if timeout is None:
+        driver.start_steamvr()
+    else:
+        driver.start_steamvr(timeout=timeout)
+
+
+def restart_and_verify(path, changes, *, timeout=None):
+    # Steam may finish an earlier asynchronous launch during the file write.
+    # Only accept a startup observed after the new file was in place.
+    if "vrserver.exe" in steamvr.running_processes():
+        raise RuntimeError("SteamVR already running after settings write; retry restoration")
+    _start(timeout)
+    missing = steamvr.missing_processes()
+    if missing:
+        raise RuntimeError("SteamVR exited during startup, missing " + ", ".join(missing))
+    if not path.is_file():
+        raise RuntimeError(f"settings file missing after restart: {path}")
+    data = settings.read(path)
+    for change in changes:
+        actual = settings.get(data, change.key)
+        if actual != change.after or isinstance(actual, bool) != isinstance(change.after, bool):
+            raise RuntimeError(f"{change.key}: read {actual!r} after restart, expected {change.after!r}")
+
+
 def _guard_running(restart: bool) -> bool:
     if "vrserver.exe" in steamvr.running_processes():
         if not restart:
             output.note("SteamVR is running and rewrites its settings file; pass --restart (or quit SteamVR)")
             return False
+        settings.read()  # damaged settings are found while SteamVR still runs
         driver.quit_steamvr()
     return True
+
+
+def _parse_pairs(pairs) -> dict:
+    changes = {}
+    for pair in pairs:
+        key, equals, value = pair.partition("=")
+        if not equals:
+            raise ValueError(f"a setting is KEY=VALUE, not {pair!r}")
+        settings.split(key)
+        try:
+            changes[key] = settings.parse_value(value)
+        except ValueError as e:
+            raise ValueError(f"{key}: {e}") from e
+    return changes
 
 
 def _emit_changes(changes, fmt, snapshot=None) -> None:
@@ -81,32 +124,63 @@ def run(args) -> int:
             output.emit({"snapshot": str(path)}, str(path), args.format)
         return output.OK if found else output.NOT_MET
     snapshot = None
+    trial = False
     if args.action == "restore":  # find and check it before SteamVR is stopped
+        if args.timeout is not None and (not args.restart or not math.isfinite(args.timeout) or args.timeout <= 0):
+            output.note("--timeout requires --restart and positive finite seconds")
+            return output.USAGE
+        if args.snapshot == "" or (host.WINDOWS and args.snapshot and not args.snapshot.strip(" ")):
+            output.note("--snapshot requires a non-empty path")
+            return output.USAGE
         snapshot = Path(args.snapshot) if args.snapshot else settings.latest_snapshot()
+        held = lock.sleep_snapshot(lock.live(lock.read()))
+        if held and (snapshot is None or snapshot.resolve() != held):
+            output.note(f'pending sleep trial: sergulath settings restore --snapshot "{held}" --restart')
+            return output.FAILED
+        if held:
+            snapshot = held
         if snapshot is None:
             output.note("no snapshot to restore")
             return output.NOT_MET
-        if not args.allow_virtual_before:
+        trial = settings.is_sleep_trial(snapshot, explicit=bool(args.snapshot))
+        if held and not trial:
+            raise RuntimeError(f"expected a sleep trial snapshot: {snapshot}")
+        if trial or not args.allow_virtual_before:
             try:
                 settings.check_restorable(snapshot)
             except settings.SuspectSnapshot as e:
                 output.note(str(e))
                 return output.FAILED
-    if not _guard_running(args.restart):
-        return output.FAILED
+    if trial:
+        # Only a verified trial consumes the canonical snapshot. Ordinary restores
+        # rename the specified directory entry, including a symbolic link.
+        snapshot = snapshot.resolve()
+        if not args.restart:
+            output.note(f"restore {snapshot} with --restart to verify the sleep trial's settings")
+            return output.USAGE
+        if not held:
+            lock.reserve_recovery(snapshot)
+        try:
+            driver.quit_steamvr()
+            verify = partial(restart_and_verify, timeout=args.timeout)
+            undone = settings.restore(snapshot, verify=verify)
+        except (Exception, KeyboardInterrupt) as exc:
+            raise RuntimeError(f"restore failed for {snapshot}: {exc}") from exc
+        _emit_changes(undone, args.format, snapshot)
+        return output.OK
     if args.action == "set":
         try:
-            changes = {pair.partition("=")[0]: settings.parse_value(pair.partition("=")[2]) for pair in args.pairs}
-            for key in changes:
-                settings.split(key)
+            changes = _parse_pairs(args.pairs)
         except ValueError as e:
             output.note(str(e))
             return output.USAGE
-        done, snapshot = settings.apply(changes, settings.settings_file())
-        lock.hold(f"settings {snapshot.name}", snapshot)  # until `settings restore` puts it back
+    if not _guard_running(args.restart):
+        return output.FAILED
+    if args.action == "set":
+        done, snapshot = settings.apply(changes, settings.settings_file(), reserve=True)
         _emit_changes(done, args.format, snapshot)
     else:
         _emit_changes(settings.restore(snapshot, allow_virtual_before=True), args.format, snapshot)
     if args.restart:
-        driver.start_steamvr()
+        _start(getattr(args, "timeout", None))
     return output.OK

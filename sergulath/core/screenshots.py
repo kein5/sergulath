@@ -3,23 +3,51 @@
 
 from __future__ import annotations
 
+import contextlib
 import time
 from pathlib import Path
 
 
-def take_stereo(openvr, folder: Path, name: str, wait_s: float = 10.0) -> list[Path]:
-    """Ask the compositor for a stereo screenshot; return the files that appeared."""
+WAIT_S = 10.0
+
+
+def take_stereo(openvr, folder: Path, name: str, wait_s: float = WAIT_S) -> tuple[list[Path], list[str]]:
+    """Ask the compositor for a stereo screenshot: `<name>_preview` and `<name>_vr`. Return the files it wrote, and
+    which of the two it did not write within `wait_s`. A file from an earlier shot counts once it is written again."""
     # The compositor writes the files from its own process, so the path must be absolute.
     folder = folder.resolve()
     folder.mkdir(parents=True, exist_ok=True)
-    preview, vr = folder / f"{name}_preview", folder / f"{name}_vr"
-    before = set(folder.iterdir())
-    openvr.VRScreenshots().takeStereoScreenshot(str(preview), str(vr))
+    wanted = (f"{name}_preview", f"{name}_vr")
+
+    def versions() -> dict[Path, tuple[int, int]]:
+        found = {}
+        for path in folder.iterdir():
+            if path.name.startswith(wanted):
+                with contextlib.suppress(FileNotFoundError):  # a temporary file that is gone again
+                    stat = path.stat()
+                    found[path] = (stat.st_mtime_ns, stat.st_size)
+        return found
+
+    def written() -> list[Path]:
+        return sorted(path for path, version in versions().items() if before.get(path) != version)
+
+    def missing(files: list[Path]) -> list[str]:
+        return [prefix for prefix in wanted if not any(path.name.startswith(prefix) for path in files)]
+
+    before = versions()
+    openvr.VRScreenshots().takeStereoScreenshot(*(str(folder / prefix) for prefix in wanted))
     deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline:
-        new = set(folder.iterdir()) - before
-        if all(any(p.name.startswith(prefix) for p in new) for prefix in (preview.name, vr.name)):
+        if not missing(written()):
             time.sleep(0.5)  # let the last file finish writing
             break
         time.sleep(0.2)
-    return sorted(set(folder.iterdir()) - before)
+    files = written()
+    return files, missing(files)
+
+
+def not_written(folder: Path, missing: list[str], wait_s: float = WAIT_S) -> str:
+    """What `take_stereo` did not get: SteamVR took the request but did not write it in time (`folder` as it was
+    handed to `take_stereo`)."""
+    what = f"{missing[0]} file" if len(missing) == 1 else "file"
+    return f"SteamVR took the screenshot request but wrote no {what} to {folder} within {wait_s:.0f} s"

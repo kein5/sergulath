@@ -1,0 +1,35 @@
+name: Commit conventions
+
+on: pull_request
+
+permissions:
+  contents: read
+
+# A pull request keeps only its newest run. A branch keeps the run in progress and the newest
+# one waiting, so merges cannot queue a run for every commit they land.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  commit-conventions:
+    runs-on: ubuntu-latest
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Fetch both histories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -c http.extraHeader="Authorization: Basic $auth" fetch --no-tags \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$BASE_SHA" "$HEAD_SHA"
+          git checkout --detach "$HEAD_SHA"
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.11.14
+          install_args: cocogitto
+          cache_save: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+      - name: Check PR commits
+        run: cog check --ignore-merge-commits "$BASE_SHA..$HEAD_SHA"

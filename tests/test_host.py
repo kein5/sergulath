@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from sergulath import cli, output
-from sergulath.core import driver, host, settings, soak, steamvr_status, suite
+from sergulath.core import driver, host, settings, soak, steamvr, steamvr_status, suite
 
 
 def _run(argv):
@@ -47,6 +47,15 @@ class ProcessTableTest(unittest.TestCase):
             (root / "self").mkdir()  # not a pid
             table = sorted(host._proc_table(root))
         self.assertEqual(table, [("vrcompositor.exe", 101), ("vrserver.exe", 100)])
+
+    def test_zombie_compositor_does_not_complete_startup(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            _fake_proc(root, 100, "vrserver")
+            _fake_proc(root, 101, "vrcompositor")
+            (root / "101" / "stat").write_text("101 (vrcompositor) Z 1 101 101")
+            running = {name for name, _ in host._proc_table(root)}
+            self.assertEqual(steamvr.missing_processes(running), ["vrcompositor.exe"])
 
     def test_tree_follows_parents_even_with_spaces_in_names(self):
         with tempfile.TemporaryDirectory() as root:
@@ -169,7 +178,7 @@ class LinuxPortTest(unittest.TestCase):
                     mock.patch.object(driver, "steamvr_holds", lambda folder: False):
                 folder = driver.build(target_dir=target)
             staged = driver.binary(folder)
-            self.assertEqual(staged.parent.name, "win64" if host.WINDOWS else "linux64")
+            self.assertEqual(staged.parent.name, "win64" if host.WINDOWS else (steamvr._linux_arch_dir() or "linux64"))
             self.assertEqual(staged.name, "driver_sergulath.dll" if host.WINDOWS else "driver_sergulath.so")
             self.assertEqual(staged.read_bytes(), b"library")
             self.assertTrue((folder / "driver.vrdrivermanifest").is_file())
@@ -296,11 +305,27 @@ class SuiteCountsOsUnsupportedApartTest(unittest.TestCase):
         self.assertTrue(result.unsupported)
         self.assertEqual(result.why, "audio needs Windows")
 
+    def test_an_unsupported_line_with_bare_nan_still_fails(self):
+        line = '{"status": "unsupported", "unsupported_on": "Linux", "x": NaN}'
+        step = suite.Step(run=[sys.executable, "-c", f"import sys; print({line!r}); sys.exit(1)"])
+        result = suite.run_step(step)
+        self.assertFalse(result.unsupported)
+        self.assertFalse(result.ok)
+
     def test_a_plain_exit_1_still_fails(self):
         step = suite.Step(run=[sys.executable, "-c", "import sys; sys.exit(1)"])
         result = suite.run_step(step)
         self.assertFalse(result.unsupported)
         self.assertFalse(result.ok)
+
+    def test_exit_1_with_a_malformed_unsupported_on_still_fails(self):
+        for platform in ("   ", 1, ["Linux"]):
+            with self.subTest(unsupported_on=platform):
+                record = {"status": "unsupported", "unsupported_on": platform, "reason": "probe"}
+                step = suite.Step(run=[sys.executable, "-c", f"import sys; print({json.dumps(json.dumps(record))}); sys.exit(1)"])
+                result = suite.run_step(step)
+                self.assertFalse(result.unsupported)
+                self.assertFalse(result.ok)
 
 
 if __name__ == "__main__":

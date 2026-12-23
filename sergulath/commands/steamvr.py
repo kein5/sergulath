@@ -6,7 +6,8 @@
   steamvr start    Start SteamVR through Steam (as Steam's child, the way it normally runs) and
                    wait until it takes clients. Does nothing when it already runs.
   steamvr wait     Wait until the headset is connected (--until connected, the default) or has a
-                   pose (--until tracking; a headset on a desk never gets one). Exit 1 on timeout.
+                   pose (--until tracking; a headset on a desk never gets one), also while SteamVR
+                   is not running yet or still starting. Exit 1 on timeout.
   steamvr stop     Quit SteamVR the way closing its status window does.
 
 start and stop change what runs on the PC; status and wait only read. start warns when a
@@ -15,6 +16,7 @@ settings snapshot was never restored (`sergulath settings pending`).
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import asdict
 
@@ -33,11 +35,11 @@ def add_arguments(parser) -> None:
     status.add_argument("--no-devices", action="store_true", help="do not connect to read the headset and controllers")
     output.add_format(status)
     start = sub.add_parser("start", help="start SteamVR through Steam")
-    start.add_argument("--timeout", type=float, default=90.0, help="seconds to wait for it (default 90)")
+    start.add_argument("--timeout", type=float, default=90.0, help="seconds to wait for it, finite and 0 or more (default 90)")
     output.add_format(start)
     wait = sub.add_parser("wait", help="wait for the headset")
     wait.add_argument("--until", choices=("connected", "tracking"), default="connected")
-    wait.add_argument("--timeout", type=float, default=60.0, help="seconds (default 60)")
+    wait.add_argument("--timeout", type=float, default=60.0, help="seconds, finite and 0 or more (default 60); 0 looks once")
     output.add_format(wait)
     stop = sub.add_parser("stop", help="quit SteamVR")
     output.add_format(stop)
@@ -63,18 +65,26 @@ def _headset(openvr) -> watch.DeviceSample | None:
 
 
 def _wait(args) -> int:
+    if not math.isfinite(args.timeout) or args.timeout < 0:
+        output.note("--timeout must be finite and 0 or more")
+        return output.USAGE
     deadline = time.monotonic() + args.timeout
-    last = None
-    while time.monotonic() < deadline:
-        if not steamvr_core.missing_processes():
+    last = reason = None
+    while True:
+        try:
             with steamvr_core.background_client() as openvr:
-                last = _headset(openvr)
-            if last and last.connected and (args.until == "connected" or last.pose_valid):
-                output.emit({"ready": True, "headset": asdict(last)}, f"headset {args.until}: {watch.summary([last])}", args.format)
-                return output.OK
-        time.sleep(2)
-    output.emit({"ready": False, "headset": asdict(last) if last else None},
-                f"not {args.until} after {args.timeout:.0f} s" + (f": {watch.summary([last])}" if last else ""), args.format)
+                last, reason = _headset(openvr), None
+        except (steamvr_core.SteamVRNotRunning, steamvr_core.ClientRefused) as e:  # it may still be starting
+            last, reason = None, str(e)
+        if last and last.connected and (args.until == "connected" or last.pose_valid):
+            output.emit({"ready": True, "headset": asdict(last)}, f"headset {args.until}: {watch.summary([last])}", args.format)
+            return output.OK
+        if (remaining := deadline - time.monotonic()) <= 0:
+            break
+        time.sleep(min(2, remaining))  # so that the last look is at the deadline
+    detail = watch.summary([last]) if last else reason
+    output.emit({"ready": False, "headset": asdict(last) if last else None, "reason": reason},
+                f"not {args.until} after {args.timeout:.0f} s" + (f": {detail}" if detail else ""), args.format)
     return output.NOT_MET
 
 
@@ -88,6 +98,9 @@ def run(args) -> int:
         output.emit({"running": False}, "SteamVR stopped", args.format)
         return output.OK
     # start
+    if not math.isfinite(args.timeout) or args.timeout < 0:
+        output.note("--timeout must be finite and 0 or more")
+        return output.USAGE
     for snapshot in settings.pending():
         output.note(f"settings snapshot not restored: {snapshot} (`sergulath settings restore`)")
     if not steamvr_core.missing_processes():

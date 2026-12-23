@@ -2,9 +2,11 @@
 
 import contextlib
 import io
+import itertools
 import json
 import io as _io
 import os
+import re
 import tarfile
 import tempfile
 import unittest
@@ -14,6 +16,7 @@ from unittest import mock
 
 from sergulath import cli, output, profiles
 from sergulath.core import host, steamvr, suite, upgrade
+from sergulath.profiles import check
 
 
 def _run(argv):
@@ -172,6 +175,72 @@ class UpgradeFlowTest(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertIn("no release newer than 0.6.0", result.reason)
 
+    def test_unusable_local_base_preserves_previous_install(self):
+        profile = profiles.load("astarot")
+        for source in ("missing.zip", "work/install", "work/install/old.zip"):
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as root:
+                root = Path(root)
+                install = root / "work" / "install"
+                install.mkdir(parents=True)
+                marker = install / "keep"
+                marker.write_bytes(b"original")
+                _make_package_zip(install / "old.zip", "0.6.0")
+                target = _make_package_zip(root / "new.zip", "0.6.1-beta.1")
+                result = upgrade.run_upgrade_check(
+                    profile=profile,
+                    work_dir=root / "work",
+                    from_path=root / source,
+                    to_path=target,
+                )
+                self.assertEqual(result.status, "fail")
+                self.assertTrue(marker.is_file(), "the previous install was deleted")
+                self.assertEqual(marker.read_bytes(), b"original")
+
+    def _update_between_folders(self, root: Path, old: str, new: str, work: str) -> upgrade.UpgradeResult:
+        for folder, version in ((old, "0.6.0"), (new, "0.6.1-beta.1")):
+            (root / folder).mkdir(parents=True)
+            (root / folder / OLD_EXE).write_text(f"VERSION={version}\n", encoding="utf-8")
+        return upgrade.run_upgrade_check(
+            profile=profiles.load("astarot"), work_dir=root / work, from_path=root / old, to_path=root / new,
+            allow_same_version=True, version_reader=_fake_version_reader, boot_runner=lambda *a, **kw: (True, True, ""),
+        )
+
+    def test_a_new_package_in_the_folder_to_clear_is_refused_and_kept(self):
+        """It was deleted with the previous install, and the old version was then compared with itself."""
+        for target in ("work/install", "work/install/build"):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as root:
+                result = self._update_between_folders(Path(root), "old", target, "work")
+                self.assertEqual((result.status, result.to_version), ("fail", ""))
+                self.assertIn("new package is inside the install folder", result.reason)
+                self.assertEqual((Path(root) / target / OLD_EXE).read_text(encoding="utf-8"), "VERSION=0.6.1-beta.1\n")
+
+    def test_a_new_package_in_the_folder_to_clear_is_refused_before_the_old_one_is_downloaded(self):
+        with tempfile.TemporaryDirectory() as root:
+            work = Path(root) / "work"
+            (work / "install").mkdir(parents=True)
+            target = _make_package_zip(work / "install" / "new.zip", "0.6.1-beta.1")
+            download = mock.Mock(side_effect=OSError("offline"))
+            result = upgrade.run_upgrade_check(profile=profiles.load("astarot"), work_dir=work, to_path=target,
+                                               download=download)
+            self.assertIn("new package is inside the install folder", result.reason)
+            self.assertTrue(target.is_file())
+        download.assert_not_called()
+
+    def test_a_package_folder_that_holds_the_install_folder_is_refused(self):
+        """Copying such a folder into the install folder copied the copy, and so on."""
+        for package in ("old", "new"):
+            with self.subTest(package=package), tempfile.TemporaryDirectory() as root:
+                result = self._update_between_folders(Path(root), "old", "new", f"{package}/sandbox")
+                self.assertEqual(result.status, "fail")
+                self.assertIn(f"{package} package holds the install folder", result.reason)
+                self.assertEqual([p.name for p in (Path(root) / package).iterdir()], [OLD_EXE])
+
+    def test_packages_next_to_the_install_folder_are_used(self):
+        with tempfile.TemporaryDirectory() as root:
+            result = self._update_between_folders(Path(root), "work/install-old", "work/install-new", "work")
+        self.assertEqual((result.status, result.from_version, result.to_version), ("pass", "0.6.0", "0.6.1-beta.1"),
+                         result.reason)
+
     def test_local_zip_upgrade_passes_end_to_end(self):
         profile = profiles.load("astarot")
         boots = []
@@ -256,6 +325,11 @@ class UpgradeFlowTest(unittest.TestCase):
         self.assertFalse(result.models_preserved)
         self.assertIn("model.bin", result.reason)
 
+    @unittest.skipUnless(host.WINDOWS, "version resources are read on Windows only")
+    def test_the_version_resource_of_a_real_executable_is_read(self):
+        cmd = Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe"
+        self.assertRegex(upgrade.read_version(cmd) or "", r"^\d+\.\d+")
+
     @unittest.skipUnless(host.WINDOWS, "the NSIS installer route is Windows only")
     def test_beta_channel_installer_path_snapshots_and_runs_installer(self):
         profile = profiles.load("astarot")
@@ -295,13 +369,15 @@ class UpgradeFlowTest(unittest.TestCase):
         self.assertEqual(installer_calls[0][1], "VRCT-VOX_setup.exe")
 
 
-def _make_package_tar(path: Path, folder: str, exe: str, version: str) -> Path:
+def _make_package_tar(path: Path, folder: str, exe: str, version: str, manifest: bytes | None = None) -> Path:
     """A release tar.gz the way ASTAROT's Linux builds are laid out: one folder named after the
-    app holding the executable, _internal/ and build-manifest.json."""
+    app holding the executable, _internal/ and build-manifest.json (`manifest` replaces its text)."""
+    if manifest is None:
+        manifest = json.dumps({"schema": 1, "version": version}).encode()
     with tarfile.open(path, "w:gz") as tf:
         for name, data in ((exe, f"VERSION={version}\n".encode()),
                            ("_internal/runtime.txt", f"runtime-{version}\n".encode()),
-                           ("build-manifest.json", json.dumps({"schema": 1, "version": version}).encode())):
+                           ("build-manifest.json", manifest)):
             info = tarfile.TarInfo(f"{folder}/{name}")
             info.size = len(data)
             info.mode = 0o755 if name == exe else 0o644
@@ -334,6 +410,99 @@ class LinuxPackageTest(unittest.TestCase):
         self.assertEqual(result.delivery, "local_tar")
         self.assertEqual((result.from_version, result.to_version), ("0.6.0", "0.7.0"))
         self.assertEqual(boots, [(OLD_EXE, "0.6.0"), (NEW_EXE, "0.7.0")])
+
+    def _update_to_manifest(self, manifest: bytes, **options):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            old = _make_package_tar(root / "old.tar.gz", "ASTAROT", NEW_EXE, "0.6.0")
+            new = _make_package_tar(root / "new.tar.gz", "ASTAROT", NEW_EXE, "0.7.0", manifest)
+            return upgrade.run_upgrade_check(profile=profiles.load("astarot"), work_dir=root / "work", from_path=old,
+                                             from_version="0.6.0", version_reader=upgrade.read_manifest_version,
+                                             boot_runner=lambda *a, **kw: (True, True, ""),
+                                             **({"to_path": new} | options))
+
+    def _keys_read(self):
+        """The keys of [app] and [upgrade] that a whole check and both channel queries ask for."""
+        class Table(dict):
+            def __init__(self, table):
+                super().__init__(table)
+                self.read = set()
+
+            def __getitem__(self, key):
+                self.read.add(key)
+                return super().__getitem__(key)
+
+            def get(self, key, default=None):
+                self.read.add(key)
+                return super().get(key, default)
+
+        profile = {name: Table(table) if name in ("app", "upgrade") else table
+                   for name, table in profiles.load("astarot").items()}
+        with mock.patch.object(profiles, "load", return_value=profile), \
+                mock.patch.object(upgrade, "fetch_json", lambda url: {"version": "0.7.0"}):
+            self.assertEqual(self._update_to_manifest(b'{"version": "0.7.0"}').status, "pass")
+            for channel in ("beta", "stable"):
+                self.assertEqual(_run(["upgrade", "channel", "--channel", channel])[0], output.OK)
+        return profile["app"].read, profile["upgrade"].read
+
+    def test_the_profile_format_has_no_upgrade_key_without_an_effect(self):
+        self.assertEqual(set(check.SCHEMA["upgrade"]), self._keys_read()[1])
+
+    def test_the_docs_name_the_profile_keys_that_are_read(self):
+        app, update = self._keys_read()
+        for doc in ("docs/profiles.md", "docs/profiles.ja.md"):
+            with self.subTest(doc=doc):
+                text = Path(doc).read_text(encoding="utf-8")
+                named, readers = set(), ""
+                for key, column in re.findall(r"(?m)^\| `(\w+)` \|[^|]*\|([^|]*)\|", text[text.index("\n`[app]`"):]):
+                    readers = readers if column.strip() in ("the same", "同上") else column
+                    named |= {key} if "`upgrade`" in readers else set()
+                self.assertEqual(named, app)
+                reads, = re.findall(r"(?m)^- `sergulath upgrade` .*?`\[upgrade\]` ?[(（](.*?)[)）]", text)
+                self.assertEqual(set(re.findall(r"`(\w+)`", reads)), update)
+
+    def test_an_expected_version_that_cannot_be_read_fails(self):
+        for manifest in (b"", b'{"version": ', b'{"schema": 1}'):
+            for allow_same in (False, True):
+                with self.subTest(manifest=manifest, allow_same_version=allow_same):
+                    result = self._update_to_manifest(manifest, expect_version="9.9.9", allow_same_version=allow_same)
+                    self.assertEqual((result.status, result.ok), ("fail", False))
+                    self.assertEqual((result.from_version, result.to_version), ("0.6.0", ""), "only a version that was read")
+                    self.assertIn("could not read the updated version", result.reason)
+                    self.assertIn("expected 9.9.9", result.reason)
+                    self.assertTrue(result.launched_ok, "the launch is still checked")
+
+    def test_the_channel_version_is_not_taken_for_the_updated_version(self):
+        with tempfile.TemporaryDirectory() as root:
+            new = _make_package_tar(Path(root) / "new.tar.gz", "ASTAROT", NEW_EXE, "0.7.0", b"{}")
+            result = self._update_to_manifest(
+                b"{}", to_path=None, channel="beta", download=lambda url, dest, sha256_url=None: new,
+                fetch=lambda url: {"version": "0.7.0", "platforms": {
+                    upgrade.MANIFEST_PLATFORM: {"url": "https://example.invalid/ASTAROT.tar.gz"}}})
+        self.assertEqual((result.status, result.to_version), ("fail", ""))
+        self.assertIn("expected 0.7.0", result.reason)
+
+    def test_without_an_expected_version_an_unread_one_passes_only_when_no_change_is_required(self):
+        result = self._update_to_manifest(b"{}")
+        self.assertEqual((result.status, result.to_version), ("fail", ""))
+        self.assertIn("could not read the updated version", result.reason)
+        self.assertIn("--allow-same-version", result.reason)
+        result = self._update_to_manifest(b"{}", allow_same_version=True)
+        self.assertEqual((result.status, result.to_version, result.reason), ("pass", "", ""))
+
+    def test_a_version_that_was_read_must_be_the_expected_one_and_a_new_one(self):
+        for version, options, reason in (
+            ("0.7.0", {}, ""),
+            ("0.7.0", {"expect_version": "0.7.0"}, ""),
+            ("0.7.0", {"expect_version": "9.9.9"}, "updated version is 0.7.0, expected 9.9.9"),
+            ("0.6.0", {}, "version stayed at 0.6.0"),
+            ("0.6.0", {"expect_version": "0.6.0"}, "version stayed at 0.6.0"),
+            ("0.6.0", {"allow_same_version": True}, ""),
+        ):
+            with self.subTest(version=version, **options):
+                result = self._update_to_manifest(json.dumps({"version": version}).encode(), **options)
+                self.assertEqual((result.status, result.to_version), ("fail" if reason else "pass", version))
+                self.assertTrue(result.reason.startswith(reason) if reason else not result.reason, result.reason)
 
     def test_tar_entries_leaving_the_folder_are_refused(self):
         with tempfile.TemporaryDirectory() as root:
@@ -369,6 +538,70 @@ class LinuxPackageTest(unittest.TestCase):
 
 
 class UpgradeCommandTest(unittest.TestCase):
+    def test_empty_work_dir_preserves_current_install(self):
+        for value in (("", " ") if host.WINDOWS else ("",)):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
+                marker = Path("install/keep")
+                marker.parent.mkdir()
+                marker.write_bytes(b"original")
+                Path("target").mkdir()
+                code, out, err = _run(["upgrade", "check", "--work-dir", value, "--from", "missing", "--to", "target"])
+                self.assertEqual(code, output.USAGE)
+                self.assertEqual(out, "")
+                self.assertIn("--work-dir", err)
+                self.assertEqual(marker.read_bytes(), b"original")
+
+    def test_check_rejects_nonfinite_boot_times_before_package_lookup(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(host, "WINDOWS", True):
+            args = ["upgrade", "check", "--work-dir", root, "--to", str(Path(root) / "missing.zip")]
+            for option in ("--boot-wait", "--boot-timeout"):
+                for value in ("nan", "inf", "1e999"):
+                    with self.subTest(option=option, value=value):
+                        code, out, err = _run([*args, f"{option}={value}"])
+                        self.assertEqual(code, output.USAGE)
+                        self.assertEqual(out, "")
+                        self.assertIn(option, err)
+
+    def test_empty_package_path_is_rejected_before_the_sandbox_install_is_cleared(self):
+        for option, value in itertools.product(("--from", "--to"), ("", " ", "   ")):
+            with self.subTest(option=option, value=value), tempfile.TemporaryDirectory() as root, \
+                    mock.patch.object(host, "WINDOWS", True):
+                root = Path(root)
+                marker = root / "work" / "install" / "keep"
+                marker.parent.mkdir(parents=True)
+                marker.write_bytes(b"original")
+                (root / "target").mkdir()
+                env = {"SERGULATH_UPGRADE_FROM": str(root / "missing"), "SERGULATH_UPGRADE_TO": str(root / "target")}
+                with mock.patch.dict(os.environ, env), contextlib.chdir(root / "target"):
+                    code, out, err = _run(["upgrade", "check", "--work-dir", str(root / "work"), option, value])
+                self.assertEqual(code, output.USAGE, out)
+                self.assertEqual(out, "")
+                self.assertIn(option, err)
+                self.assertEqual(marker.read_bytes(), b"original")
+
+    def test_space_only_package_path_stays_a_file_name_on_linux(self):
+        passed = upgrade.UpgradeResult(status="pass", ok=True)
+        for option, name in (("--from", "from_path"), ("--to", "to_path")):
+            with self.subTest(option=option), mock.patch.object(host, "WINDOWS", False), \
+                    mock.patch.object(host, "LINUX", True), \
+                    mock.patch.object(upgrade, "run_upgrade_check", return_value=passed) as check:
+                code, _, err = _run(["upgrade", "check", "--work-dir", "work", option, " "])
+                self.assertEqual(code, output.OK, err)
+                self.assertEqual(check.call_args.kwargs[name], Path(" "))
+
+    def test_environment_package_paths_apply_only_when_the_option_is_omitted(self):
+        for option, missing in ((None, "env-old"), ("--from", "cli-old"), ("--to", "cli-new")):
+            with self.subTest(option=option), tempfile.TemporaryDirectory() as root, \
+                    mock.patch.object(host, "WINDOWS", True):
+                root = Path(root)
+                (root / "target").mkdir()
+                env = {"SERGULATH_UPGRADE_FROM": str(root / "env-old"), "SERGULATH_UPGRADE_TO": str(root / "target")}
+                options = [option, str(root / missing)] if option else []
+                with mock.patch.dict(os.environ, env):
+                    code, out, err = _run(["upgrade", "check", "--work-dir", str(root / "work"), *options])
+                self.assertEqual(code, output.NOT_MET, err)
+                self.assertIn(f"package does not exist: {(root / missing).resolve()}", out)
+
     def test_channel_command_exit_codes(self):
         same = {"version": "0.6.0", "platforms": {"windows-x86_64": {"url": "https://example.invalid/s.exe"}}}
         newer = {"version": "0.6.1-beta.1", "platforms": {"windows-x86_64": {"url": "https://example.invalid/s.exe"}}}
@@ -381,6 +614,25 @@ class UpgradeCommandTest(unittest.TestCase):
             code, out, _ = _run(["upgrade", "channel", "--channel", "beta", "--from-version", "0.6.0", "--format", "json"])
         self.assertEqual(code, output.OK)
         self.assertTrue(json.loads(out)["newer"])
+
+    def test_empty_cache_dir_is_rejected_before_the_sandbox_install_is_cleared(self):
+        blank = (["--cache-dir", " "], ["--cache-dir", "   "]) if host.WINDOWS else ()
+        for option in (["--cache-dir", ""], ["--cache-dir="], *blank):
+            with self.subTest(option=option), tempfile.TemporaryDirectory() as root, \
+                    mock.patch.object(host, "WINDOWS", True):
+                root = Path(root)
+                marker = root / "work" / "install" / "keep"
+                marker.parent.mkdir(parents=True)
+                marker.write_bytes(b"original")
+                (root / "target").mkdir()
+                code, out, err = _run([
+                    "upgrade", "check", "--work-dir", str(root / "work"), "--from", str(root / "missing"),
+                    "--to", str(root / "target"), *option,
+                ])
+                self.assertEqual(code, output.USAGE, out)
+                self.assertEqual(out, "")
+                self.assertIn("--cache-dir", err)
+                self.assertEqual(marker.read_bytes(), b"original")
 
     def test_env_var_fallback_and_steamvr_guard(self):
         with tempfile.TemporaryDirectory() as root:
@@ -396,6 +648,34 @@ class UpgradeCommandTest(unittest.TestCase):
                 ])
         self.assertEqual(code, output.STEAMVR_NOT_RUNNING)
         self.assertIn("SteamVR is not running", err)
+
+    def test_blank_check_overlay_is_rejected_before_the_sandbox_install_is_cleared(self):
+        for key in ("", "  ", "\t"):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as root, \
+                    mock.patch.object(host, "WINDOWS", True), \
+                    mock.patch.object(steamvr, "missing_processes", lambda running=None: ["vrserver.exe"]):
+                root = Path(root)
+                marker = root / "work" / "install" / "keep"
+                marker.parent.mkdir(parents=True)
+                marker.write_bytes(b"original")
+                (root / "target").mkdir()
+                code, out, err = _run([
+                    "upgrade", "check", "--work-dir", str(root / "work"), "--from", str(root / "missing"),
+                    "--to", str(root / "target"), "--check-overlay", key,
+                ])
+                self.assertEqual(code, output.USAGE, err)
+                self.assertEqual(out, "")
+                self.assertIn("--check-overlay", err)
+                self.assertEqual(marker.read_bytes(), b"original")
+
+    def test_omitted_and_nonblank_check_overlay_reach_the_check_unchanged(self):
+        passed = upgrade.UpgradeResult(status="pass", ok=True)
+        for options, expected in (([], None), (["--check-overlay", " ASTAROT0 "], " ASTAROT0 ")):
+            with self.subTest(options=options), mock.patch.object(host, "WINDOWS", True), \
+                    mock.patch.object(upgrade, "run_upgrade_check", return_value=passed) as check:
+                code, _, err = _run(["upgrade", "check", "--work-dir", "work", *options])
+                self.assertEqual(code, output.OK, err)
+                self.assertEqual(check.call_args.kwargs["overlay_key"], expected)
 
     def test_suite_maps_unpublished_upgrade_to_unsupported_not_fail(self):
         py = __import__("sys").executable.replace("\\", "\\\\")

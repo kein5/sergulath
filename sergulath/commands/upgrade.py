@@ -29,6 +29,7 @@ Exit codes: 0 passed / newer available, 1 check failed or beta not yet published
 
 from __future__ import annotations
 
+import math
 import os
 from pathlib import Path
 
@@ -65,11 +66,12 @@ def add_arguments(parser) -> None:
     ck.add_argument("--cache-dir", metavar="DIR", help="folder for caching downloaded release packages")
     ck.add_argument("--expect-version", metavar="VER", help="require the updated executable to report this version")
     ck.add_argument("--allow-same-version", action="store_true",
-                    help="do not fail when the updated executable has the same version string as the old one")
+                    help="do not fail when the updated executable has the same version string as the old one, or, "
+                         "without an expected version, none that can be read")
     ck.add_argument("--boot-wait", type=float, default=10.0,
-                    help="seconds to keep the launched app running to confirm startup (default 10)")
+                    help="seconds to keep the app running after launch (finite, >= 0, default 10)")
     ck.add_argument("--boot-timeout", type=float, default=30.0,
-                    help="seconds to wait for the main window on startup (default 30)")
+                    help="seconds to wait for the main window (finite, > 0, default 30)")
     ck.add_argument("--no-window-check", action="store_true", help="skip checking for the main window on launch")
     ck.add_argument("--check-overlay", metavar="KEY",
                     help="also verify this OpenVR overlay appears after the updated version launches")
@@ -101,15 +103,31 @@ def _run_check(args, profile: dict) -> int:
     if not host.WINDOWS and args.method == "installer":
         output.note("--method installer is the Windows installer (setup.exe); on Linux the update is the tar.gz")
         return output.USAGE
-    if args.boot_wait < 0 or args.boot_timeout <= 0:
-        output.note("--boot-wait must be >= 0 and --boot-timeout must be > 0")
+    if not args.work_dir or (host.WINDOWS and not args.work_dir.strip(" ")):
+        output.note("--work-dir must not be empty")
+        return output.USAGE
+    if not math.isfinite(args.boot_wait) or args.boot_wait < 0:
+        output.note("--boot-wait must be finite and >= 0")
+        return output.USAGE
+    if not math.isfinite(args.boot_timeout) or args.boot_timeout <= 0:
+        output.note("--boot-timeout must be finite and > 0")
+        return output.USAGE
+    if args.check_overlay is not None and not args.check_overlay.strip():
+        output.note("--check-overlay must not be blank")
         return output.USAGE
     up_info = profile.get("upgrade", {})
     from_ver = args.from_version or up_info.get("base_version", "0.6.0")
+    for option, value in (("--from", args.from_path), ("--to", args.to_path)):
+        if value == "" or (host.WINDOWS and value is not None and not value.strip(" ")):
+            output.note(f"{option} must not be empty")
+            return output.USAGE
     from_env = os.environ.get("SERGULATH_UPGRADE_FROM", "").strip()
     to_env = os.environ.get("SERGULATH_UPGRADE_TO", "").strip()
     from_path = Path(args.from_path or from_env) if (args.from_path or from_env) else None
     to_path = Path(args.to_path or to_env) if (args.to_path or to_env) else None
+    if args.cache_dir == "" or (host.WINDOWS and args.cache_dir and not args.cache_dir.strip(" ")):
+        output.note("--cache-dir must not be empty")
+        return output.USAGE
     cache_dir = Path(args.cache_dir) if args.cache_dir else None
 
     def on_stage(stage: str, info: dict) -> None:

@@ -1,5 +1,8 @@
 """sergulath watch: sample the headset and controllers at a fixed interval (read-only).
 
+A round in which SteamVR lists no headset and no controller is recorded as well, with its number
+and time ("source": "no_devices" with --format json).
+
 With --frame, each sample also reads a standalone headset's own system overlays over SSH (see
 `sergulath frame`), so a record shows when the headset put up its own screens. On a Steam
 Frame, `XRService-CameraOverlay` shown means the "outside the play space" camera screen is up.
@@ -11,11 +14,14 @@ launcher on the wrist ever attaches to the hand and fades in while the headset i
 
 from __future__ import annotations
 
+import argparse
+import math
+import re
 from dataclasses import asdict
 from pathlib import Path
 
-from .. import output
-from ..core import frame, overlay, steamvr, watch
+from .. import output, profiles
+from ..core import frame, host, overlay, steamvr, watch, watch_summary
 
 NAME = "watch"
 HELP = "log headset and controller connection, pose, tracking result and headset activity"
@@ -23,6 +29,12 @@ HELP = "log headset and controller connection, pose, tracking result and headset
 # The headset's own screens worth watching: the camera view (outside the play space), its
 # button sheet, and Steam's UI.
 FRAME_OVERLAYS = ["XRService-CameraOverlay", "system.systemui", "valve.steam.gamepadui.main"]
+
+
+def _input_path(text: str) -> Path:
+    if not text or (host.WINDOWS and not text.strip(" ")):
+        raise argparse.ArgumentTypeError("expected a non-empty path")
+    return Path(text)
 
 
 def add_arguments(parser) -> None:
@@ -33,10 +45,16 @@ def add_arguments(parser) -> None:
     parser.add_argument("--frame", action="store_true",
                         help="also read the headset's own system overlays over SSH in every sample")
     parser.add_argument("--frame-host", default=frame.Target.host, help=f"headset address (default {frame.Target.host})")
+    parser.add_argument("--profile", help="watch current overlay keys in profile order (bundled name or TOML path); "
+                                         "repeat --overlay KEY to select a subset")
     parser.add_argument("--overlay", metavar="KEY", action="append",
                         help="also read this overlay in every sample: shown, alpha and where it sits (repeatable), "
                              "e.g. --overlay ASTAROT3 for ASTAROT's launcher")
     output.add_format(parser)
+    sub = parser.add_subparsers(dest="action")
+    summary = sub.add_parser("summary", help="summarize saved watch JSON Lines offline")
+    summary.add_argument("--input", required=True, type=_input_path, metavar="FILE", help="output of watch --format json")
+    output.add_format(summary, default=argparse.SUPPRESS)
 
 
 def _overlay_part(openvr, keys: list[str], sample: int, when: str, fmt: str) -> str:
@@ -45,8 +63,10 @@ def _overlay_part(openvr, keys: list[str], sample: int, when: str, fmt: str) -> 
     for s in states:
         if fmt == "json":
             output.emit({"source": "overlay", "time": when, "sample": sample, **s.to_dict()}, "", "json")
+        # Keep simple keys bare and reserve "; " for the boundary between observations.
+        key = s.key if re.fullmatch(r"[\w.:-]+", s.key) else repr(s.key).replace(";", r"\x3b")
         if not s.found:
-            parts.append(f"{s.key} not found")
+            parts.append(f"{key} not found")
             continue
         place = s.placement or {}
         if place.get("transform") == "tracked_device_relative":
@@ -57,7 +77,7 @@ def _overlay_part(openvr, keys: list[str], sample: int, when: str, fmt: str) -> 
             where += f" at {place['world_m']}"
         if place.get("head_distance_m") is not None:
             where += f" {place['head_distance_m']} m from head"
-        parts.append(f"{s.key} visible={s.visible} alpha={s.alpha:.2f} {where}")
+        parts.append(f"{key} visible={s.visible} alpha={s.alpha:.2f} {where}")
     return "; ".join(parts)
 
 
@@ -72,29 +92,89 @@ def _frame_part(target: frame.Target, sample: int, when: str, fmt: str) -> str:
     if fmt == "json":
         for s in states:
             output.emit({"source": "frame", "time": when, "sample": sample, **s}, "", "json")
-    return "frame: " + (", ".join(shown) + " shown" if shown else "no system screen shown")
+    parts = [", ".join(shown) + " shown"] if shown else []
+    for s in states:
+        # Without a key it is an error of the probe: a screen it did not read may be shown.
+        if "unread" in s:
+            parts.append(f"{', '.join(s['unread'])} not read ({s['error']})")
+        elif "key" not in s:
+            parts.append(f"not read ({', '.join(f'{name} {value}' for name, value in s.items())})")
+    return "frame: " + (", ".join(parts) or "no system screen shown")
+
+
+def _summary(args) -> int:
+    try:
+        result = watch_summary.summarize(args.input)
+    except ValueError as e:
+        output.note(f"{str(args.input)!r}: {e}")
+        return output.USAGE
+    for run in result.invalid_runs:
+        output.emit({"source": "invalid_pose", **asdict(run)},
+                    f"HMD pose_valid=false samples {run.start_sample}..{run.end_sample} "
+                    f"({run.start_time} .. {run.end_time})", args.format)
+    output.emit({"source": "summary", "hmd_samples": result.hmd_samples, "missing_hmd": result.missing_hmd,
+                 "standby": result.standby, "frame_errors": result.frame_errors, "invalid_runs": len(result.invalid_runs)},
+                f"HMD samples={result.hmd_samples} missing={result.missing_hmd} "
+                f"invalid runs={len(result.invalid_runs)} standby={result.standby} Frame errors={result.frame_errors}",
+                args.format)
+    return output.OK if result.hmd_samples else output.NOT_MET
 
 
 def run(args) -> int:
+    if args.action == "summary":
+        return _summary(args)
     if args.count < 1:
         output.note("--count must be 1 or more")
         return output.USAGE
-    record = watch.CsvRecord(Path(args.csv)) if args.csv else None
+    if not math.isfinite(args.interval) or args.interval < 0:
+        output.note("--interval must be finite and non-negative")
+        return output.USAGE
+    if args.frame and not args.frame_host.strip():
+        output.note("--frame-host requires a non-empty address")
+        return output.USAGE
+    if args.csv == "" or (host.WINDOWS and args.csv and not args.csv.strip(" ")):
+        output.note("--csv requires a non-empty path")
+        return output.USAGE
+    source = None
+    keys = args.overlay
+    if keys and any(not key.strip() for key in keys):
+        output.note("--overlay requires a non-empty key")
+        return output.USAGE
+    if args.profile is not None:
+        profile, source = profiles.load_with_source(args.profile)
+        overlays = profile.get("overlays", {})
+        if not isinstance(overlays, dict) or any(not key.strip() or "\0" in key for key in overlays):
+            output.note(f"{args.profile!r}: expected an [overlays] table with non-empty overlay keys")
+            return output.USAGE
+        keys = profiles.overlay_keys(profile)
+        if args.overlay:
+            selected = set(args.overlay)
+            keys = [key for key in keys if key in selected]
+        if not keys:
+            output.note(f"no matching overlay keys in profile {args.profile!r}")
+            return output.NOT_MET
+
+    try:
+        record = watch.CsvRecord(Path(args.csv), protect=source) if args.csv else None
+    except watch.InputOverwriteError as e:
+        output.note(str(e))
+        return output.USAGE
     target = frame.Target(host=args.frame_host) if args.frame else None
     try:
         with steamvr.background_client() as openvr:
-            for samples in watch.sample_series(openvr, args.count, args.interval):
+            for sampled in watch.sample_series(openvr, args.count, args.interval):
                 if record:
-                    record.add(samples)
-                when = samples[0].time if samples else ""
+                    record.add(sampled)
+                number, when = sampled.sample, sampled.time
                 if args.format == "json":
-                    for s in samples:
+                    for s in sampled.devices:
                         output.emit({"source": "steamvr", **asdict(s)}, "", "json")
-                number = samples[0].sample if samples else 0
-                overlay_text = _overlay_part(openvr, args.overlay, number, when, args.format) if args.overlay else ""
+                    if not sampled.devices:  # so that the record shows this round was sampled
+                        output.emit({"source": "no_devices", "time": when, "sample": number}, "", "json")
+                overlay_text = _overlay_part(openvr, keys, number, when, args.format) if keys else ""
                 frame_text = _frame_part(target, number, when, args.format) if target else ""
                 if args.format != "json":
-                    line = "; ".join(part for part in (f"{when} {watch.summary(samples)}".strip(), overlay_text, frame_text) if part)
+                    line = "; ".join(part for part in (f"{when} {watch.summary(sampled.devices)}", overlay_text, frame_text) if part)
                     output.emit({}, line, "text")
     finally:
         if record:

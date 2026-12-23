@@ -3,9 +3,14 @@
 # --profile, for example:
 #
 #   sergulath overlay --profile ./myapp-profile.toml
-#   sergulath app status --profile ./myapp-profile.toml
+#   sergulath app --profile ./myapp-profile.toml status
+#   sergulath profiles check --profile ./myapp-profile.toml --for overlay
+#   sergulath profiles check --profile ./myapp-profile.toml --for overlay-press
+#   sergulath profiles check --profile ./myapp-profile.toml --for app-status
+#   sergulath profiles check --profile ./myapp-profile.toml --for caption-sample --lang en --line one
 #
-# Only [app] and [overlays] are needed for the read-only overlay commands.
+# Listing overlays only needs [overlays]. For caption-sample, uncomment [ui.en] and its labels.
+# For overlay-press, uncomment [buttons.MYAPP0] and its [target_versions.MYAPP0].
 # The optional sections further down unlock more commands; delete the ones
 # your app does not have. See docs/profiles.md for the full schema.
 
@@ -20,14 +25,14 @@ main_window_title = "My App"     # the main window's title
 log = "%LOCALAPPDATA%\\MyApp\\logs\\app.log"
 
 # Linux paths, if the app has a Linux build. A [app.linux] table replaces the
-# values above on Linux; the same works for any table ([overlays] has none here).
+# values above on Linux; the same works for any top-level table ([overlays] has none here).
 [app.linux]
 exe = "/opt/myapp/myapp"
 log = "${XDG_CONFIG_HOME}/myapp/logs/app.log"
 
 # Overlay keys, in the app's own order: key = what the overlay shows.
-# Find the keys from the app's source (its SetOverlayKey calls) or by listing
-# overlays while the app runs.
+# Find the keys from the app's source (its IVROverlay::CreateOverlay calls).
+# overlay --placement queries known keys only.
 [overlays]
 MYAPP0 = "main overlay"
 MYAPP1 = "secondary overlay"
@@ -38,24 +43,39 @@ MYAPP1 = "secondary overlay"
 # [overlay_pixels]
 # bgra = ["MYAPP1"]
 
-# Optional: which overlay shows which caption, for `sergulath caption`.
+# Optional: which overlay shows which caption, for `sergulath caption check`.
 # [captions]
 # one = "MYAPP0"
 # multi = "MYAPP1"
 
 # Optional: the accessible names of the app's buttons, per UI language, for
-# `sergulath caption sample` and `app press`. Names must match the app's UI
+# `sergulath caption sample` (start and stop). Names must match the UI
 # exactly, in that language.
 # [ui.en]
 # open_settings = "Open settings"
 # page = "Captions"
+# details_prefix = "More settings"
+# tab_one = "One line"
+# tab_multi = "Multiple lines"
 # sample_start = "Send a sample line to the caption overlay"
 # sample_stop = "Stop sending"
+# back = "Back"
+# close_settings = "Close settings"  # optional
 
 # Optional: spots on an overlay, as [u, v] in 0..1 from the left and the top,
 # for `sergulath overlay press --button NAME`.
+# Record the app version you measured for each table you use. Replace the
+# example versions and omit button_bounds if you only have points.
+# [target_versions.MYAPP0]
+# buttons = "1.2.0"
+# button_bounds = "1.2.0"
+#
 # [buttons.MYAPP0]
 # confirm = [0.5, 0.9]
+
+# Optional inner rectangle around the confirm button.
+# [button_bounds.MYAPP0]
+# confirm = [0.45, 0.85, 0.55, 0.95]
 
 # Optional: how far the app's laser tilts up from the controller's tip, in
 # degrees, for `sergulath overlay press`.

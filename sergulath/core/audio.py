@@ -36,6 +36,8 @@ from pathlib import Path
 from . import host
 
 FRAME_MS = 20
+SILENT_DBFS = -120.0  # the level given to a frame without any sound; the loudest frame has 0
+LATE_S = 5.0  # how much later than due parec may deliver
 
 
 @dataclass
@@ -136,13 +138,27 @@ def pulse_devices(sinks: list[dict], sources: list[dict]) -> list[Device]:
     return found
 
 
-def _record_pulse(device: Device, seconds: float, during=None, start_timeout: float = 5.0) -> bytes:
-    """`seconds` of 16-bit audio from the device's source. PulseAudio and PipeWire deliver a
-    monitor's silence too, so the clock starts with the first data and stops after that much."""
-    want = int(seconds * device.rate) * device.channels * 2
+def _run_during(seconds: float, during) -> float:
+    """Run `during`, if any, and return how long to listen in all. What it sets off can start when
+    it ends, so `seconds` count from there: a slow command leaves as much time to hear it."""
+    if not during:
+        return seconds
+    started = time.monotonic()
+    during()
+    return round(time.monotonic() - started + seconds, 2)
+
+
+def _record_pulse(device: Device, seconds: float, during=None) -> tuple[bytes, float]:
+    """16-bit audio from the device's source, and how many seconds of it: see `_run_during`.
+    PulseAudio and PipeWire deliver a monitor's silence too, so the clock starts with the first
+    data and stops after that much. Getting less means that the recording stopped, not that it
+    was silent."""
+    def size(length: float) -> int:
+        return int(length * device.rate) * device.channels * 2
+
+    want = math.inf if during else size(seconds)
     command = [_pulse_tool("parec"), f"--device={device.source}", "--raw", "--format=s16le",
                f"--rate={device.rate}", f"--channels={device.channels}", "--latency-msec=20"]
-    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     chunks: list[bytes] = []
     got = 0
     first = threading.Event()
@@ -158,22 +174,37 @@ def _record_pulse(device: Device, seconds: float, during=None, start_timeout: fl
             first.set()
         first.set()
 
-    reader = threading.Thread(target=pump, daemon=True)
-    reader.start()
-    try:
-        if not first.wait(start_timeout) or (not chunks and proc.poll() is not None):
-            error = proc.stderr.read().decode("utf-8", "replace").strip() if proc.poll() is not None else ""
-            raise RuntimeError(f"parec delivered nothing from {device.source}" + (f": {error[:200]}" if error else ""))
-        if during:
-            during()
-        reader.join(seconds + 5.0)
-    finally:
-        proc.terminate()
+    def last_words() -> str:
         try:
-            proc.wait(timeout=5)
+            proc.wait(timeout=1)  # its output closes a moment before it exits
         except subprocess.TimeoutExpired:
-            proc.kill()
-    return b"".join(chunks)[:want]
+            return ""
+        error = "; ".join(proc.stderr.read().decode("utf-8", "replace").strip().splitlines())
+        return f": {error[:200]}" if error else ""
+
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        reader = threading.Thread(target=pump, daemon=True)
+        try:
+            reader.start()
+            if not first.wait(LATE_S) or (not chunks and proc.poll() is not None):
+                raise RuntimeError(f"parec delivered nothing from {device.source}" + last_words())
+            total = _run_during(seconds, during)
+            want = size(total)
+            reader.join(seconds + LATE_S)
+            if got < want:
+                heard = got / (device.rate * device.channels * 2)
+                raise RuntimeError(f"the recording of {device.source} stopped after {heard:.3g} of {total:g} s" + last_words())
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            # EOF releases a pending read before Popen closes both pipes.
+            if reader.ident is not None:
+                reader.join()
+    return b"".join(chunks)[:want], total
 
 
 def devices() -> list[Device]:
@@ -203,28 +234,29 @@ def devices() -> list[Device]:
 
 def find(name: str, allow_input: bool = False, found: list[Device] | None = None) -> Device:
     """The device whose name (or, on Linux, its own id such as vrct.managed.tts) contains `name`
-    (case-insensitive); an exact name wins."""
+    (case-insensitive); an exact name wins, and a playback device goes before a recording device.
+    ValueError when several are left: none of them is known to be the one meant."""
+    if not name:
+        raise ValueError("audio device name must not be empty")
     want = name.lower()
     found = devices() if found is None else found
     candidates = [d for d in found if want in d.name.lower() or (d.id and want in d.id.lower())]
     exact = [d for d in candidates if d.name.lower() == want or d.id.lower() == want]
     pick = exact or candidates
-    outputs = [d for d in pick if d.kind == "output"]
-    if outputs:
-        if len(outputs) > 1:
-            raise ValueError(f"{name!r} matches several devices: " + ", ".join(d.name for d in outputs))
-        return outputs[0]
-    inputs = [d for d in pick if d.kind == "input"]
-    if inputs and not allow_input:
-        raise PermissionError(f"{inputs[0].name!r} is a recording device: reading it is microphone use and needs "
+    pick = [d for d in pick if d.kind == "output"] or pick
+    if not pick:
+        raise LookupError(f"no audio device matches {name!r}")
+    if pick[0].kind == "input" and not allow_input:
+        raise PermissionError(f"{pick[0].name!r} is a recording device: reading it is microphone use and needs "
                               "the user's consent (--allow-input); for a virtual cable, read its input's loopback")
-    if inputs:
-        return inputs[0]
-    raise LookupError(f"no audio device matches {name!r}")
+    if len(pick) > 1:
+        raise ValueError(f"{name!r} matches several devices: "
+                         + ", ".join(f"{d.name} ({d.id})" if d.id else d.name for d in pick))
+    return pick[0]
 
 
 def dbfs(value: float) -> float:
-    return round(20 * math.log10(value), 1) if value > 0 else -120.0
+    return round(20 * math.log10(value), 1) if value > 0 else SILENT_DBFS
 
 
 def measure(samples: array.array, channels: int, rate: int, expected_frames: int, threshold_dbfs: float,
@@ -242,7 +274,7 @@ def measure(samples: array.array, channels: int, rate: int, expected_frames: int
         total += square
         peak = max(peak, max(abs(v) for v in chunk))
         levels.append(dbfs(math.sqrt(square / len(chunk)) / 32768))
-    levels += [-120.0] * max(0, expected_frames - len(levels))
+    levels += [SILENT_DBFS] * max(0, expected_frames - len(levels))
     count = max(1, len(levels) * per_frame)
     return dbfs(math.sqrt(total / count) / 32768), dbfs(peak / 32768), levels
 
@@ -250,10 +282,12 @@ def measure(samples: array.array, channels: int, rate: int, expected_frames: int
 def check(device: Device, seconds: float, threshold_dbfs: float = -50.0, min_active_ms: int = 300,
           save: Path | None = None, during=None) -> Level:
     """Listen for `seconds`. `during`, when given, is called once listening has begun (to make
-    the sound being checked, such as sending a message to be read aloud)."""
+    the sound being checked, such as sending a message to be read aloud); then the seconds count
+    from its end, and what was heard while it ran counts too."""
     _require_supported()
     if not host.WINDOWS:
-        return level_of(device, _record_pulse(device, seconds, during), seconds, threshold_dbfs, min_active_ms, save)
+        raw, total = _record_pulse(device, seconds, during)
+        return level_of(device, raw, total, threshold_dbfs, min_active_ms, save)
     pyaudio = _pyaudio()
     pa = pyaudio.PyAudio()
     chunks: list[bytes] = []
@@ -262,15 +296,13 @@ def check(device: Device, seconds: float, threshold_dbfs: float = -50.0, min_act
                          input_device_index=device.index, frames_per_buffer=device.rate // 50,
                          stream_callback=lambda data, *_: (chunks.append(data), (None, pyaudio.paContinue))[1])
         stream.start_stream()
-        started = time.monotonic()
-        if during:
-            during()
-        time.sleep(max(0.0, seconds - (time.monotonic() - started)))
+        total = _run_during(seconds, during)
+        time.sleep(seconds)
         stream.stop_stream()
         stream.close()
     finally:
         pa.terminate()
-    return level_of(device, b"".join(chunks), seconds, threshold_dbfs, min_active_ms, save)
+    return level_of(device, b"".join(chunks), total, threshold_dbfs, min_active_ms, save)
 
 
 def level_of(device: Device, raw: bytes, seconds: float, threshold_dbfs: float, min_active_ms: int,

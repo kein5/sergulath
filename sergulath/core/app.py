@@ -14,20 +14,38 @@ from pathlib import Path
 from . import host, window_capture
 
 
-def isolated_env(folder: Path) -> dict[str, str]:
-    """Environment variables that give the app a settings folder of its own (ground rule 4).
+# Approved variable/destination pairs. Never take arbitrary paths or environment
+# names from a profile. Keep older releases and both platforms covered together.
+ASTAROT_DIRS = {
+    "ASTAROT_CONFIG_DIR": "settings",
+    "VRCT_CONFIG_DIR": "settings",
+    "ASTAROT_DATA_DIR": "data",
+    "VRCT_DATA_DIR": "data",
+    "WEBVIEW2_USER_DATA_FOLDER": "webview",
+}
 
-    ASTAROT_CONFIG_DIR holds config.json, logs and models (VRCT_CONFIG_DIR up to 0.6.x). On Linux
-    the release builds keep other data in a data folder of their own (ASTAROT_DATA_DIR, by default
-    ~/.local/share/astarot), so that goes inside the folder too; WebView2 (Windows) likewise."""
+
+def isolation_settings(info: dict) -> tuple[dict[str, str], str]:
+    """Return the validated environment mapping and config format, including legacy defaults."""
+    if "isolation" not in info:
+        return ASTAROT_DIRS, "astarot-json"
+    spec = info["isolation"]
+    if not isinstance(spec, dict) or spec.keys() - {"env", "format"}:
+        raise ValueError("expected [app.isolation] with env and optional format")
+    config_format = spec.get("format", "env-only")
+    if config_format not in ("env-only", "astarot-json"):
+        raise ValueError("unsupported app.isolation.format")
+    mapping = spec.get("env")
+    if mapping != ASTAROT_DIRS:
+        raise ValueError("app.isolation.env must match the complete approved ASTAROT mapping")
+    return mapping, config_format
+
+
+def isolated_env(folder: Path, mapping: dict[str, str] = ASTAROT_DIRS) -> dict[str, str]:
+    """Build child environment overrides for a validated mapping (upgrade uses ASTAROT)."""
     folder = Path(folder).resolve()
-    return {
-        "ASTAROT_CONFIG_DIR": str(folder),
-        "VRCT_CONFIG_DIR": str(folder),
-        "ASTAROT_DATA_DIR": str(folder / "data"),
-        "VRCT_DATA_DIR": str(folder / "data"),
-        "WEBVIEW2_USER_DATA_FOLDER": str(folder / "webview"),
-    }
+    paths = {"settings": folder, "data": folder / "data", "webview": folder / "webview"}
+    return {name: str(paths[target]) for name, target in mapping.items()}
 
 
 def launch_env(env: dict | None = None) -> dict[str, str]:
@@ -67,9 +85,11 @@ def executable(profile_app: dict) -> Path:
     """The app's executable: SERGULATH_APP_EXE when set (an AppImage or an unpacked tar.gz on
     Linux, a ZIP build on Windows), else the profile's install path, falling back to an existing
     legacy path when 0.6.x is installed."""
-    override = os.environ.get("SERGULATH_APP_EXE", "").strip()
-    if override:
-        return Path(override).expanduser().resolve()
+    given = given_executable()
+    if given:
+        return given
+    if "exe" not in profile_app:
+        raise RuntimeError("the profile has no app.exe; set SERGULATH_APP_EXE to the app's executable")
     primary = host.expand_path(profile_app["exe"])
     if primary.is_file():
         return primary
@@ -80,6 +100,16 @@ def executable(profile_app: dict) -> Path:
     return primary
 
 
+class ExecutableNotGiven(RuntimeError):
+    """Bringing the main window up needs the app's executable started again, and none was given."""
+
+
+def given_executable() -> Path | None:
+    """SERGULATH_APP_EXE when set, else None (never the profile's install path)."""
+    override = os.environ.get("SERGULATH_APP_EXE", "").strip()
+    return Path(override).expanduser().resolve() if override else None
+
+
 def main_window_shown(pid: int, title: str) -> bool:
     if not host.WINDOWS:  # Linux: the app's windows on the accessibility bus (also under Wayland)
         from . import uia
@@ -88,8 +118,13 @@ def main_window_shown(pid: int, title: str) -> bool:
     return any(w.pid == pid and w.title == title and w.visible and not w.minimized for w in window_capture.windows())
 
 
-def show_main_window(profile_app: dict, wait_s: float = 10.0) -> int:
-    """Bring the running app's main window up; return its pid. Raises if the app does not run."""
+def show_main_window(profile_app: dict, wait_s: float = 10.0, require_given_exe: bool = False) -> int:
+    """Bring the running app's main window up; return its pid. Raises if the app does not run.
+
+    With `require_given_exe`, the executable started to bring the window up must be the one in
+    SERGULATH_APP_EXE: without it, ExecutableNotGiven is raised and nothing is started. The
+    profile's install path may be another build than the one running (an installed ASTAROT
+    beside a ZIP build under check), and starting it would run that app on its own settings."""
     pid = running_pid_for(profile_app)
     if pid is None:
         names = " or ".join(process_names(profile_app))
@@ -97,7 +132,11 @@ def show_main_window(profile_app: dict, wait_s: float = 10.0) -> int:
     title = profile_app["main_window_title"]
     if main_window_shown(pid, title):
         return pid
-    exe = executable(profile_app)
+    exe = given_executable() if require_given_exe else executable(profile_app)
+    if exe is None:
+        raise ExecutableNotGiven(
+            f"the main window '{title}' is not shown, and bringing it up starts the app's executable again; "
+            "set SERGULATH_APP_EXE to the executable of the app under check (nothing was started)")
     host.spawn([str(exe)], cwd=str(exe.parent), env=launch_env())
     deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline:

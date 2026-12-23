@@ -10,6 +10,7 @@ them in order. SteamVR writes local time; ASTAROT's process.log writes UTC. Line
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -22,8 +23,20 @@ from ..core import host, steamvr_status
 NAME = "logs"
 HELP = "one timeline from vrserver.txt, vrcompositor.txt and the app's log"
 
-STEAMVR_TIME = re.compile(r"^\w{3} (\w{3} \d{1,2} \d{4} \d{2}:\d{2}:\d{2}\.\d{3}) ")
+# English abbreviated month names written by SteamVR regardless of process locale.
+_MONTHS = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+
+# SteamVR logs use 3 fractional digits (ms) on Windows and 6 (us) on Linux/Frame; some lines omit them.
+STEAMVR_TIME = re.compile(
+    r"^[A-Za-z]{3} ([A-Za-z]{3})\s+(\d{1,2}) (\d{4}) (\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))? ",
+    re.ASCII,
+)
 UTC_TIME = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) UTC ")
+
+TAIL_BYTES = 8 * 1024 * 1024  # the first read from the end of a log
 
 
 @dataclass
@@ -31,6 +44,22 @@ class Line:
     when: datetime
     source: str
     text: str
+
+
+def _parse_steamvr_time(match: re.Match[str], tz) -> datetime | None:
+    month = _MONTHS.get(match.group(1).lower())
+    if month is None:
+        return None
+    frac = match.group(7)
+    microsecond = int(frac.ljust(6, "0")) if frac else 0
+    try:
+        return datetime(
+            int(match.group(3)), month, int(match.group(2)),
+            int(match.group(4)), int(match.group(5)), int(match.group(6)),
+            microsecond, tzinfo=tz,
+        )
+    except ValueError:
+        return None
 
 
 def parse(lines, source: str) -> list[Line]:
@@ -41,14 +70,20 @@ def parse(lines, source: str) -> list[Line]:
         raw = raw.rstrip("\r\n")
         m = STEAMVR_TIME.match(raw)
         if m:
-            when = datetime.strptime(m.group(1), "%b %d %Y %H:%M:%S.%f").replace(tzinfo=local)
-            found.append(Line(when, source, raw[m.end():].strip()))
-            continue
+            when = _parse_steamvr_time(m, local)
+            if when is not None:
+                found.append(Line(when, source, raw[m.end():].strip()))
+                continue
         m = UTC_TIME.match(raw)
         if m:
-            when = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S,%f").replace(tzinfo=timezone.utc).astimezone(local)
-            found.append(Line(when, source, raw[m.end():].strip()))
-            continue
+            try:
+                utc = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S,%f").replace(tzinfo=timezone.utc)
+                when = utc.astimezone(local)
+            except (ValueError, OverflowError):
+                pass
+            else:
+                found.append(Line(when, source, raw[m.end():].strip()))
+                continue
         if found and raw.strip():
             found[-1].text += " " + raw.strip()
     return found
@@ -62,13 +97,17 @@ def _read(path: Path, since: datetime | None, source: str) -> list[Line]:
     if not path.is_file():
         output.note(f"no {source} log at {path}")
         return []
-    # The app keeps its log open; reading shares it, and a large log is read from its tail.
+    # The app keeps its log open; reading shares it. A large log is read from its tail, going
+    # further back until a line from before `since` shows that the whole period was read.
     with path.open("rb") as f:
-        f.seek(0, os.SEEK_END)
-        size = f.tell()
-        f.seek(max(0, size - 8 * 1024 * 1024))
-        text = f.read().decode("utf-8", "replace")
-    lines = parse(text.splitlines(), source)
+        size = f.seek(0, os.SEEK_END)
+        start = 0 if since is None else max(0, size - TAIL_BYTES)
+        while True:
+            f.seek(start)
+            lines = parse(f.read().decode("utf-8-sig", "replace").splitlines(), source)
+            if not start or (lines and lines[0].when < since):
+                break
+            start = max(0, size - 4 * (size - start))
     return [line for line in lines if since is None or line.when >= since]
 
 
@@ -82,7 +121,14 @@ def add_arguments(parser) -> None:
 
 
 def run(args) -> int:
-    since = datetime.now().astimezone() - timedelta(minutes=args.minutes) if args.minutes > 0 else None
+    if not math.isfinite(args.minutes) or args.minutes < 0:
+        output.note("--minutes must be finite and 0 or more")
+        return output.USAGE
+    try:
+        since = datetime.now().astimezone() - timedelta(minutes=args.minutes) if args.minutes > 0 else None
+    except OverflowError:
+        output.note("--minutes is too large")
+        return output.USAGE
     sources = set(args.source or ("vrserver", "vrcompositor", "app"))
     folder = steamvr_status.steam_logs_folder()
     logs = []
@@ -92,12 +138,22 @@ def run(args) -> int:
                 logs.append(_read(folder / f"{name}.txt", since, name))
     elif sources & {"vrserver", "vrcompositor"}:
         output.note("Steam's logs folder was not found")
-    app_info = profiles.load(args.profile).get("app", {})
-    app_log = app_info.get("log")
-    if "app" in sources and app_log:
+    app_info = profiles.load(args.profile).get("app", {}) if "app" in sources else {}
+    if not isinstance(app_info, dict):
+        output.note(f"{args.profile!r}: expected an [app] table")
+        return output.USAGE
+    app_log = app_info.get("log", "")
+    if not isinstance(app_log, str):
+        output.note("app.log must be a string")
+        return output.USAGE
+    if app_log:
         log_path = host.expand_path(app_log)
         if not log_path.is_file():
-            for raw in app_info.get("legacy_log", []):
+            legacy = app_info.get("legacy_log", [])
+            if not isinstance(legacy, list) or not all(isinstance(raw, str) for raw in legacy):
+                output.note("app.legacy_log must be a list of strings")
+                return output.USAGE
+            for raw in legacy:
                 candidate = host.expand_path(raw)
                 if candidate.is_file():
                     log_path = candidate
@@ -105,7 +161,8 @@ def run(args) -> int:
         logs.append(_read(log_path, since, "app"))
     lines = merge(*logs)
     if args.grep:
-        lines = [line for line in lines if args.grep.lower() in line.text.lower()]
+        wanted = args.grep.casefold()
+        lines = [line for line in lines if wanted in line.text.casefold()]
     for line in lines:
         output.emit({"time": line.when.isoformat(timespec="milliseconds"), "source": line.source, "text": line.text},
                     f"{line.when.isoformat(timespec='milliseconds')} {line.source:<12} {line.text}", args.format)

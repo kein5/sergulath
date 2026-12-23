@@ -8,7 +8,8 @@ each named OpenVR overlay (found, visible, alpha) at a fixed interval.
 Pass criteria:
 - The initial PID stays alive across every sample (no crash or restart).
 - Post-warmup process-tree private memory growth stays within --max-growth-mb, and its linear
-  trend stays within --max-slope-mb-per-hour (when net growth is at least 16 MiB).
+  trend stays within --max-slope-mb-per-hour (when net growth is at least 16 MiB). A run that
+  leaves fewer than two samples after --warmup is judged on all of them.
 - Every --overlay key stays found, visible, and at alpha >= --min-alpha in every sample.
 
 Exit codes: 0 passed, 1 app not running or a check failed, 2 usage error, 3 SteamVR is not
@@ -18,12 +19,14 @@ running (when --overlay is used), 4 failed.
 from __future__ import annotations
 
 import contextlib
+import math
 from pathlib import Path
 
 from .. import output, profiles
 from ..core import app as app_core
 from ..core import soak as soak_core
-from ..core import steamvr
+from ..core import host, steamvr
+from ..profiles import check
 
 NAME = "soak"
 HELP = "check a running app over time: process stays alive, memory stays bounded, overlays stay shown"
@@ -31,11 +34,12 @@ HELP = "check a running app over time: process stays alive, memory stays bounded
 
 def add_arguments(parser) -> None:
     parser.add_argument("--profile", default="astarot", help="app profile: a bundled name or a TOML file path (default astarot; see docs/profiles.md)")
-    parser.add_argument("--pid", type=int, help="process id to watch instead of looking up the profile's process")
-    parser.add_argument("--duration", type=float, default=1800.0, help="total seconds to run (default 1800: 30 minutes)")
+    parser.add_argument("--pid", type=int, help="process id to watch, 1 or more, instead of looking up the profile's process")
+    parser.add_argument("--duration", type=float, default=1800.0,
+                        help="seconds to cover (default 1800: 30 minutes), rounded up to a whole number of intervals")
     parser.add_argument("--interval", type=float, default=60.0, help="seconds between samples (default 60)")
     parser.add_argument("--warmup", type=float, default=120.0,
-                        help="seconds before the memory baseline (default 120)")
+                        help="seconds before the memory baseline (default 120); ignored if fewer than two samples follow")
     parser.add_argument("--max-growth-mb", type=float, default=100.0,
                         help="maximum allowed post-warmup private memory growth in MiB (default 100)")
     parser.add_argument("--max-slope-mb-per-hour", type=float, default=120.0,
@@ -57,9 +61,7 @@ def _format_sample(sample: soak_core.SoakSample) -> str:
         f"(main {sample.main_private_mb:.1f} MiB) ws={sample.tree_working_set_mb:.1f} MiB"
     )
     if sample.overlays is not None:
-        parts = [f"{o['key']}:{'ok' if (o['found'] and o['visible']) else 'missing'}(a={o['alpha']:.2f})"
-                 for o in sample.overlays]
-        line += "; " + ", ".join(parts)
+        line += "; " + ", ".join(f"{o['key']}:{o['problem'] or 'ok'}(a={o['alpha']:.3f})" for o in sample.overlays)
     return line
 
 
@@ -68,7 +70,8 @@ def _format_summary(summary: soak_core.SoakSummary) -> str:
     text = (
         f"soak {verdict}: pid={summary.pid} samples={summary.samples} elapsed={summary.elapsed_s:.0f}s "
         f"alive={summary.alive} private={summary.baseline_mb:.1f}->{summary.final_mb:.1f} MiB "
-        f"(growth {summary.growth_mb:+.1f} MiB, slope {summary.slope_mb_per_hour:+.1f} MiB/h, peak {summary.peak_mb:.1f} MiB) "
+        f"(growth {summary.growth_mb:+.1f} MiB, slope {summary.slope_mb_per_hour:+.1f} MiB/h, peak {summary.peak_mb:.1f} MiB; "
+        f"memory judged on {summary.evaluated_samples} of {summary.samples} samples) "
         f"overlay_ok={summary.overlay_ok}"
     )
     if summary.reason:
@@ -77,31 +80,49 @@ def _format_summary(summary: soak_core.SoakSummary) -> str:
 
 
 def run(args) -> int:
-    if args.duration < 0:
-        output.note("--duration must be 0 or more")
+    if args.pid is not None and args.pid <= 0:
+        output.note("--pid must be 1 or more")
         return output.USAGE
-    if args.interval <= 0:
-        output.note("--interval must be greater than 0")
+    if not math.isfinite(args.duration) or args.duration < 0:
+        output.note("--duration must be finite and 0 or more")
         return output.USAGE
-    if args.warmup < 0:
-        output.note("--warmup must be 0 or more")
+    if not math.isfinite(args.interval) or args.interval <= 0:
+        output.note("--interval must be finite and greater than 0")
         return output.USAGE
-    if args.max_growth_mb < 0 or args.max_slope_mb_per_hour < 0:
-        output.note("memory limits must be 0 or more")
+    if not math.isfinite(args.warmup) or args.warmup < 0:
+        output.note("--warmup must be finite and 0 or more")
+        return output.USAGE
+    if not math.isfinite(args.max_growth_mb) or args.max_growth_mb < 0:
+        output.note("--max-growth-mb must be finite and 0 or more")
+        return output.USAGE
+    if not math.isfinite(args.max_slope_mb_per_hour) or args.max_slope_mb_per_hour < 0:
+        output.note("--max-slope-mb-per-hour must be finite and 0 or more")
         return output.USAGE
     if not (0.0 <= args.min_alpha <= 1.0):
         output.note("--min-alpha must be between 0 and 1")
         return output.USAGE
+    if args.csv == "" or (host.WINDOWS and args.csv and not args.csv.strip(" ")):
+        output.note("--csv requires a non-empty path")
+        return output.USAGE
+    if args.overlay and any(not key.strip() for key in args.overlay):
+        output.note("--overlay requires a non-empty key")
+        return output.USAGE
 
     profile = profiles.load(args.profile)
-    app_info = profile["app"]
-    process_label = " or ".join(app_core.process_names(app_info))
-    pid = args.pid if args.pid is not None else app_core.running_pid_for(app_info)
+    pid = args.pid
     if pid is None:
-        record = {"source": "summary", "ok": False, "alive": False, "memory_ok": False, "overlay_ok": False,
-                  "reason": f"{process_label} is not running"}
-        output.emit(record, f"soak FAIL: {process_label} is not running", args.format)
-        return output.NOT_MET
+        problems = check.unusable(profile, "caption-sample", *check.PROCESS_FIELDS)
+        if problems:
+            output.note(f"soak without --pid cannot use profile {args.profile}: " + "; ".join(problems))
+            return output.USAGE
+        app_info = profile["app"]
+        pid = app_core.running_pid_for(app_info)
+        if pid is None:
+            process_label = " or ".join(app_core.process_names(app_info))
+            record = {"source": "summary", "ok": False, "alive": False, "memory_ok": False, "overlay_ok": False,
+                      "reason": f"{process_label} is not running"}
+            output.emit(record, f"soak FAIL: {process_label} is not running", args.format)
+            return output.NOT_MET
 
     csv_record = soak_core.CsvRecord(Path(args.csv)) if args.csv else None
 

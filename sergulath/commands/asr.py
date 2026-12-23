@@ -16,6 +16,7 @@ ASTAROT: point REALTIME_ASR_SETTINGS at it ("server": "external", "base_url": th
 
 from __future__ import annotations
 
+import math
 import threading
 import time
 
@@ -40,11 +41,23 @@ def add_arguments(parser) -> None:
 
 
 def run(args) -> int:
+    if not 0 <= args.port <= 65535:
+        output.note("--port must be between 0 and 65535")
+        return output.USAGE
+    if not math.isfinite(args.every) or args.every < 0:
+        output.note("--every must be finite and non-negative")
+        return output.USAGE
+    if not args.model.strip():
+        output.note("--model must not be empty")
+        return output.USAGE
     script = Script(
         texts=args.text or ["今日はいい天気ですね。", "このあと一緒にワールドを回りましょう。"],
         speakers=[] if args.no_diarization else (args.speaker or ["A", "B"]),
         every_s=args.every, model=args.model,
     )
+    if not math.isfinite(args.duration) or args.duration < 0:
+        output.note("--duration must be finite and non-negative")
+        return output.USAGE
     server = FakeSpeechServer(script, port=args.port, log=output.note)
     output.emit({"base_url": server.base_url, "model": script.model, "speakers": script.speakers},
                 f"serving {server.base_url} (model {script.model}, speakers {script.speakers or 'none'})", args.format)

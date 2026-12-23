@@ -4,12 +4,15 @@
       Brings the running app's main window up (a second start of its executable hands over to
       the running app), opens the captions settings page (in the settings window from ASTAROT
       0.7.0-beta.3) and starts the app's own sample, which it sends once a second while that
-      page stays open. Changes no setting.
+      page stays open. Changes no setting. When the main window is not shown, bringing it up
+      starts the executable in SERGULATH_APP_EXE; without it the command starts nothing and
+      exits 2 (the profile's install path may be another build than the one under check).
   caption sample stop
       Stops the sample and closes the settings window (or leaves the settings page).
   caption check [--line one|multi] [--save DIR] [--view FILE]
       Reads the caption overlay: shown, not transparent and drawn. With --view, also saves the
-      VR View (the caption is in it only while the headset tracks).
+      VR View (the caption is in it only while the headset tracks), whose window has to be open
+      (`sergulath view open`). Exits 4 when an image asked for was not saved.
 """
 
 from __future__ import annotations
@@ -17,7 +20,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from .. import output, profiles
-from ..core import app, overlay, png, steamvr, uia, window_capture
+from ..core import app, host, overlay, png, steamvr, uia, window_capture
+from ..profiles import check
 
 NAME = "caption"
 HELP = "send the app's sample caption, and check that the caption overlay renders"
@@ -39,8 +43,23 @@ def add_arguments(parser) -> None:
 
 
 def _sample(args, profile) -> int:
-    labels = profile["ui"][args.lang]
-    pid = app.show_main_window(profile["app"])
+    ui = profile.get("ui")
+    labels = ui.get(args.lang) if isinstance(ui, dict) else None
+    if not isinstance(labels, dict) or not labels:
+        output.note(f"the profile has no [ui.{args.lang}] labels")
+        return output.USAGE
+    reads = (("open_settings", "page", "details_prefix", f"tab_{args.line}", "sample_start", "sample_stop")
+             if args.state == "start" else ("sample_stop", "close_settings", "back"))
+    problems = check.unusable(profile, "caption-sample", *check.WINDOW_FIELDS,
+                              *(f"ui.{args.lang}.{label}" for label in reads), lang=args.lang, line=args.line)
+    if problems:
+        output.note(f"caption sample {args.state} cannot use profile {args.profile}: " + "; ".join(problems))
+        return output.USAGE
+    try:
+        pid = app.show_main_window(profile["app"], require_given_exe=args.state == "start")
+    except app.ExecutableNotGiven as e:
+        output.note(str(e))
+        return output.USAGE
     windows = uia.windows_for(profile["app"])
     if args.state == "start":
         steps = [
@@ -65,31 +84,62 @@ def _sample(args, profile) -> int:
     return output.OK if result.get("ok") else output.NOT_MET
 
 
+def _save_view(file: str) -> dict:
+    """Save the VR View as `file`. When that did not work, `file` is None and `error` says why."""
+    try:
+        window = next((w for w in window_capture.windows("vrmonitor.exe")
+                       if w.visible and w.title in ("VR View", "VRビュー")), None)
+        if window is None:
+            return {"file": None, "error": "the VR View window is not open"}
+        if window.minimized:
+            return {"file": None, "error": "the VR View window is minimized"}
+        width, height, rgba = window_capture.capture_client(window.hwnd)
+        Path(file).parent.mkdir(parents=True, exist_ok=True)
+        png.write_rgba(Path(file), width, height, rgba)
+    except OSError as e:
+        return {"file": None, "error": str(e)}
+    return {"file": file, "blank": window_capture.vr_view_is_blank(rgba, width, height)}
+
+
 def _check(args, profile) -> int:
-    key = profile["captions"][args.line]
+    captions = profile.get("captions")
+    key = captions.get(args.line) if isinstance(captions, dict) else None
+    if not isinstance(key, str) or not key.strip() or "\0" in key:
+        output.note(f"{args.profile!r}: expected a non-empty overlay key in captions.{args.line}")
+        return output.USAGE
     with steamvr.background_client() as openvr:
         state = overlay.capture(openvr, [key], Path(args.save) if args.save else None, read_pixels=True)[0]
     rendered = state.found and state.visible and state.alpha > 0 and state.drawn_px > 0
     record = {"line": args.line, "rendered": rendered, **state.to_dict()}
     if args.view:
-        window = next((w for w in window_capture.windows("vrmonitor.exe")
-                       if w.visible and not w.minimized and w.title in ("VR View", "VRビュー")), None)
-        if window:
-            width, height, rgba = window_capture.capture_client(window.hwnd)
-            Path(args.view).parent.mkdir(parents=True, exist_ok=True)
-            png.write_rgba(Path(args.view), width, height, rgba)
-            record["view"] = {"file": args.view, "blank": window_capture.vr_view_is_blank(rgba, width, height)}
-        else:
-            record["view"] = {"file": None, "error": "the VR View window is not open"}
-    text = f"{args.line}-line caption ({key}): " + ("rendered" if rendered else "not rendered") + \
-        f" (visible={state.visible} alpha={state.alpha:.2f} drawn_px={state.drawn_px})"
+        record["view"] = _save_view(args.view)
+    seen = (f"visible={state.visible} alpha={state.alpha:.2f} drawn_px={state.drawn_px}" if state.found
+            else "overlay not found")
+    text = f"{args.line}-line caption ({key}): " + ("rendered" if rendered else "not rendered") + f" ({seen})"
+    if state.standby:
+        text += "; pixels not read: the headset is in standby"
+    elif state.found and state.error and not state.write_failed:
+        text += f"; pixels not read: {overlay._display(state.error.removeprefix('image: '))}"
     if "view" in record:
         text += f"; VR View -> {record['view'].get('file') or record['view'].get('error')}"
+        text += " (blank)" if record["view"].get("blank") else ""
     output.emit(record, text, args.format)
+    problems = [overlay.unwritten([state])]
+    if args.view and record["view"]["file"] is None:
+        problems.append(f"could not save {args.view} ({record['view']['error']})")
+    for problem in filter(None, problems):
+        output.note(problem)
+    if any(problems):
+        return output.FAILED
     return output.OK if rendered else output.NOT_MET
 
 
 def run(args) -> int:
+    if args.action == "check":
+        for option, path in (("--save", args.save), ("--view", args.view)):
+            if path == "" or (host.WINDOWS and path and not path.strip(" ")):
+                output.note(f"{option} requires a non-empty path")
+                return output.USAGE
     if args.action == "sample":
         uia.require_supported("caption sample")
     elif args.view:

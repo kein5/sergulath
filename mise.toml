@@ -1,0 +1,9 @@
+# This file is the one place the toolchain versions are pinned, for developers and for CI
+# (jdx/mise-action). There is no rust-toolchain.toml.
+min_version = "2026.11.14"
+
+[tools]
+rust = { version = "1.100.1", profile = "minimal", components = "clippy,rustfmt" }
+python = "3.14.10"
+cocogitto = "7.0.0"
+cargo-deny = "0.22.2"

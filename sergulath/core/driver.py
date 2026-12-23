@@ -1,13 +1,14 @@
 """SERGULATH's virtual controller driver: build it, register it with SteamVR, talk to it.
 
-The driver (driver/ in this repository) is registered with SteamVR's own `vrpathreg` for a check
-and removed afterwards, so it never stays in an ordinary VR session. SteamVR loads drivers when
+The driver (driver/ in this repository) is registered with SteamVR's own `vrpathreg` for a check.
+Manual registrations persist until explicitly removed. SteamVR loads drivers when
 it starts, so registering or removing takes effect at the next start; `restart_steamvr` quits
 SteamVR through its status window and starts it again through Steam.
 
-The driver is a DLL in `bin/win64` on Windows and a shared library in `bin/linux64` on Linux,
-built from the same sources. On Linux SteamVR runs inside the Steam Linux Runtime (a container
-that shares the home folder), so the staged folder has to be under the home folder.
+The driver is a DLL in `bin/win64` on Windows and a shared library in `bin/linux64` (x86-64) or
+`bin/linuxarm64` (ARM64) on Linux, built from the same sources. On Linux SteamVR runs inside the
+Steam Linux Runtime (a container that shares the home folder), so the staged folder has to be under
+the home folder.
 
 Even while registered, the driver adds no device until asked (`connect`).
 """
@@ -18,12 +19,13 @@ import json
 import os
 import shutil
 import socket
+import stat
 import subprocess
-import sys
+import threading
 import time
 from pathlib import Path
 
-from . import host, steamvr
+from . import host, steamvr, steamvr_status
 
 PORT = 39581
 NAME = "sergulath"
@@ -33,15 +35,24 @@ STAGE = REPO / "build" / "driver" / NAME
 TARGET = REPO / "build" / "driver-target"
 STEAMVR_APP_ID = "250820"
 
+
+def platform_folder(machine: str | None = None) -> str:
+    """SteamVR's bin/ subfolder for this host (win64, linux64, or linuxarm64)."""
+    if host.WINDOWS:
+        return "win64"
+    return steamvr._linux_arch_dir(machine) or "linux64"
+
+
 # Where SteamVR looks for a driver's binary in its folder, and what cargo names it.
+PLATFORM_FOLDER = platform_folder()
 if host.WINDOWS:
-    PLATFORM_FOLDER, DLL_NAME, CARGO_OUTPUT = "win64", "driver_sergulath.dll", "driver_sergulath.dll"
+    DLL_NAME, CARGO_OUTPUT = "driver_sergulath.dll", "driver_sergulath.dll"
 else:
-    PLATFORM_FOLDER, DLL_NAME, CARGO_OUTPUT = "linux64", "driver_sergulath.so", "libdriver_sergulath.so"
+    DLL_NAME, CARGO_OUTPUT = "driver_sergulath.so", "libdriver_sergulath.so"
 
 
 def binary(folder: Path = STAGE) -> Path:
-    """The driver's binary inside a staged driver folder (bin/win64 or bin/linux64)."""
+    """The driver's binary inside a staged driver folder (bin/win64, bin/linux64, or bin/linuxarm64)."""
     return folder / "bin" / PLATFORM_FOLDER / DLL_NAME
 
 
@@ -78,8 +89,34 @@ def send(line: str, timeout: float = 1.0, attempts: int = 3) -> str:
     raise DriverError(reply.removeprefix("error ").strip() or reply)
 
 
+def click(hand: str, button: str, hold: float) -> float:
+    """Return the time of the first release attempt, before any UDP retries."""
+    # A lost acknowledgement may mean the down already took effect.
+    try:
+        send(f"button {hand} {button} 1", attempts=1)
+        time.sleep(hold)
+    finally:
+        released = time.monotonic()
+        send(f"button {hand} {button} 0")
+    return released
+
+
 def state() -> dict:
     return json.loads(send("state"))
+
+
+def hold_worn(on: bool, timeout: float = 3.0) -> None:
+    """Hold the headset's proximity input on this PC at true, or let go of it; wait until SteamVR took it."""
+    send("worn hold" if on else "worn release")
+    if not on:
+        return
+    deadline = time.monotonic() + timeout
+    while (error := state().get("worn_error")) != 0:
+        if time.monotonic() >= deadline:
+            send("worn release")
+            raise DriverError("SteamVR did not take the headset's proximity input "
+                              + (f"(input error {error})" if error is not None else "(no answer in time)"))
+        time.sleep(0.1)
 
 
 def set_pose(openvr, hand: str, standing) -> list[float]:
@@ -98,14 +135,18 @@ def set_pose(openvr, hand: str, standing) -> list[float]:
     return position
 
 
-def read_pose(openvr, hand: str):
-    """The controller's pose as apps see it (standing), or None without a valid pose."""
+def read_pose(openvr, hand: str, *, expected_index: int | None = None):
+    """The virtual controller's pose as apps see it (standing), or None without a valid pose. A real
+    controller that has the hand's role is not taken for it."""
     from .placement import to_rows
 
     system = openvr.VRSystem()
     role = openvr.TrackedControllerRole_LeftHand if hand == "left" else openvr.TrackedControllerRole_RightHand
     index = system.getTrackedDeviceIndexForControllerRole(role)
-    if index >= openvr.k_unMaxTrackedDeviceCount:
+    if (index >= openvr.k_unMaxTrackedDeviceCount or expected_index not in (None, index)
+            or not system.isTrackedDeviceConnected(index)):
+        return None
+    if system.getStringTrackedDeviceProperty(index, openvr.Prop_SerialNumber_String) != f"SERGULATH-{hand.upper()}":
         return None
     pose = system.getDeviceToAbsoluteTrackingPose(openvr.TrackingUniverseStanding, 0, openvr.k_unMaxTrackedDeviceCount)[index]
     return to_rows(pose.mDeviceToAbsoluteTracking) if pose.bPoseIsValid else None
@@ -128,10 +169,15 @@ def loaded() -> bool:
 # ---- SteamVR's driver registry -----------------------------------------------------------------
 
 def openvr_paths_file() -> Path:
-    base = os.environ.get("LOCALAPPDATA")
-    if sys.platform == "win32" and base:
-        return Path(base) / "openvr" / "openvrpaths.vrpath"
-    return Path.home() / ".config" / "openvr" / "openvrpaths.vrpath"
+    override = (os.environ.get("VR_PATHREG_OVERRIDE") or "").strip()
+    if override:
+        return Path(override)
+    if host.WINDOWS:
+        base = os.environ.get("LOCALAPPDATA")
+        if base:
+            return Path(base) / "openvr" / "openvrpaths.vrpath"
+        return Path.home() / ".config" / "openvr" / "openvrpaths.vrpath"
+    return steamvr._default_vrpath()
 
 
 def openvr_paths() -> dict:
@@ -149,20 +195,30 @@ def is_registered(folder: Path = STAGE, paths: dict | None = None) -> bool:
     return any(os.path.normcase(os.path.normpath(f)) == want for f in registered_folders(paths))
 
 
-def vrpathreg() -> Path:
-    runtimes = openvr_paths().get("runtime") or []
-    for runtime in runtimes:
-        exe = Path(runtime) / "bin" / ("win64/vrpathreg.exe" if sys.platform == "win32" else "linux64/vrpathreg")
+def vrpathreg(machine: str | None = None) -> Path:
+    folder = platform_folder(machine)
+    name = "vrpathreg.exe" if host.WINDOWS else "vrpathreg"
+    candidates: list[Path] = [Path(r) for r in (openvr_paths().get("runtime") or []) if r]
+    if host.LINUX:
+        seen = {os.path.normpath(str(p)) for p in candidates}
+        for runtime in steamvr._LINUX_SYSTEM_RUNTIMES:
+            key = os.path.normpath(str(runtime))
+            if key not in seen:
+                candidates.append(runtime)
+                seen.add(key)
+    for runtime in candidates:
+        exe = runtime / "bin" / folder / name
         if exe.is_file():
             return exe
-    raise DriverError("SteamVR's vrpathreg was not found (no runtime in openvrpaths.vrpath)")
+    raise DriverError(f"SteamVR's vrpathreg was not found (looked under bin/{folder})")
 
 
-UNSUPPORTED = "the virtual controller driver is built only as a Windows DLL (bin/win64) or a Linux library (bin/linux64)"
+UNSUPPORTED = ("the virtual controller driver is built only as a Windows DLL (bin/win64) or a Linux library "
+               "(bin/linux64 or bin/linuxarm64)")
 
 
 def require_supported() -> None:
-    """The driver exists for Windows and Linux on x86-64 only (SteamVR's win64 and linux64)."""
+    """Require Windows or Linux (driver build and staging target win64, linux64, and linuxarm64)."""
     if not (host.WINDOWS or host.LINUX):
         raise host.NotSupportedHere("the virtual controller driver", UNSUPPORTED)
 
@@ -248,27 +304,144 @@ def quit_steamvr(timeout: float = 30.0) -> None:
         raise DriverError("SteamVR did not quit")
 
 
+# The logs in Steam's logs folder that say why a start failed: vrstartup.txt has vrstartup's
+# VR_Init error; on Linux, vrstartup-linux.txt has the Steam Linux Runtime's own output and
+# vrcompositor.txt the compositor's error, which vrstartup.txt shows only as a failed connection.
+STARTUP_LOGS = ("vrstartup.txt", "vrstartup-linux.txt", "vrcompositor.txt")
+# The most read from each log after a failed start: the signs are its last lines, and a start
+# writes far less than this.
+MAX_LOG_READ = 1 << 20
+# How long reading those logs may take, before the start and after a failed one.
+LOG_READ_S = 5.0
+
+
+def best_effort(fn, default, seconds: float = LOG_READ_S):
+    """fn() when it returns within `seconds` without raising, else `default`. The startup logs only
+    explain a failure: reading them must neither stop nor hold up a start or the report of its
+    failure, so the read runs in a daemon thread that is left behind if it stalls."""
+    result = []
+
+    def run():
+        try:
+            result.append(fn())
+        except Exception:  # noqa: BLE001 - any failure means "no diagnostics"
+            pass
+
+    worker = threading.Thread(target=run, name="sergulath-startup-logs", daemon=True)
+    try:
+        worker.start()
+    except RuntimeError:  # no thread to be had (resource limits): go on without diagnostics
+        return default
+    worker.join(seconds)
+    return result[0] if result else default
+
+
+def startup_logs_folder() -> Path | None:
+    """Steam's logs folder, where SteamVR writes its startup logs (None when not found). Before
+    SteamVR has written vrserver.txt (a first start), it is the logs folder under Steam's own folder."""
+    folder = steamvr_status.steam_logs_folder()
+    if folder is None:
+        steam = host.steam_root()
+        folder = steam / "logs" if steam else None
+    return folder
+
+
+Mark = tuple[int, tuple[int, int] | None]  # a log's size, and which file it is (None: unknown)
+
+
+def _identity(info: os.stat_result) -> tuple[int, int] | None:
+    return (info.st_dev, info.st_ino) if info.st_ino else None
+
+
+def log_marks(folder: Path | None) -> dict[str, Mark]:
+    """How long each startup log is now and which file it is, so that what a start adds can be read
+    afterwards."""
+    marks: dict[str, Mark] = {}
+    for name in STARTUP_LOGS if folder else ():
+        try:
+            info = (folder / name).stat()
+            marks[name] = (info.st_size, _identity(info))
+        except OSError:
+            marks[name] = (0, None)
+    return marks
+
+
+def written_since(folder: Path | None, marks: dict[str, Mark]) -> dict[str, str]:
+    """What each startup log gained since `log_marks`, and at most its last MAX_LOG_READ bytes. A
+    log started anew (another file, or a shorter one) is read from its start. Anything but a plain
+    file is left unread: it is opened without waiting (a pipe would wait for a writer) and checked
+    as the file that was opened."""
+    texts: dict[str, str] = {}
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    for name in STARTUP_LOGS if folder else ():
+        try:
+            fd = os.open(folder / name, flags)
+        except OSError:
+            continue
+        try:
+            with os.fdopen(fd, "rb") as f:
+                info = os.fstat(f.fileno())
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                size, identity = marks.get(name, (0, None))
+                current = _identity(info)
+                same = identity is None or current is None or identity == current
+                start = size if same and info.st_size >= size else 0
+                f.seek(max(start, info.st_size - MAX_LOG_READ))
+                texts[name] = f.read(MAX_LOG_READ).decode("utf-8", "replace")
+        except OSError:
+            continue
+    return texts
+
+
+def start_failure_hint(texts: dict[str, str], folder: Path | None) -> str:
+    """Why SteamVR did not start, from what its startup logs gained during the start (`texts`: log
+    name -> text). The signs are the ones measured on Linux on 2026-11-29 and 2026-12-01."""
+    def shows(name: str, sign: str) -> bool:
+        return sign in texts.get(name, "")
+
+    if shows("vrstartup-linux.txt", "is steam-runtime-launcher-service running?"):
+        return ("SteamVR could not reach Steam's runtime launcher service (vrstartup-linux.txt: 'is "
+                "steam-runtime-launcher-service running?'): on Linux, Steam has to be running and signed in, since "
+                "SteamVR starts its compositor through that service")
+    if shows("vrcompositor.txt", "CannotDRMLeaseDisplay"):
+        return ("the compositor could not lease a display for the headset (vrcompositor.txt: "
+                "VRInitError_Compositor_CannotDRMLeaseDisplay): on Linux under Wayland, SteamVR's compositor needs "
+                "direct mode, a headset display the desktop hands over by DRM lease, and found none")
+    if shows("vrstartup.txt", "Hmd Not Found (108)"):
+        return ("no headset was found (vrstartup.txt: 'Hmd Not Found (108)'): connect the headset and turn it on, "
+                "or start SteamVR with the virtual headset (`sergulath hmd on`)")
+    if folder is None:
+        return ("Steam's logs folder was not found or could not be read, so SteamVR's startup log (vrstartup.txt) "
+                "was not read")
+    return f"see SteamVR's log {folder / 'vrstartup.txt'} for why"
+
+
 def start_steamvr(timeout: float = 90.0, attempts: int = 2) -> None:
     """Start SteamVR through Steam (so it runs as Steam's child, as it normally does).
 
     A wireless headset (a Steam Frame over Steam Link) sometimes does not come back to a SteamVR
     started moments after the previous one quit: vrserver runs, but the compositor never starts
     (vrserver.txt: VRInitError_Driver_WirelessHmdNotConnected). Quitting and starting once more
-    brought it back (2026-11-23), so a start that times out is tried again.
+    brought it back (2026-11-23), so a start that times out is tried again. When the last try
+    fails too, the error says what SteamVR's startup logs gained during the start.
     """
     launcher = host.steam_launcher()
     if launcher is None:
         raise DriverError(f"Steam was not found ({host.steam_not_found_hint()})")
+    def snapshot():
+        folder = startup_logs_folder()
+        return folder, log_marks(folder)
+
+    logs, marks = best_effort(snapshot, (None, {}))
     for attempt in range(1, attempts + 1):
         subprocess.Popen([*launcher, "-applaunch", STEAMVR_APP_ID], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if _wait(lambda: not steamvr.missing_processes(), timeout):
             break
         if attempt == attempts:
-            hint = "" if host.WINDOWS else (
-                "; on Linux, Steam has to be running and signed in: SteamVR starts its compositor through "
-                "Steam's runtime launcher service (vrstartup-linux.txt: 'is steam-runtime-launcher-service running?')")
-            raise DriverError("SteamVR did not start within %d s (%d attempts)%s" % (timeout, attempts, hint))
+            hint = start_failure_hint(best_effort(lambda: written_since(logs, marks), {}), logs)
+            raise DriverError("SteamVR did not start within %d s (%d attempts); %s" % (timeout, attempts, hint))
         quit_steamvr()
         time.sleep(5)
     # The server takes a few seconds more before clients and drivers are ready.

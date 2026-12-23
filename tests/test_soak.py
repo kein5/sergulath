@@ -2,6 +2,7 @@
 
 import contextlib
 import csv
+import ctypes
 import io
 import json
 import tempfile
@@ -11,7 +12,7 @@ from unittest import mock
 
 from sergulath import cli, output
 from sergulath.core import app as app_core
-from sergulath.core import soak, steamvr
+from sergulath.core import host, overlay, soak, steamvr
 
 
 def _run(argv):
@@ -73,8 +74,27 @@ class MemoryEvaluationTest(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertIn("grew by 120.00 MiB", report.reason)
 
+    def test_one_sample_after_warmup_is_judged_with_the_warmup(self):
+        """Compared with itself, a single sample never grows, whatever leaked."""
+        for warmup, judged, left_out in ((60.0, 2, 1), (61.0, 3, 0), (120.0, 3, 0), (121.0, 3, 0)):
+            with self.subTest(warmup=warmup):
+                samples = [_sample(i, i * 60.0, 200.0 + i * 500.0) for i in range(3)]
+                report = soak.evaluate_memory(samples, warmup_s=warmup, max_growth_mb=100.0)
+                self.assertFalse(report.ok)
+                self.assertEqual((report.evaluated_samples, report.warmup_samples), (judged, left_out))
+                self.assertEqual(report.growth_mb, 500.0 * (judged - 1))
+
 
 class SoakLoopTest(unittest.TestCase):
+    def test_samples_cover_the_whole_duration(self):
+        for duration, interval, samples in (
+                (0.0, 60.0, 1), (1e-9, 60.0, 2), (50.0, 60.0, 2), (60.0, 60.0, 2), (61.0, 60.0, 3),
+                (110.0, 60.0, 3), (120.0, 60.0, 3), (1790.0, 60.0, 31), (1800.0, 60.0, 31),
+                # Divided as floats these are just below or just above a whole number.
+                (0.3, 0.1, 4), (1.0, 0.1, 11), (2.7, 0.3, 10)):
+            with self.subTest(duration=duration, interval=interval):
+                self.assertEqual(soak.planned_samples(duration, interval), samples)
+
     def test_process_exit_stops_early_and_fails(self):
         ticks = [0.0]
         responses = [
@@ -109,7 +129,8 @@ class SoakLoopTest(unittest.TestCase):
         def read_ov(keys, min_alpha):
             a = alphas[idx[0]]
             idx[0] += 1
-            return [{"key": "ASTAROT0", "found": True, "visible": True, "alpha": a, "error": ""}], a >= min_alpha
+            problem = "" if a >= min_alpha else "below --min-alpha"
+            return [{"key": "ASTAROT0", "found": True, "visible": True, "alpha": a, "error": "", "problem": problem}], not problem
 
         _, summary = soak.run_soak(
             pid=99, duration_s=120.0, interval_s=60.0, warmup_s=0.0,
@@ -126,7 +147,82 @@ class SoakLoopTest(unittest.TestCase):
         self.assertEqual(summary.overlay_failures, 1)
 
 
+class OverlayAlphaTest(unittest.TestCase):
+    """The command with a stand-in for OpenVR, which hands out alpha as a 32-bit float."""
+
+    def soak(self, *states, min_alpha="0"):
+        """One sample per (found, visible, alpha) of the overlay KEY."""
+        now = iter(states)
+
+        def states_now(openvr, keys, **options):
+            found, visible, alpha = next(now)
+            return [overlay.OverlayState("KEY", found, visible, ctypes.c_float(alpha).value)]
+
+        mem = soak.ProcessMemory(42, True, 3, 120.0, 130.0, 250.0, 260.0)
+        with mock.patch.object(soak, "sample_process_tree", lambda pid: mem), \
+                mock.patch.object(steamvr, "background_client", contextlib.nullcontext), \
+                mock.patch.object(overlay, "capture", states_now), mock.patch.object(soak.time, "sleep"):
+            code, out, err = _run(["soak", "--pid", "42", "--duration", str(len(states) - 1), "--interval", "1",
+                                   "--overlay", "KEY", "--min-alpha", min_alpha])
+        *lines, summary = out.splitlines()
+        self.assertEqual(len(lines), len(states), err)
+        return code, [line.split("; ")[-1] for line in lines], summary
+
+    def test_an_overlay_at_exactly_the_wanted_alpha_passes(self):
+        for hundredth in range(101):
+            wanted = f"{hundredth / 100}"
+            with self.subTest(alpha=wanted):
+                code, lines, _ = self.soak((True, True, hundredth / 100), min_alpha=wanted)
+                self.assertEqual((code, lines), (output.OK, [f"KEY:ok(a={hundredth / 100:.3f})"]))
+
+    def test_each_line_and_the_summary_say_why_an_overlay_failed(self):
+        code, lines, summary = self.soak((True, True, 1.0), (True, True, 0.899), (True, False, 1.0), (False, False, 0.0),
+                                         (True, True, 0.5), min_alpha="0.9")
+        self.assertEqual(code, output.NOT_MET)
+        self.assertEqual(lines, ["KEY:ok(a=1.000)", "KEY:below --min-alpha(a=0.899)", "KEY:hidden(a=1.000)",
+                                 "KEY:not found(a=0.000)", "KEY:below --min-alpha(a=0.500)"])
+        self.assertIn("overlay check failed in 4 of 5 samples "
+                      "(KEY below --min-alpha in 2, KEY hidden in 1, KEY not found in 1)", summary)
+
+
 class SoakCommandTest(unittest.TestCase):
+    def test_a_failure_in_the_last_part_of_an_interval_is_seen(self):
+        """`--duration 110` with a minute between samples stopped looking after 60 s."""
+        def exited(now):
+            return None if now >= 90 else soak.ProcessMemory(42, True, 1, 1.0, 1.0, 200.0, 1.0)
+
+        def leaked(now):
+            return soak.ProcessMemory(42, True, 1, 1.0, 1.0, 700.0 if now >= 90 else 200.0, 1.0)
+
+        for name, read, alive, memory_ok in (("exit", exited, False, True), ("leak", leaked, True, False)):
+            with self.subTest(name):
+                ticks, slept = [0.0], []
+                with mock.patch.object(soak, "sample_process_tree", lambda pid: read(ticks[0])), \
+                        mock.patch.object(soak.time, "monotonic", lambda: ticks[0]), \
+                        mock.patch.object(soak.time, "sleep",
+                                          lambda s: (slept.append(s), ticks.__setitem__(0, ticks[0] + s))):
+                    code, out, _ = _run(["soak", "--pid", "42", "--duration", "110", "--format", "json"])
+                record = json.loads(out.splitlines()[-1])
+                self.assertEqual((code, record["alive"], record["memory_ok"]), (output.NOT_MET, alive, memory_ok))
+                self.assertEqual((record["elapsed_s"], slept), (120.0, [60.0, 60.0]))
+
+    def test_a_leak_in_a_run_as_long_as_the_default_warmup_fails(self):
+        ticks, leak = [0.0], iter(range(200, 9000, 500))
+        with mock.patch.object(app_core, "running_pid", lambda name: 42), \
+                mock.patch.object(soak, "sample_process_tree",
+                                  lambda pid: soak.ProcessMemory(pid, True, 1, 1.0, 1.0, float(next(leak)), 1.0)), \
+                mock.patch.object(soak.time, "monotonic", lambda: ticks[0]), \
+                mock.patch.object(soak.time, "sleep", lambda s: ticks.__setitem__(0, ticks[0] + s)):
+            for options, judged, left_out in (((), 3, 0), (("--warmup", "60"), 2, 1)):
+                with self.subTest(options=options):
+                    code, out, _ = _run(["soak", "--duration", "120", *options, "--format", "json"])
+                    record = json.loads(out.splitlines()[-1])
+                    self.assertEqual((code, record["memory_ok"]), (output.NOT_MET, False))
+                    self.assertEqual((record["evaluated_samples"], record["warmup_samples"]), (judged, left_out))
+                    code, out, _ = _run(["soak", "--duration", "120", *options])
+                    self.assertEqual(code, output.NOT_MET)
+                    self.assertIn(f"memory judged on {judged} of 3 samples", out)
+
     def test_cli_json_and_csv_pass(self):
         with tempfile.TemporaryDirectory() as root:
             csv_path = Path(root) / "soak.csv"
@@ -143,7 +239,8 @@ class SoakCommandTest(unittest.TestCase):
             self.assertEqual(records[-1]["source"], "summary")
             self.assertTrue(records[-1]["ok"])
             self.assertEqual(records[-1]["samples"], 3)
-            rows = list(csv.reader(csv_path.open(encoding="utf-8")))
+            with csv_path.open(encoding="utf-8", newline="") as stream:
+                rows = list(csv.reader(stream))
             self.assertEqual(rows[0], soak.CSV_FIELDS)
             self.assertEqual(len(rows), 4)
 
@@ -160,6 +257,86 @@ class SoakCommandTest(unittest.TestCase):
         self.assertEqual(code, output.STEAMVR_NOT_RUNNING)
         self.assertEqual(out, "")
         self.assertIn("SteamVR is not running", err)
+
+    def test_nonfinite_options_rejected_before_profile_lookup(self):
+        for option in ("--duration", "--interval", "--warmup", "--max-growth-mb", "--max-slope-mb-per-hour"):
+            for value in ("nan", "inf"):
+                with self.subTest(option=option, value=value):
+                    code, out, err = _run(["soak", option, value, "--profile", "missing.toml"])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+                    self.assertIn(option, err)
+
+    def test_empty_csv_rejected_before_sampling(self):
+        mem = soak.ProcessMemory(42, True, 3, 120.0, 130.0, 250.0, 260.0)
+        for value in (("", " ", "   ") if host.WINDOWS else ("",)):
+            with self.subTest(value=value), \
+                    mock.patch.object(soak, "sample_process_tree", return_value=mem) as sample:
+                code, out, err = _run(["soak", "--pid", "42", "--duration", "0", "--csv", value])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("--csv", err)
+                sample.assert_not_called()
+
+    def test_blank_overlay_key_rejected_before_profile_csv_and_steamvr(self):
+        mem = soak.ProcessMemory(42, True, 3, 120.0, 130.0, 250.0, 260.0)
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(soak, "sample_process_tree", lambda pid: mem), \
+                mock.patch.object(steamvr, "missing_processes", lambda running=None: ["vrserver.exe"]):
+            csv_path = Path(root) / "soak.csv"
+            for profile in ("astarot", "missing.toml"):
+                for keys in ([""], ["   "], ["ASTAROT0", ""], ["ASTAROT0", "\t"], ["", "ASTAROT0"]):
+                    with self.subTest(profile=profile, keys=keys):
+                        csv_path.write_bytes(b"previous samples")
+                        options = [arg for key in keys for arg in ("--overlay", key)]
+                        code, out, err = _run(["soak", "--profile", profile, "--pid", "42", "--duration", "0",
+                                               "--csv", str(csv_path), *options])
+                        self.assertEqual((code, out, csv_path.read_bytes()), (output.USAGE, "", b"previous samples"))
+                        self.assertIn("--overlay", err)
+
+    def test_nonblank_overlay_keys_are_checked_unchanged(self):
+        mem = soak.ProcessMemory(42, True, 3, 120.0, 130.0, 250.0, 260.0)
+
+        def sample_overlays(openvr, keys, min_alpha):
+            return [{"key": key, "found": True, "visible": True, "alpha": 1.0, "error": "", "problem": ""} for key in keys], True
+
+        with mock.patch.object(soak, "sample_process_tree", lambda pid: mem), \
+                mock.patch.object(steamvr, "background_client", contextlib.nullcontext), \
+                mock.patch.object(soak, "sample_overlays", sample_overlays):
+            code, out, _ = _run(["soak", "--pid", "42", "--duration", "0", "--format", "json",
+                                 "--overlay", " ASTAROT0 ", "--overlay", "ASTAROT1"])
+        self.assertEqual(code, output.OK)
+        sample = json.loads(out.splitlines()[0])
+        self.assertEqual([overlay["key"] for overlay in sample["overlays"]], [" ASTAROT0 ", "ASTAROT1"])
+
+    def test_nonpositive_pid_rejected_before_csv_creation(self):
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(soak, "sample_process_tree", lambda pid: None):
+            for value in ("0", "-1"):
+                with self.subTest(value=value):
+                    csv_path = Path(root) / f"soak{value}.csv"
+                    code, out, err = _run(["soak", "--pid", value, "--duration", "0", "--csv", str(csv_path)])
+                    self.assertEqual((code, out, csv_path.exists()), (output.USAGE, "", False))
+                    self.assertIn("--pid", err)
+
+    def test_explicit_pid_needs_no_profile_process(self):
+        mem = soak.ProcessMemory(42, True, 1, 100.0, 110.0, 100.0, 110.0)
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(soak, "sample_process_tree", lambda pid: mem if pid == 42 else None):
+            profile = Path(root) / "custom.toml"
+            for table in ("[app]", "[overlays]"):
+                with self.subTest(table=table):
+                    profile.write_text(table, encoding="utf-8")
+                    code, out, err = _run(["soak", "--profile", str(profile), "--pid", "42",
+                                           "--duration", "0", "--format", "json"])
+                    self.assertEqual(code, output.OK, err)
+                    self.assertEqual(json.loads(out.splitlines()[-1])["pid"], 42)
+
+    def test_smallest_positive_pid_is_sampled(self):
+        mem = soak.ProcessMemory(1, True, 1, 100.0, 110.0, 100.0, 110.0)
+        with mock.patch.object(soak, "sample_process_tree", lambda pid: mem if pid == 1 else None):
+            code, out, _ = _run(["soak", "--pid", "1", "--duration", "0", "--format", "json"])
+        self.assertEqual(code, output.OK)
+        self.assertEqual(json.loads(out.splitlines()[-1])["pid"], 1)
 
     def test_bad_arguments_exit_2(self):
         code, _, err = _run(["soak", "--interval", "0"])

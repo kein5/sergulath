@@ -25,7 +25,7 @@ What the VR View shows (2026-11-23, this Windows PC, SteamVR 2.19.4, Steam Frame
 | Headset | VR View below its toolbar | `view save` |
 |---|---|---|
 | Steam Frame on the desk, not tracking (`calibrating_out_of_range`) | one flat grey | blank, exit 1 |
-| The virtual headset (`hmd on`) | black: the null driver gives it no mirror | blank, exit 1 |
+| The virtual headset (`hmd on`) | on 2.19.4, black: the null driver gave it no mirror. On 2.19.6 (2026-12-01), the scene and SteamVR's dashboard | blank, exit 1 on 2.19.4; not blank, exit 0 on 2.19.6 |
 | Steam Frame worn and tracking | the scene and overlays (2026-11-22, by hand) | not blank, exit 0 |
 
 The toolbar (menu, dock, full screen) is drawn by vrmonitor over the mirror even when the mirror is

@@ -34,6 +34,17 @@ legacy_log = ["${XDG_CONFIG_HOME}/vrct-vox/logs/process.log"]
 [app.other_windows]
 settings = ["ASTAROTの設定", "ASTAROT Settings"]
 
+# Child environment for app start --settings-dir. Keep the 0.6.x names too.
+[app.isolation]
+format = "astarot-json"
+
+[app.isolation.env]
+ASTAROT_CONFIG_DIR = "settings"
+VRCT_CONFIG_DIR = "settings"
+ASTAROT_DATA_DIR = "data"
+VRCT_DATA_DIR = "data"
+WEBVIEW2_USER_DATA_FOLDER = "webview"
+
 # Settings for an app the tools start with a settings folder of its own (`sergulath app start
 # --settings-dir DIR --fresh`): no first-run setup, no telemetry question, nothing sent to VRChat
 # (and no firewall question for OSC), Japanese UI (the [ui.ja] names), both caption overlays on.
@@ -97,18 +108,25 @@ VRCT4 = "popup, up to 0.5.x"
 [laser]
 pitch_up_deg = 12.0
 
+# Measured on ASTAROT 0.9.0 Windows release (2026-12-19, docs/checks/astarot-090.md).
+[target_versions.ASTAROT3]
+buttons = "0.9.0"
+button_bounds = "0.9.0"
+
 # Spots on the VR UI, as (u, v): 0..1 from the left and the top of what the overlay shows.
-# Measured on 0.6.0-beta.2 from the VR page's layout (launcher region 880x128 at the page's
-# (10, 708), buttons 112x104 CSS px); a later version may move them.
+# Measured on ASTAROT 0.9.0 from the live 2128x1136 texture (visible crop 880x128 at (10, 708)):
+# two buttons, log (px 32..411, y 44..83) and recall (px 436..815, y 44..83).
 [buttons.ASTAROT3]
-translation = [0.077, 0.5]
-microphone = [0.214, 0.5]
-listen = [0.350, 0.5]
-ocr = [0.486, 0.5]
-log = [0.580, 0.5]
-language = [0.716, 0.5]
-inputs_outputs = [0.852, 0.5]
-vr_settings = [0.989, 0.5]  # the button runs past the launcher's region on 0.6.0-beta.2
+log = [0.252, 0.500]
+recall = [0.711, 0.500]
+
+# Conservative inner rectangles excluding rounded borders and edges on ASTAROT 0.9.0.
+[button_bounds.ASTAROT3]
+log = [0.08, 0.40, 0.42, 0.60]
+recall = [0.54, 0.40, 0.88, 0.60]
+
+[holders]
+ASTAROT3 = "left"
 
 # Update channels and Windows install metadata, for `sergulath upgrade`.
 [upgrade]
@@ -116,7 +134,6 @@ base_version = "0.6.0"
 repository = "kein5/astarot"
 package_asset = "ASTAROT.zip"  # 0.7.0 and later
 legacy_package_assets = ["VRCT-VOX.zip"]  # 0.6.x and earlier
-installer_asset = "ASTAROT_setup.exe"
 stable_manifest = "https://vrct-vox-updates.kei9d09.workers.dev/latest.json"
 beta_manifest = "https://vrct-vox-updates.kei9d09.workers.dev/beta/latest.json"
 models_dir = "downloaded_models"

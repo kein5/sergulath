@@ -9,7 +9,9 @@
 # the installed ASTAROT 0.7.0-beta.3 or later (E11, E14 and E15 close its settings window), the virtual controller driver built (`sergulath driver
 # build`), and for E20 and E23 SSH to the Frame (`sergulath frame`). On Linux, Steam signed in
 # (SteamVR starts its compositor through it), AT-SPI's Python bindings for the app's buttons, and
-# for an AppImage or tar.gz build of ASTAROT, SERGULATH_APP_EXE pointing at it.
+# for an AppImage or tar.gz build of ASTAROT, SERGULATH_APP_EXE pointing at it. `caption sample
+# start` brings a hidden main window up only with SERGULATH_APP_EXE set (to the installed ASTAROT
+# here); without it, that step stops with exit 2 and starts nothing.
 #
 # What it changes, all put back by the teardowns, also after a failure:
 # - The installed ASTAROT is stopped for the run; the cases run their own ASTAROT with a settings
@@ -33,7 +35,7 @@
 
 [suite]
 name = "astarot-e2e"
-# After a case that failed or errored: back to the main page (stop a caption sample still
+# Only after a case with status "fail", return to the main page (stop a caption sample still
 # sending, close the settings window or leave the settings page), so the next cases do not fail
 # one after another.
 reset = [["sergulath", "app", "home"]]
@@ -49,14 +51,19 @@ teardown = [
 [phase.virtual]
 setup = [
     ["sergulath", "app", "stop"],
-    ["sergulath", "app", "start", "--settings-dir", "records/suite/app-vr", "--fresh", "--set", "OVERLAY_VR_PANEL=true"],
+    ["sergulath", "app", "start", "--settings-dir", "records/suite/app-vr", "--require-isolation", "--verify-isolation", "--fresh", "--set", "OVERLAY_VR_PANEL=true"],
     ["sergulath", "hmd", "on", "--with-driver", "--window", "0", "0", "1920", "1080"],
     ["sergulath", "steamvr", "wait", "--until", "tracking", "--timeout", "90"],
     ["sergulath", "controller", "connect", "--hand", "left"],
     ["sergulath", "controller", "connect", "--hand", "right"],
     ["sergulath", "controller", "dashboard", "close"],
 ]
-teardown = [["sergulath", "hmd", "off"]]
+# The driver clears all buttons on disconnect.
+teardown = [
+    ["sergulath", "controller", "disconnect", "--hand", "right"],
+    ["sergulath", "controller", "disconnect", "--hand", "left"],
+    ["sergulath", "hmd", "off"],
+]
 
 # The VR View opened unattended (a settings snapshot and a SteamVR restart), closed again after.
 [phase.vrview]
@@ -283,17 +290,19 @@ note = "The list marks this case as needing someone to wear the headset; the vir
 
 [[case]]
 id = "E16"
+stop_on_failure = true  # A lost reply may leave the panel open. Never retry the click.
 group = "vr-ui"
 phase = "virtual"
-title = "The VR panel (ASTAROT2) opens and closes from the launcher's log button"
+title = "Open and close the VR panel from the wrist launcher, checking both visibility transitions"
 steps = [
-    { run = ["sergulath", "overlay", "--key", "ASTAROT2", "--format", "json"], json = { visible = false } },
-    { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "log", "--format", "json"], json = { hit = true } },
-    { run = ["sergulath", "overlay", "--key", "ASTAROT2", "--format", "json"], json = { visible = true }, wait = 2 },
-    { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "log", "--format", "json"], json = { hit = true } },
-    { run = ["sergulath", "overlay", "--key", "ASTAROT2", "--format", "json"], json = { visible = false }, wait = 2 },
+    { run = ["sergulath", "controller", "dashboard", "status", "--format", "json"], json = { open = false, apps_get_input = true } },
+    { run = ["sergulath", "controller", "pose", "--hand", "left", "--show", "ASTAROT3"] },
+    { run = ["sergulath", "overlay", "--key", "ASTAROT3", "--format", "json"], json = { visible = true, alpha = { ge = 0.99 } }, wait = 6 },
+    { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "log", "--hand", "right", "--expect-visible", "ASTAROT2", "--format", "json"], json = { hit = true, pressed = true, before_visible = false, after_visible = true } },
+    { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "log", "--hand", "right", "--expect-hidden", "ASTAROT2", "--format", "json"], json = { hit = true, pressed = true, before_visible = true, after_visible = false } },
+    { run = ["sergulath", "view", "save", "--headset", "--overlay", "ASTAROT3", "--out", "records/suite/E16/launcher.png"] },
 ]
-note = "The list says opening it needs a person; the virtual controllers press the launcher now."
+note = "ASTAROT 0.9.0 coordinates and conservative inner rectangle verified on Windows on 2026-12-19 (6/6 guarded transitions; docs/checks/astarot-090.md)."
 
 [[case]]
 id = "E17"
@@ -306,7 +315,7 @@ steps = [
     { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "language", "--format", "json"], json = { hit = true } },
     { run = ["sergulath", "overlay", "--key", "ASTAROT4", "--format", "json"], json = { visible = false }, wait = 2 },
 ]
-note = "The list says a notification shows ASTAROT4 and it goes away with time. In ASTAROT 0.6, ASTAROT4 is the VR UI's popup window (language, inputs and outputs, VR settings) opened from the launcher, and it does not time out; this case checks that instead until the list is settled."
+note = "The list says a notification shows ASTAROT4 and it goes away with time. In ASTAROT 0.6, ASTAROT4 is the VR UI's popup window (language, inputs and outputs, VR settings) opened from the launcher, and it does not time out; this case checks that instead until the list is settled. Note that ASTAROT 0.9.0 replaced the 8-button wrist launcher with two buttons (log and recall), so --button language applies only to 0.6.x profiles."
 
 [[case]]
 id = "E14"
@@ -328,7 +337,7 @@ title = "view save: the VR View is blank (exit 1) while the headset is not track
 steps = [
     { run = ["sergulath", "view", "save", "--out", "records/suite/e22-vr-view.png", "--format", "json"], exit = [1], json = { blank = true }, wait = 5 },
 ]
-note = "The other half of the list's case, captions in the VR View while tracking, needs the headset worn: the VR View shows the mirror only while the real headset tracks, and under the virtual headset it stays black (the null driver gives it no mirror). Captions under the virtual headset are read from its own window instead (E09, `view save --headset`)."
+note = "The other half of the list's case, captions in the VR View while tracking, needs the headset worn: with a real headset the VR View shows the mirror only while it tracks. Under the virtual headset the VR View stayed black on SteamVR 2.19.4 (the null driver gave it no mirror) and showed the scene on SteamVR 2.19.6 (2026-12-01), but the suite does not check captions in it there. Captions under the virtual headset are read from its own window instead (E09, `view save --headset`)."
 
 # ---- cases the suite cannot run --------------------------------------------------------------------
 

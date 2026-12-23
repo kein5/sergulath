@@ -1,7 +1,8 @@
 """SteamVR's settings file (steamvr.vrsettings): read, change with a snapshot, and restore.
 
 A key is written `section.name`, such as `power.turnOffScreensTimeout`. Values are JSON
-(`300`, `false`, `"null"`); anything that is not JSON is taken as a string.
+(`300`, `false`, `"null"`); anything that is not JSON is taken as a string. NaN and infinite
+numbers are refused: JSON has none, and SteamVR's file has to stay JSON.
 
 SteamVR reads most settings when it starts and writes the file itself while it runs, so the
 file is changed only while SteamVR is stopped (`--restart` stops it first and starts it after).
@@ -13,14 +14,21 @@ the file as SteamVR left it.
 from __future__ import annotations
 
 import json
+import math
+import re
 import time
+import uuid
+from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import driver
+from . import driver, lock
 
 SNAPSHOTS = Path("records") / "settings"
 MISSING = {"__absent__": True}
+SCREEN = "power.turnOffScreensTimeout"
+PAUSE = "power.pauseCompositorOnStandby"
 
 
 @dataclass
@@ -49,14 +57,27 @@ def split(key: str) -> tuple[str, str]:
 
 def parse_value(text: str):
     try:
-        return json.loads(text)
+        value = json.loads(text)
     except json.JSONDecodeError:
         return text
+    try:
+        json.dumps(value, allow_nan=False)
+    except ValueError as e:  # Python also reads NaN and Infinity, and 1e999 as infinite
+        raise ValueError(f"a number must be finite, not {text!r} (for text, add JSON quotes)") from e
+    return value
 
 
 def read(path: Path | None = None) -> dict:
     path = path or settings_file()
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("not a JSON object")
+    except ValueError as e:
+        raise RuntimeError(f"cannot read SteamVR's settings {path} ({e}). If SteamVR is running, quit it and try again") from e
+    return data
 
 
 def get(data: dict, key: str):
@@ -105,21 +126,43 @@ def virtual_before(record: dict) -> list[str]:
     return virtual_keys({c["key"]: c["before"] for c in record.get("changes", [])})
 
 
-def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: str = "") -> tuple[list[Change], Path]:
+def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: str = "",
+          *, reserve: bool = False, before_publish: Callable[[Path], None] | None = None) -> tuple[list[Change], Path]:
     """Write a snapshot, then the new values. Returns the changes and the snapshot file."""
     snapshot_dir = snapshot_dir or SNAPSHOTS
     data = read(path)
     done = [Change(key, get(data, key), value) for key, value in changes.items()]
     snapshot_dir.mkdir(parents=True, exist_ok=True)
-    snapshot = snapshot_dir / (time.strftime("%Y%m%dT%H%M%S") + (f"-{label}" if label else "") + ".json")
+    # Sort by creation time and isolate both staged and published files across processes.
+    stamp = time.time_ns()
+    prefix = time.strftime("%Y%m%dT%H%M%S", time.localtime(stamp // 10**9))
+    tick = f"{prefix}_{stamp % 10**9:09d}_"
+    # Even separate CLI processes can see the same clock tick. Keep the UUID for
+    # independent staging, but order successive changes before comparing UUIDs.
+    prior = (p.name[len(tick):].partition("_")[0] for p in snapshot_dir.glob(f"{tick}*"))
+    sequence = 1 + max((int(n) for n in prior if len(n) == 10 and n.isascii() and n.isdigit()), default=0)
+    name = f"{tick}{sequence:010d}_{uuid.uuid4().hex}"
+    snapshot = snapshot_dir / (name + (f"-{label}" if label else "") + ".json")
     record = {"file": str(path), "taken": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "changes": [c.to_dict() for c in done]}
+    if label == "sleep":
+        record["sleep_trial"] = {"owner": lock.owner(), "snapshot": str(snapshot.resolve())}
     suspect = virtual_before(record)
     if suspect:
         record["virtual_before"] = suspect
-    snapshot.write_text(json.dumps(record, indent=2), encoding="utf-8")
-    for change in done:
-        put(data, change.key, change.after)
-    write(data, path)
+    temporary = snapshot.with_suffix(".tmp")
+    temporary.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    try:
+        # A published trial must already have a reservation if the process dies.
+        if before_publish:
+            before_publish(snapshot)
+        reservation = lock.reserving(label or f"settings {snapshot.name}", snapshot) if reserve else nullcontext()
+        with reservation:
+            temporary.replace(snapshot)
+            for change in done:
+                put(data, change.key, change.after)
+            write(data, path)
+    finally:
+        temporary.unlink(missing_ok=True)
     return done, snapshot
 
 
@@ -142,9 +185,66 @@ def clean_restored(label: str, snapshot_dir: Path | None = None) -> Path | None:
     return None
 
 
+def restored_snapshot_name(label: str) -> Path | None:
+    """Original path used as a session identifier after a settings-only restore."""
+    restored = clean_restored(label)
+    if restored:
+        return restored.with_name(restored.name.removesuffix(".restored.json") + ".json")
+    return None
+
+
+def load_snapshot(snapshot: Path) -> dict:
+    """A snapshot `apply` wrote. Callers read it before they stop SteamVR, so a wrong file leaves SteamVR running."""
+    try:
+        record = json.loads(snapshot.read_text(encoding="utf-8"))
+        if not isinstance(record, dict) or not isinstance(record.get("file"), str):
+            raise ValueError("it names no settings file")
+        changes = record.get("changes")
+        if not isinstance(changes, list) or not all(
+                isinstance(c, dict) and isinstance(c.get("key"), str) and "before" in c for c in changes):
+            raise ValueError("it does not list the changed keys and their old values")
+        for change in changes:
+            split(change["key"])
+    except ValueError as e:
+        raise RuntimeError(f"not a settings snapshot: {snapshot} ({e})") from e
+    return record
+
+
+# Pre-release trial builds used three timestamp/UUID layouts without owner metadata.
+_LEGACY_TRIAL = re.compile(r"[0-9]{8}T[0-9]{6}(?:-|_[0-9]{9}_(?:[0-9]{10}_)?)[a-f0-9]{32}-sleep[.]json")
+
+
+def is_sleep_trial(snapshot: Path, record: dict | None = None, *, explicit: bool = True) -> bool:
+    """Validate the trial before reserving it and again before writing its keys."""
+    if record is None:
+        record = load_snapshot(snapshot)
+    path = snapshot.resolve()
+    if "sleep_trial" in record:
+        if record["sleep_trial"] != {"owner": lock.owner(), "snapshot": str(path)}:
+            raise RuntimeError(f"sleep snapshot does not match owner or path: {snapshot}")
+    elif _LEGACY_TRIAL.fullmatch(path.name):
+        held = lock.sleep_snapshot(lock.live(lock.read()))
+        if held != path and (not explicit or path.parent != SNAPSHOTS.resolve()):
+            raise RuntimeError(f'restore the legacy trial from its original folder with --snapshot "{path}" --restart')
+    else:
+        return False
+    keys = [item["key"] for item in record["changes"]]
+    if (Path(record["file"]).resolve() != settings_file().resolve()
+            or not keys or len(keys) != len(set(keys)) or not set(keys) <= {SCREEN, PAUSE}):
+        raise RuntimeError(f"sleep snapshot does not match settings path or power keys: {snapshot}")
+    for item in record["changes"]:
+        value = item.get("after")
+        if ("before" not in item or (item["key"] == PAUSE and value is not False)
+                or (item["key"] == SCREEN and
+                    (type(value) not in (int, float) or not math.isfinite(value) or value <= 0))):
+            raise RuntimeError(f"invalid sleep trial change: {snapshot}")
+    return True
+
+
 def check_restorable(snapshot: Path) -> None:
-    """Raise SuspectSnapshot when the snapshot's "before" holds a virtual headset's values."""
-    record = json.loads(snapshot.read_text(encoding="utf-8"))
+    """Raise when `restore` would fail, or SuspectSnapshot when "before" holds a virtual headset's values."""
+    record = load_snapshot(snapshot)
+    read(Path(record["file"]))
     suspect = virtual_before(record)
     if suspect:
         label = snapshot.stem.removesuffix(".restored").rpartition("-")[2] if "-" in snapshot.stem else ""
@@ -157,11 +257,14 @@ def check_restorable(snapshot: Path) -> None:
             "To restore it anyway: `sergulath settings restore --snapshot FILE --allow-virtual-before`")
 
 
-def restore(snapshot: Path, allow_virtual_before: bool = False) -> list[Change]:
+def restore(snapshot: Path, allow_virtual_before: bool = False, *,
+            verify: Callable[[Path, list[Change]], None] | None = None) -> list[Change]:
     """Put back the keys a snapshot recorded, and mark the snapshot as restored."""
     if not allow_virtual_before:
         check_restorable(snapshot)
-    record = json.loads(snapshot.read_text(encoding="utf-8"))
+    record = load_snapshot(snapshot)
+    if verify and not is_sleep_trial(snapshot, record):
+        raise RuntimeError(f"expected a sleep trial snapshot: {snapshot}")
     path = Path(record["file"])
     data = read(path)
     undone = []
@@ -170,6 +273,8 @@ def restore(snapshot: Path, allow_virtual_before: bool = False) -> list[Change]:
         put(data, item["key"], item["before"])
         undone.append(Change(item["key"], now, item["before"]))
     write(data, path)
+    if verify:  # Leave it pending if restarting or checking the file fails.
+        verify(path, undone)
     snapshot.replace(snapshot.with_name(snapshot.stem + ".restored.json"))
     return undone
 

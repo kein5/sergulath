@@ -12,7 +12,8 @@
 //! destructor, so the two ABIs lay out the same slots.
 //!
 //! Windows loads it as `bin/win64/driver_sergulath.dll`; Linux as `bin/linux64/driver_sergulath.so`
-//! (cargo's `libdriver_sergulath.so`, renamed when staged). SteamVR for Linux runs vrserver in the
+//! (x86-64) or `bin/linuxarm64/driver_sergulath.so` (ARM64) (cargo's `libdriver_sergulath.so`,
+//! renamed when staged). SteamVR for Linux runs vrserver in the
 //! Steam Linux Runtime, which uses the host's C library when it is the newer one, so a build on
 //! the machine that runs SteamVR links against a C library vrserver has. Windows has been tried
 //! with SteamVR; Linux has been built and its exports checked, not yet loaded by SteamVR.
@@ -218,6 +219,10 @@ struct Runtime {
 }
 
 static RUNTIME: Mutex<[Runtime; 2]> = Mutex::new([Runtime { added: false, object_id: None, clicks: [0; 4], trigger_value: 0, sent_revision: None }; 2]);
+/// The headset is always device 0.
+const HMD: u32 = 0;
+/// Its `/proximity` component, and whether we last wrote true.
+static WORN: Mutex<(u64, bool)> = Mutex::new((0, false));
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();
 
 fn state() -> &'static Mutex<State> {
@@ -440,6 +445,7 @@ unsafe extern "C" fn provider_cleanup(_this: *mut Provider) {
             let _ = listener.join();
         }
         *lock(&HOST) = None;
+        *lock(&WORN) = (0, false);
     })
 }
 
@@ -447,10 +453,40 @@ unsafe extern "C" fn provider_interface_versions(_this: *mut Provider) -> *const
     VERSIONS.0.as_ptr()
 }
 
+/// Hold the headset's `/proximity` at true while asked, through the public driver input API. The
+/// headset's own driver writes it only when it changes, so writing it every frame keeps it.
+unsafe fn hold_worn(host: Host, hold: bool) {
+    let mut worn = lock(&WORN);
+    if host.input == 0 || (!hold && !worn.1) {
+        return;
+    }
+    if worn.0 == 0 {
+        let to_container: unsafe extern "C" fn(usize, u32) -> u64 = std::mem::transmute(method(host.properties, 3));
+        let container = to_container(host.properties, HMD);
+        let create: unsafe extern "C" fn(usize, u64, *const c_char, *mut u64) -> i32 = std::mem::transmute(method(host.input, 0));
+        let error = create(host.input, container, c"/proximity".as_ptr(), &mut worn.0);
+        let before = lock(state()).worn_error.replace(error);
+        if before != Some(error) {
+            log(&format!("headset /proximity: container {container} handle {} error {error}", worn.0));
+        }
+        if worn.0 == 0 {
+            return;
+        }
+    }
+    let update: unsafe extern "C" fn(usize, u64, bool, f64) -> i32 = std::mem::transmute(method(host.input, 1));
+    let error = update(host.input, worn.0, hold, 0.0);
+    worn.1 = hold;
+    let before = lock(state()).worn_error.replace(error);
+    if before != Some(error) {
+        log(&format!("headset /proximity: writing {hold} gave {error}"));
+    }
+}
+
 unsafe extern "C" fn provider_run_frame(_this: *mut Provider) {
     guard((), || {
         let Some(host) = host() else { return };
         let snapshot = lock(state()).clone();
+        hold_worn(host, snapshot.hold_worn);
         let mut runtime = lock(&RUNTIME);
         for hand in Hand::ALL {
             let wanted = &snapshot.hands[hand.index()];

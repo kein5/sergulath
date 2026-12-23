@@ -2,7 +2,11 @@
 
   overlay [--placement] [--save DIR] [--key KEY ...]
       List the profile's overlays: found, shown, alpha, width; --placement adds what each follows
-      and where it sits; --save writes their pixels as PNG. Read-only.
+      and where it sits; --save writes their pixels as PNG. Read-only. While the headset is in
+      standby, --save reads and writes no pixels (SteamVR hands out none, or the ones from
+      before standby): each record has "headset": "standby" and the command exits 1. It also
+      exits 1 when no pixels could be read from any of the overlays, and 4 when a PNG cannot be
+      written.
   overlay press --overlay KEY (--at U V | --button NAME) [--hand right] [--dry-run]
       Point a virtual controller's laser at a spot and click its trigger. U and V run 0..1 from
       the left and the top of what the overlay shows; --button takes the spot from the profile
@@ -13,10 +17,12 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 from .. import output, profiles
-from ..core import driver, overlay, press, steamvr
+from ..core import driver, host, overlay, press, steamvr
+from ..profiles import check
 
 NAME = "overlay"
 HELP = "list an app's overlays (found, shown, alpha, width, placement), or press a spot on one"
@@ -42,28 +48,67 @@ def add_arguments(parser) -> None:
     where.add_argument("--at", nargs=2, type=float, metavar=("U", "V"), help="0..1 from the left and the top")
     where.add_argument("--button", metavar="NAME", help="a spot named in the profile's [buttons.KEY]")
     p.add_argument("--hand", choices=("left", "right"), default="right", help="the controller that presses (default right)")
-    p.add_argument("--distance", type=float, default=0.12, help="metres between controller and overlay (default 0.12)")
-    p.add_argument("--hold", type=float, default=0.3, help="seconds the trigger stays down (default 0.3: ASTAROT missed 0.15 s, and 0.6 s is its long press)")
+    p.add_argument("--distance", type=float, default=0.12, help="finite, positive distance in metres in front of the overlay (default 0.12)")
+    p.add_argument("--hold", type=float, default=0.3, help="finite, positive seconds to hold the trigger (default 0.3: ASTAROT missed 0.15 s, and 0.6 s is its long press)")
     p.add_argument("--hover", type=float, default=1.5,
-                   help="seconds the laser rests on the spot before the trigger (default 1.5; the app needs to see it first)")
+                   help="finite seconds to hover before pressing, 0 or more (default 1.5; the app needs to see it first)")
     p.add_argument("--dry-run", action="store_true", help="aim and report the hit, but do not press")
+    effect = p.add_mutually_exclusive_group()
+    effect.add_argument("--expect-visible", metavar="KEY", help="require KEY to transition from hidden to visible")
+    effect.add_argument("--expect-hidden", metavar="KEY", help="require KEY to transition from visible to hidden")
     output.add_format(p)
 
 
 def _press(args) -> int:
     profile = profiles.load(args.profile)
-    if args.button:
+    if any(key is not None and not key.strip() for key in (args.expect_visible, args.expect_hidden)):
+        output.note("expected overlay key must not be blank")
+        return output.USAGE
+    if args.dry_run and (args.expect_visible or args.expect_hidden):
+        output.note("a dry run cannot verify a visibility change")
+        return output.USAGE
+    if not args.overlay.strip():
+        output.note("--overlay must not be blank")
+        return output.USAGE
+    if not math.isfinite(args.distance) or args.distance <= 0:
+        output.note("--distance must be finite and positive")
+        return output.USAGE
+    if not math.isfinite(args.hold) or args.hold <= 0:
+        output.note("--hold must be finite and positive")
+        return output.USAGE
+    if not math.isfinite(args.hover) or args.hover < 0:
+        output.note("--hover must be finite and non-negative")
+        return output.USAGE
+    # Refuse what `profiles check --for overlay-press` calls invalid, among the fields this press reads.
+    fields = ["laser", "laser.pitch_up_deg", "holders", f"holders.{args.overlay}"]
+    if args.button is not None:
+        for section in ("buttons", "button_bounds"):
+            fields += [section, f"{section}.{args.overlay}", f"{section}.{args.overlay}.{args.button}"]
+    invalid = [item for item in check.requirements(profile, "overlay-press")
+               if item["status"] == "invalid" and item["path"] in fields]
+    for item in invalid:
+        output.note(f"{item['path']} in profile {args.profile}: expected {item['expected']}")
+    if invalid:
+        return output.USAGE
+    bounds = None
+    if args.button is not None:
         spots = profile.get("buttons", {}).get(args.overlay, {})
         if args.button not in spots:
             output.note(f"no button {args.button!r} for {args.overlay} in profile {args.profile} "
                         f"(known: {', '.join(spots) or 'none'})")
             return output.USAGE
         u, v = spots[args.button]
+        bounds = profile.get("button_bounds", {}).get(args.overlay, {}).get(args.button)
     else:
         u, v = args.at
+        if not (0 <= u <= 1 and 0 <= v <= 1):
+            output.note("--at coordinates must be between 0 and 1 inclusive")
+            return output.USAGE
     pitch = float(profile.get("laser", {}).get("pitch_up_deg", 0.0))
     with steamvr.background_client() as openvr:
         result = press.press(openvr, args.overlay, u, v, hand=args.hand, distance_m=args.distance,
+                             bounds=bounds, holder=profile.get("holders", {}).get(args.overlay),
+                             expect_visible=args.expect_visible, expect_hidden=args.expect_hidden,
                              pitch_up_deg=pitch, hold_s=args.hold, hover_s=args.hover, dry_run=args.dry_run)
     record = {**result.to_dict(), "button": args.button}
     if result.error:
@@ -91,6 +136,9 @@ def run(args) -> int:
     if getattr(args, "action", None) == "press":
         driver.require_supported()
         return _press(args)
+    if args.save == "" or (host.WINDOWS and args.save and not args.save.strip(" ")):
+        output.note("--save must not be empty")
+        return output.USAGE
     profile = profiles.load(args.profile)
     labels = profile.get("legacy_overlays" if args.legacy else "overlays", {})
     keys = args.key or list(labels)
@@ -100,4 +148,18 @@ def run(args) -> int:
     for state in states:
         label = labels.get(state.key, "")
         output.emit({**state.to_dict(), "label": label}, overlay.describe(state, label), args.format)
+    if args.save and any(s.standby for s in states):
+        # The pixels asked for are not there: report it like a blank view (exit 1), not as done.
+        output.note("the headset is in standby: no pixels were read or saved. Wake it, or restart SteamVR "
+                    "under the virtual headset (`sergulath hmd off` then `hmd on`); `sergulath view save "
+                    "--headset --overlay KEY` reads overlays from the virtual headset's window instead")
+        return output.NOT_MET
+    if problem := overlay.unwritten(states):
+        output.note(problem)
+        return output.FAILED
+    if args.save and any(s.found for s in states) and not any(s.image for s in states):
+        output.note("no pixels were saved: no image could be read from these overlays (SteamVR may hand out none for "
+                    "one drawn from a GPU texture or not drawn yet). `sergulath view save --headset --overlay KEY` "
+                    "reads overlays from the virtual headset's window instead")
+        return output.NOT_MET
     return output.OK if any(s.found for s in states) else output.NOT_MET

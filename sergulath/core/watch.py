@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import csv
+import os
+import stat
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -43,9 +45,25 @@ class DeviceSample:
                 self.connected, self.pose_valid, self.tracking, self.activity]
 
 
+@dataclass
+class Round:
+    """One round of a watch. SteamVR may list no headset and no controller: `devices` is empty then."""
+    sample: int
+    time: str
+    devices: list[DeviceSample]
+
+    def rows(self) -> list[list]:
+        """CSV rows: one for each device, or the number and time alone."""
+        return [s.row() for s in self.devices] or [[self.time, self.sample] + [""] * (len(FIELDS) - 2)]
+
+
+def _now() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
 def sample_devices(openvr, sample: int) -> list[DeviceSample]:
     system = openvr.VRSystem()
-    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    now = _now()
     poses = system.getDeviceToAbsoluteTrackingPose(
         openvr.TrackingUniverseStanding, 0, openvr.k_unMaxTrackedDeviceCount
     )
@@ -85,25 +103,64 @@ def summary(samples: list[DeviceSample]) -> str:
     return "; ".join(parts)
 
 
-def sample_series(openvr, count: int, interval_s: float, sleep=time.sleep) -> Iterator[list[DeviceSample]]:
+def sample_series(openvr, count: int, interval_s: float, sleep=time.sleep) -> Iterator[Round]:
     """Yield `count` rounds of samples, `interval_s` apart (no wait after the last)."""
     for n in range(count):
-        yield sample_devices(openvr, n)
+        devices = sample_devices(openvr, n)
+        yield Round(n, devices[0].time if devices else _now(), devices)
         if n < count - 1:
             sleep(interval_s)
+
+
+class InputOverwriteError(ValueError):
+    """The CSV would overwrite the input file."""
+
+
+def _check_target(target: os.stat_result, protect: tuple[Path, os.stat_result]) -> None:
+    source, original = protect
+    if not os.path.samestat(target, original):
+        try:
+            current = source.stat()
+        except FileNotFoundError:
+            return  # The already loaded profile was moved or removed.
+        if not os.path.samestat(target, current):
+            return
+    raise InputOverwriteError("--csv must not overwrite the selected profile")
 
 
 class CsvRecord:
     """Appends samples to a CSV file, flushing each round so an interrupted watch keeps its rows."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, protect: tuple[Path, os.stat_result] | None = None):
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._file = path.open("w", newline="", encoding="utf-8")
-        self._writer = csv.writer(self._file)
-        self._writer.writerow(FIELDS)
+        mode = "w"
+        if protect is not None:
+            try:
+                existing = path.stat()
+            except FileNotFoundError:
+                # Let the OS follow dangling links, preserving directory requirements
+                # such as a trailing slash. Check the opened target before truncation.
+                mode = "a" if path.is_symlink() else "x"
+            else:
+                # Report a conflicting read-only profile before attempting a writable open.
+                _check_target(existing, protect)
+                mode = "a"
+        self._file = path.open(mode, newline="", encoding="utf-8")
+        try:
+            if protect is not None and mode == "a":
+                # Recheck the open file in case the destination changed before open.
+                target = os.fstat(self._file.fileno())
+                _check_target(target, protect)
+                if stat.S_ISREG(target.st_mode):
+                    self._file.truncate(0)
+            self._writer = csv.writer(self._file)
+            self._writer.writerow(FIELDS)
+        except Exception:
+            self._file.close()
+            raise
 
-    def add(self, samples: list[DeviceSample]) -> None:
-        self._writer.writerows(s.row() for s in samples)
+    def add(self, sampled: Round) -> None:
+        self._writer.writerows(sampled.rows())
         self._file.flush()
 
     def close(self) -> None:

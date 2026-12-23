@@ -7,16 +7,23 @@
                                             Place it, in the standing universe apps read (metres;
                                             y up, -z forward). It points along its -z.
   controller button --hand H --button trigger|grip|menu|system --state down|up|click [--hold S]
+                                            Press or release a button. A click holds it for S seconds
+                                            (finite and non-negative, default 0.3). Pressing needs the
+                                            controller connected; releasing does not.
   controller dashboard status|close          SteamVR's dashboard. While it is open (SteamVR opens it
                                             when no game runs) apps get no buttons; close presses the
                                             virtual system button, which toggles it.
+  controller dashboard close --require-input
+                                            Require both a closed dashboard and input for apps.
   controller state                          What the driver holds for both controllers.
 
-Positions are checked by reading the controller back through OpenVR, as an app would.
+Positions are checked by reading the controller back through OpenVR, as an app would: `pose` exits 1
+when apps do not see the virtual controller, also when a real one has that hand.
 """
 
 from __future__ import annotations
 
+import math
 import time
 
 from .. import output
@@ -39,25 +46,34 @@ def add_arguments(parser) -> None:
     pose = sub.add_parser("pose", help="place a controller (standing universe)")
     _hand(pose)
     where = pose.add_mutually_exclusive_group(required=True)
-    where.add_argument("--position", nargs=3, type=float, metavar=("X", "Y", "Z"))
+    where.add_argument("--position", nargs=3, type=float, metavar=("X", "Y", "Z"),
+                       help="finite coordinates in metres in the standing universe")
     where.add_argument("--show", metavar="KEY",
                        help="hold the controller so the overlay that follows it (such as a wrist launcher) sits "
                             "in front of the headset, facing it")
     pose.add_argument("--distance", type=float, default=0.45, help="with --show: metres from the head (default 0.45)")
     pose.add_argument("--below", type=float, default=0.10, help="with --show: metres below eye level (default 0.10)")
     turn = pose.add_mutually_exclusive_group()
-    turn.add_argument("--look-at", nargs=3, type=float, metavar=("X", "Y", "Z"), help="point its -z at this point")
-    turn.add_argument("--rotation", nargs=4, type=float, metavar=("W", "X", "Y", "Z"), help="quaternion")
+    turn.add_argument("--look-at", nargs=3, type=float, metavar=("X", "Y", "Z"),
+                      help="with --position: point its -z at this point")
+    turn.add_argument("--rotation", nargs=4, type=float, metavar=("W", "X", "Y", "Z"),
+                      help="with --position: quaternion, of any length but zero")
     output.add_format(pose)
     button = sub.add_parser("button", help="press or release a button")
     _hand(button)
     button.add_argument("--button", choices=("trigger", "grip", "menu", "system"), required=True)
     button.add_argument("--state", choices=("down", "up", "click"), default="click")
-    button.add_argument("--hold", type=float, default=0.3, help="seconds a click holds the button (default 0.3)")
+    button.add_argument("--hold", type=float, default=0.3,
+                        help="seconds a click holds the button, finite and non-negative (default 0.3)")
     output.add_format(button)
     dash = sub.add_parser("dashboard", help="SteamVR's dashboard: while it is open, apps get no buttons")
     dash.add_argument("dashboard_action", choices=("status", "close"), help="status (read-only) or close it")
     dash.add_argument("--hand", choices=("left", "right"), default="right", help="the controller whose system button closes it")
+    require_input = ("close only: require a closed dashboard and input for apps together within 3 seconds "
+                     "(exit 1 on timeout). By default, closure alone is enough.")
+    japanese = "close 専用。3 秒以内に閉鎖と入力可を同時に確認できなければ終了コード 1。既定は閉鎖のみ。"
+    dash.add_argument("--require-input", action="store_true",
+                      help=output.help_text(f"{require_input} {japanese}", require_input))
     output.add_format(dash)
     state = sub.add_parser("state", help="what the driver holds")
     output.add_format(state)
@@ -88,38 +104,81 @@ def _holding_to_show(openvr, key: str, distance: float, below: float):
     return aim.holder_for(placement.to_rows(relative), aim.facing(spot, eye))
 
 
-def click(hand: str, button: str, hold: float) -> None:
-    driver.send(f"button {hand} {button} 1")
-    time.sleep(hold)
-    driver.send(f"button {hand} {button} 0")
+def _connected(hand) -> dict:
+    """What the driver holds for the hand. It accepts a press for an unconnected controller too, but no app gets it."""
+    held = driver.state()[hand]
+    if not held["connected"]:
+        raise driver.DriverError(f"the virtual {hand} controller is not connected, so no app would get the button: "
+                                 f"run `sergulath controller connect --hand {hand}` first")
+    return held
+
+
+def _click(hand, button, hold):
+    if _connected(hand)["buttons"][button]:
+        raise driver.DriverError(f"{hand} {button} is already held")
+    driver.click(hand, button, hold)
 
 
 def dashboard_open(openvr) -> bool:
     return bool(openvr.IVROverlay().isDashboardVisible())
 
 
+def _wait_for_closed_and_input(openvr) -> tuple[bool, bool, bool]:
+    deadline = time.monotonic() + 3
+    while True:
+        # The dashboard can reopen while apps are waiting for input.
+        opened = dashboard_open(openvr)
+        available = bool(openvr.VRSystem().isInputAvailable())
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return opened, available, False
+        if not opened and available:
+            return opened, available, True
+        time.sleep(min(0.2, remaining))
+        if time.monotonic() >= deadline:
+            return opened, available, False
+
+
 def _dashboard(args) -> int:
+    if args.require_input and args.dashboard_action != "close":
+        output.note("--require-input requires dashboard close")
+        return output.USAGE
     with steamvr.background_client() as openvr:
         before = dashboard_open(openvr)
-        after = before
-        if args.dashboard_action == "close" and before:
+        closing = args.dashboard_action == "close" and before
+        if closing:
             # SteamVR keeps the system button for itself: a click toggles the dashboard.
             driver.send(f"connect {args.hand}")
-            click(args.hand, "system", 0.2)
+            _click(args.hand, "system", 0.2)
+        if args.require_input:
+            after, available, met = _wait_for_closed_and_input(openvr)
+        else:
+            after = before
+            if closing:
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline and (after := dashboard_open(openvr)):
+                    time.sleep(0.2)
+            # Apps get buttons again a moment after it closes.
             deadline = time.monotonic() + 3
-            while time.monotonic() < deadline and (after := dashboard_open(openvr)):
+            while not (available := bool(openvr.VRSystem().isInputAvailable())) and time.monotonic() < deadline:
                 time.sleep(0.2)
-        # Apps get buttons again a moment after it closes.
-        deadline = time.monotonic() + 3
-        while not (available := bool(openvr.VRSystem().isInputAvailable())) and time.monotonic() < deadline:
-            time.sleep(0.2)
+            met = not after
     record = {"open_before": before, "open": after, "apps_get_input": available}
     output.emit(record, f"dashboard {'open' if after else 'closed'}" + (" (was open)" if before and not after else "") +
                 f"; apps {'get' if available else 'do not get'} buttons", args.format)
-    return output.OK if not after else output.NOT_MET
+    return output.OK if met else output.NOT_MET
 
 
 def run(args) -> int:
+    if args.action == "pose" and args.show is not None and not args.show.strip():
+        output.note("--show requires a non-empty overlay key")
+        return output.USAGE
+    if args.action == "pose" and args.show and (args.look_at or args.rotation):
+        output.note(f"{'--look-at' if args.look_at else '--rotation'} requires --position; --show sets the orientation itself")
+        return output.USAGE
+    if args.action == "button" and args.state == "click" and (not math.isfinite(args.hold) or args.hold < 0):
+        output.note("--hold must be finite and non-negative")
+        return output.USAGE
     if not (args.action == "dashboard" and args.dashboard_action == "status"):
         driver.require_supported()
     if args.action == "dashboard":
@@ -135,13 +194,23 @@ def run(args) -> int:
         return output.OK
     if args.action == "button":
         if args.state == "click":
-            click(args.hand, args.button, args.hold)
+            _click(args.hand, args.button, args.hold)
         else:
+            if args.state == "down":
+                _connected(args.hand)
             driver.send(f"button {args.hand} {args.button} {1 if args.state == 'down' else 0}")
         output.emit({"hand": args.hand, "button": args.button, "state": args.state},
                     f"{args.hand} {args.button} {args.state}", args.format)
         return output.OK
     # pose
+    for option, values in (("--position", args.position), ("--look-at", args.look_at),
+                           ("--distance", [args.distance]), ("--below", [args.below])):
+        if values and not all(math.isfinite(x) for x in values):
+            output.note(f"{option} must be finite")
+            return output.USAGE
+    if args.rotation and not 0 < math.hypot(*args.rotation) < math.inf:
+        output.note("--rotation must be finite and not all zero")
+        return output.USAGE
     with steamvr.background_client() as openvr:
         if args.show:
             standing = _holding_to_show(openvr, args.show, args.distance, args.below)
@@ -160,5 +229,6 @@ def run(args) -> int:
     record = {"hand": args.hand, "position": position,
               "seen": [round(seen[r][3], 4) for r in range(3)] if seen else None}
     output.emit(record, f"{args.hand} at {position}; apps see " +
-                (str(record["seen"]) if seen else "no valid pose (is it connected?)"), args.format)
+                (str(record["seen"]) if seen else
+                 "no valid pose from it (is it connected? does a real controller have that hand?)"), args.format)
     return output.OK if seen else output.NOT_MET

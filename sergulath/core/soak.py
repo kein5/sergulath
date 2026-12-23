@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import csv
 import ctypes
+import math
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -104,6 +106,8 @@ class SoakSummary:
     growth_mb: float = 0.0
     slope_mb_per_hour: float = 0.0
     main_growth_mb: float = 0.0
+    warmup_samples: int = 0
+    evaluated_samples: int = 0
     overlay_failures: int = 0
     reason: str = ""
 
@@ -311,14 +315,15 @@ def evaluate_memory(
     """Check whether process-tree private memory stayed bounded after warmup.
 
     A slope violation requires at least `min_slope_growth_mb` of net post-warmup growth so a tiny
-    1-2 MiB fluctuation over a short run is not extrapolated into a false leak.
+    1-2 MiB fluctuation over a short run is not extrapolated into a false leak. When fewer than two
+    samples are left after warmup, all of them are judged.
     """
     alive_samples = [s for s in samples if s.alive]
     if not alive_samples:
         return MemoryReport(ok=False, reason="no alive samples")
     initial_mb = alive_samples[0].tree_private_mb
     post = [s for s in alive_samples if s.elapsed_s >= warmup_s]
-    if not post:
+    if len(post) < 2:  # one sample never grows: judge the warmup too
         post = alive_samples
     warmup_count = len(alive_samples) - len(post)
     baseline_mb = post[0].tree_private_mb
@@ -348,14 +353,24 @@ def evaluate_memory(
 
 
 def sample_overlays(openvr, keys: list[str], min_alpha: float = 0.0) -> tuple[list[dict], bool]:
-    """Read each overlay's presence, visibility and alpha (never reads pixels, so works in standby)."""
+    """Read each overlay's presence, visibility and alpha (never reads pixels, so works in standby).
+    A record's `problem` says why its overlay fails the check ("" when it does not)."""
+    least = ctypes.c_float(min_alpha).value  # OpenVR's alpha is a 32-bit float: 0.9 reads as 0.89999998
+
+    def problem(s: overlay_core.OverlayState) -> str:
+        if not s.found:
+            return "not found"
+        if not s.visible:
+            return "hidden"
+        return "below --min-alpha" if s.alpha < least else ""
+
     states = overlay_core.capture(openvr, keys, read_pixels=False, read_placement=False)
     records = [
-        {"key": s.key, "found": s.found, "visible": s.visible, "alpha": round(s.alpha, 3), "error": s.error}
+        {"key": s.key, "found": s.found, "visible": s.visible, "alpha": round(s.alpha, 3), "error": s.error,
+         "problem": problem(s)}
         for s in states
     ]
-    ok = all(s.found and s.visible and s.alpha >= min_alpha for s in states)
-    return records, ok
+    return records, not any(r["problem"] for r in records)
 
 
 class CsvRecord:
@@ -376,10 +391,12 @@ class CsvRecord:
 
 
 def planned_samples(duration_s: float, interval_s: float) -> int:
-    """Number of samples spanning `duration_s` at `interval_s` (inclusive of t=0 and t=duration)."""
+    """Number of samples `interval_s` apart that cover `duration_s`, from t=0 to t=duration or, when
+    that is not a whole number of intervals, to the end of the interval it falls in."""
     if duration_s <= 0:
         return 1
-    return max(2, int(duration_s // interval_s) + 1)
+    # The margin keeps 2.7 / 0.3, which divides to 9.000000000000002, at 9 intervals.
+    return max(2, math.ceil(duration_s / interval_s - 1e-9) + 1)
 
 
 def run_soak(
@@ -456,7 +473,9 @@ def run_soak(
     if not mem_report.ok and mem_report.reason:
         reasons.append(mem_report.reason)
     if not overlay_ok:
-        reasons.append(f"caption overlay check failed in {overlay_failures} of {len(samples)} samples")
+        problems = Counter(f"{o['key']} {o['problem']}" for s in samples for o in s.overlays or [] if o["problem"])
+        reasons.append(f"caption overlay check failed in {overlay_failures} of {len(samples)} samples "
+                       f"({', '.join(f'{what} in {n}' for what, n in problems.items())})")
 
     summary = SoakSummary(
         ok=alive and mem_report.ok and overlay_ok,
@@ -473,6 +492,8 @@ def run_soak(
         growth_mb=mem_report.growth_mb,
         slope_mb_per_hour=mem_report.slope_mb_per_hour,
         main_growth_mb=mem_report.main_growth_mb,
+        warmup_samples=mem_report.warmup_samples,
+        evaluated_samples=mem_report.evaluated_samples,
         overlay_failures=overlay_failures,
         reason="; ".join(reasons),
     )

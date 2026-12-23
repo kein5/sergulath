@@ -3,14 +3,17 @@
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from sergulath import cli, output
 from sergulath.commands import view
-from sergulath.core import chaperone, driver, host, settings, steamvr, window_capture
+from sergulath.core import (chaperone, driver, headset_view, host, placement, screenshots, settings, steamvr,
+                            window_capture)
 
 
 def _run(argv):
@@ -44,6 +47,15 @@ class VrViewBlankTest(unittest.TestCase):
 
 @mock.patch.object(host, "WINDOWS", True)  # the VR View is found through Win32; mocked here
 class ViewOpenTest(unittest.TestCase):
+    def test_invalid_timeout_is_a_usage_error_even_when_already_open(self):
+        with mock.patch.object(view, "_find_vr_view", return_value=_window()):
+            for value in ("-1", "nan", "inf", "-inf", "1e999"):
+                with self.subTest(timeout=value):
+                    code, out, err = _run(["view", "open", f"--timeout={value}"])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+                    self.assertIn("--timeout", err)
+
     def test_an_open_window_changes_nothing(self):
         with mock.patch.object(view, "_find_vr_view", lambda *a: _window()), \
                 mock.patch.object(settings, "apply", side_effect=AssertionError("no change expected")):
@@ -73,6 +85,204 @@ class ViewOpenTest(unittest.TestCase):
                 code, _, err = _run(["view", "close"])
                 self.assertEqual(code, output.NOT_MET)
                 self.assertIn("nothing to undo", err)
+
+
+@contextlib.contextmanager
+def _client():
+    yield object()
+
+
+class ViewSaveBlankTest(unittest.TestCase):
+    def _save(self, *extra, window):
+        blank = (4, 4, bytes([60, 60, 60, 255]) * 16)  # one flat colour
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(host, "WINDOWS", True), \
+                mock.patch.object(view, "_find_vr_view", lambda *a: window), \
+                mock.patch.object(view, "_find_headset_window", lambda: window), \
+                mock.patch.object(window_capture, "capture_client", lambda hwnd: blank):
+            return _run(["view", "save", "--out", str(Path(root) / "view.png"), *extra])
+
+    def test_a_blank_vr_view_names_the_null_driver_too(self):
+        code, out, _ = self._save(window=_window())
+        self.assertEqual(code, output.NOT_MET)
+        self.assertIn("(blank: the headset may have lost tracking or be in standby, or, under the virtual headset "
+                      "on SteamVR 2.19.4, the null driver may give the VR View no mirror", out)
+
+    def test_a_blank_headset_window_does_not(self):
+        # The virtual headset's own window gets the null headset's frames on 2.19.4 as well.
+        code, out, _ = self._save("--headset", window=window_capture.Window(1, 2, "vrcompositor.exe",
+                                                                            "Headset Window", True, False))
+        self.assertEqual(code, output.NOT_MET)
+        self.assertIn("(blank: the headset may have lost tracking or be in standby)", out)
+        self.assertNotIn("null driver", out)
+
+
+class ViewMinimizedTest(unittest.TestCase):
+    """A minimized window is open: nothing restarts SteamVR, and the answer says what to do."""
+
+    def _run(self, *argv):
+        windows = [window_capture.Window(1, 2, "vrmonitor.exe", "VR View", True, True),
+                   window_capture.Window(3, 4, "vrcompositor.exe", "Headset Window", True, True)]
+        with mock.patch.object(window_capture, "require_supported"), \
+                mock.patch.object(window_capture, "windows", lambda process: [w for w in windows if w.process == process]), \
+                mock.patch.object(window_capture, "capture_client", side_effect=AssertionError("no capture expected")), \
+                mock.patch.object(driver, "quit_steamvr", side_effect=AssertionError("no restart expected")):
+            return _run(["view", *argv])
+
+    def test_view_open_changes_nothing(self):
+        code, out, _ = self._run("open", "--format", "json")
+        self.assertEqual((code, json.loads(out)["changed"]), (output.OK, False))
+
+    def test_view_save_names_the_window_to_restore(self):
+        for options, name in (([], "the VR View window"), (["--headset"], "the virtual headset's window")):
+            with self.subTest(options=options):
+                self.assertEqual(self._run("save", "--out", "view.png", *options),
+                                 (output.NOT_MET, "", f"sergulath: {name} is minimized; restore it first\n"))
+
+
+class ViewSaveOutTest(unittest.TestCase):
+    def test_an_empty_path_is_a_usage_error_on_every_platform(self):
+        for windows in (True, False):
+            for options, message in (([], "--out requires a non-empty path"),
+                                     (["--headset"], "--out requires a non-empty path"),
+                                     (["--overlay="], "--overlay requires a non-empty key")):
+                with self.subTest(windows=windows, options=options), \
+                        mock.patch.object(host, "WINDOWS", windows), mock.patch.object(host, "LINUX", False), \
+                        mock.patch.object(view, "_find_vr_view", lambda *a: None), \
+                        mock.patch.object(view, "_find_headset_window", lambda: None):
+                    code, out, err = _run(["view", "save", "--out", "", *options])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+                    self.assertIn(message, err)
+
+
+class ViewSaveOverlayTest(unittest.TestCase):
+    def test_an_empty_key_is_a_usage_error_that_keeps_the_output_file(self):
+        scene = (100, 100, bytes(range(250)) * 160)
+        for windows in (True, False):
+            for options in (["--headset", "--overlay", ""], ["--overlay="]):
+                with self.subTest(windows=windows, options=options), tempfile.TemporaryDirectory() as root, \
+                        mock.patch.object(host, "WINDOWS", windows), mock.patch.object(host, "LINUX", False), \
+                        mock.patch.object(view, "_find_vr_view", lambda *a: _window()), \
+                        mock.patch.object(view, "_find_headset_window", _window), \
+                        mock.patch.object(window_capture, "capture_client", lambda hwnd: scene):
+                    file = Path(root) / "view.png"
+                    file.write_bytes(b"original")
+                    code, out, err = _run(["view", "save", "--out", str(file), *options])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+                    self.assertEqual(file.read_bytes(), b"original")
+                    self.assertIn("--overlay requires a non-empty key", err)
+
+    def test_a_blank_overlay_key_takes_precedence_over_a_missing_headset_window(self):
+        with mock.patch.object(host, "WINDOWS", True), mock.patch.object(view, "_find_headset_window", return_value=None):
+            for key in ("   ", "\t", "\u3000"):
+                with self.subTest(key=key):
+                    code, out, err = _run(["view", "save", "--headset", "--out", "view.png", "--overlay", key])
+                    self.assertEqual(code, output.USAGE)
+                    self.assertEqual(out, "")
+                    self.assertIn("--overlay", err)
+
+
+@mock.patch.object(host, "WINDOWS", True)  # the capture is mocked; Linux without a display stops earlier
+class ViewSaveOverlayBlankTest(unittest.TestCase):
+    """The one-line caption, 1 m in front, in the 480 x 270 window `hmd on` opens by default: 90 x 6 pixels."""
+
+    def save(self, lit):
+        width, height = 480, 270
+        rgba = bytearray(bytes([16, 16, 16, 255]) * width * height)
+        for x, y in lit:
+            i = 4 * ((102 + y) * width + 45 + x)
+            rgba[i:i + 3] = b"\xff\xff\xff"
+        openvr = mock.MagicMock()
+        openvr.VRSystem().getDeviceToAbsoluteTrackingPose.return_value = [SimpleNamespace(bPoseIsValid=False)]
+        client = mock.MagicMock()
+        client.__enter__.return_value = openvr
+        world = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, -0.4], [0.0, 0.0, 1.0, -1.0]]
+        head = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(view, "_find_headset_window", _window), \
+                mock.patch.object(window_capture, "capture_client", lambda hwnd: (width, height, bytes(rgba))), \
+                mock.patch.object(steamvr, "background_client", lambda: client), \
+                mock.patch.object(placement, "world_matrix", lambda *a: world), \
+                mock.patch.object(headset_view, "overlay_size", lambda *a: (1.0, 0.077)), \
+                mock.patch.object(headset_view, "calibrate",
+                                  lambda *a, **k: {"left": headset_view.EyeMap(180.0, 0.0, 150.0, 0.0)}), \
+                mock.patch.object(headset_view, "eye_views", lambda o: {"left": (head, (-1.0, 1.0, -1.0, 1.0))}), \
+                mock.patch.object(view.time, "sleep"):
+            code, out, _ = _run(["view", "save", "--headset", "--overlay", "KEY", "--out",
+                                 str(Path(root) / "view.png"), "--format", "json"])
+        record = json.loads(out)
+        self.assertEqual((record["width"], record["height"]), (90, 6))
+        return code, record["blank"]
+
+    def test_a_short_caption_in_a_small_window_is_not_blank(self):
+        glyph = [(x, y) for x in range(43, 47) for y in range(1, 5)]
+        self.assertEqual(self.save(glyph), (output.OK, False))
+
+    def test_a_crop_of_one_colour_is_blank(self):
+        self.assertEqual(self.save([]), (output.NOT_MET, True))
+
+
+class ViewScreenshotTest(unittest.TestCase):
+    def test_an_empty_folder_is_a_usage_error_before_connecting(self):
+        spaces = (["--dir", " "], ["--dir=   "]) if host.WINDOWS else ()  # Windows resolves " " to the current folder
+        for options in (["--dir", ""], ["--dir="], *spaces):
+            with self.subTest(options=options), \
+                    mock.patch.object(steamvr, "background_client") as client, \
+                    mock.patch.object(screenshots, "take_stereo") as take:
+                code, out, err = _run(["view", "screenshot", *options])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("--dir", err)
+                client.assert_not_called()
+                take.assert_not_called()
+
+    def shoot(self, *writes, before=()):
+        """Run the command in a folder that holds `before`, with a SteamVR that writes `writes`. Return the exit code, the
+        reported file names and stderr."""
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root).resolve()
+            for name in before:
+                (folder / name).write_bytes(b"earlier")
+                os.utime(folder / name, ns=(1, 1))
+
+            def take(preview, vr):
+                self.assertEqual((preview, vr), (str(folder / "x_preview"), str(folder / "x_vr")))
+                for name in writes:
+                    (folder / name).write_bytes(b"written")  # as long as before: only the time tells
+
+            client = SimpleNamespace(VRScreenshots=lambda: SimpleNamespace(takeStereoScreenshot=take))
+            with mock.patch.object(steamvr, "background_client", lambda: contextlib.nullcontext(client)), \
+                    mock.patch.object(screenshots, "time", mock.Mock(monotonic=mock.Mock(side_effect=range(99)))):
+                code, out, err = _run(["view", "screenshot", "--dir", root, "--name", "x"])
+            files = [Path(line) for line in out.splitlines()]
+            self.assertTrue(all(f.parent == folder for f in files))
+            return code, [f.name for f in files], err.replace(str(folder), "FOLDER")
+
+    def test_both_files_are_reported_also_when_they_replace_an_earlier_shot(self):
+        both = ["x_preview.png", "x_vr.png"]
+        for before in ((), ("old_vr.png",), both):
+            with self.subTest(before=before):
+                self.assertEqual(self.shoot(*both, before=before), (output.OK, both, ""))
+
+    def test_a_shot_with_a_file_missing_is_unmet(self):
+        said = "sergulath: SteamVR took the screenshot request but wrote no {} to FOLDER within 10 s\n"
+        both = ("x_preview.png", "x_vr.png")
+        for writes, before, missing in (((), (), "file"), ((), both, "file"), (("x_preview.png",), (), "x_vr file"),
+                                        (("x_vr.png",), both, "x_preview file")):
+            with self.subTest(writes=writes, before=before):
+                self.assertEqual(self.shoot(*writes, before=before), (output.NOT_MET, list(writes), said.format(missing)))
+
+    @unittest.skipIf(host.WINDOWS, "a dangling link stands in for a file that goes away while it is looked at")
+    def test_a_temporary_file_that_goes_away_does_not_end_the_wait(self):
+        with tempfile.TemporaryDirectory() as root:
+            link = lambda preview, vr: os.symlink("gone", vr + ".tmp")
+            client = SimpleNamespace(VRScreenshots=lambda: SimpleNamespace(takeStereoScreenshot=link))
+            self.assertEqual(screenshots.take_stereo(client, Path(root), "x", wait_s=0.1), ([], ["x_preview", "x_vr"]))
+
+    def test_files_of_other_tools_are_not_reported(self):
+        self.assertEqual(self.shoot("soak.csv", "x_preview.png", "x_vr.png"), (output.OK, ["x_preview.png", "x_vr.png"], ""))
+        self.assertEqual(self.shoot("soak.csv")[:2], (output.NOT_MET, []))
 
 
 class ChaperoneSnapshotTest(unittest.TestCase):

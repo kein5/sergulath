@@ -341,6 +341,26 @@ class CommandsTest(unittest.TestCase):
         record = json.loads(out)
         self.assertEqual((record["registered"], record["loaded"]), (False, False))
 
+    def worn(self, state, replies):
+        sent = []
+        replies = iter(replies)
+        with mock.patch.object(driver, "send", side_effect=lambda line: sent.append(line) or ""), \
+                mock.patch.object(driver, "state", side_effect=lambda: {"worn_error": next(replies)}), \
+                mock.patch.object(driver.time, "monotonic", side_effect=iter(range(100))), \
+                mock.patch.object(driver.time, "sleep"), \
+                mock.patch.object(lock, "steamvr", lambda command: contextlib.nullcontext()):
+            code, _, err = _run(["driver", "worn", state])
+        return code, sent, err
+
+    def test_driver_worn_waits_until_steamvr_took_the_input(self):
+        self.assertEqual(self.worn("on", [None, 0])[:2], (output.OK, ["worn hold"]))
+        self.assertEqual(self.worn("off", [])[:2], (output.OK, ["worn release"]))
+
+    def test_driver_worn_lets_go_when_steamvr_refuses_the_input(self):
+        code, sent, err = self.worn("on", [None] + [4] * 9)
+        self.assertEqual((code, sent), (output.FAILED, ["worn hold", "worn release"]))
+        self.assertIn("input error 4", err)
+
     def test_driver_build_rejects_an_empty_target_dir(self):
         for option in (["--target-dir", ""], ["--target-dir="]):
             with self.subTest(option=option), \

@@ -52,9 +52,20 @@ sergulath frame worn off
 
 `on` が `0` を返すのは、スタンバイに入らない状態が 10 秒続いたときだけです。`--timeout` までに続かなければ `1` を返します。`run` はその場合コマンドを始めません。起きていても追跡できているとは限りません。位置が取れているかは `pose_valid` で分かります。
 
-2026 年 12 月 23 日に机の上の Frame（SteamOS 0.5.11）で試すと、すぐに起きて `pose_valid` も有効になりました。ただし取れたのは向きだけでした（`watch` の `fallback_rotation_only`）。この間 SteamVR は VR View を一色で塗ります。位置を取るには、明るい部屋の様子が本体のカメラに十分映る必要があります。PC 側の SteamVR も、ヘッドセットが動かないと自分の設定時間（この PC では 300 秒）でスタンバイに入ります。
+2026 年 12 月 23 日に机の上の Frame（SteamOS 0.5.11）で試すと、すぐに起きて `pose_valid` も有効になりました。ただし取れたのは向きだけでした（`watch` の `fallback_rotation_only`）。この間 SteamVR は VR View を一色で塗ります。位置を取るには、明るい部屋の様子が本体のカメラに十分映る必要があります。
 
 画面が点いたままになり電池を使うので、つけたままにしないでください。
+
+PC 側の SteamVR にも休止までの時間があります（この PC では 300 秒）。Frame が起きていても、ヘッドセットが動かなければスタンバイに入ります。仮想コントローラーのドライバーから、装着中と伝えて防げます。
+
+```sh
+sergulath driver register --restart
+sergulath driver worn on
+sergulath driver worn off
+sergulath driver unregister --restart
+```
+
+変わるのは PC 側の装着センサーの入力だけで、SteamVR を終了すると元に戻ります。実際に装着している場合は `off` のあとで SteamVR を再起動してください。本体のセンサーの値が変わるまで、未装着と伝わったままになるためです。
 
 ## 補足
 

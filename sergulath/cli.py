@@ -61,7 +61,7 @@ LOCKED = {
     "sleep": {"run"},
     "settings": {"set", "restore"},
     "hmd": {"on", "off", "run"},
-    "driver": {"register", "unregister", "run"},
+    "driver": {"register", "unregister", "run", "worn"},
     "view": {"open", "close"},
     "chaperone": {"apply", "restore"},
     "suite": {"run"},

@@ -19,6 +19,7 @@ This release contains source only. It passed the ASTAROT 0.9.0 wrist checks (I1,
 - `controller dashboard close --require-input` checks that the dashboard closes and apps regain input within three seconds (#66).
 - `sleep status`, `sleep run` and `sleep wait` for timed SteamVR power trials, verified restoration and read-only HMD tracking observations (#54).
 - `frame worn` keeps a Steam Frame that lies on a desk awake, as if someone wore it (`status`, `on`, `off` and `run -- CMD`). It changes one setting of the headset's own SteamVR over SSH (the standby timeout), saves the earlier value on the PC first and reads it back after restoring. See [the setup guide](docs/frame-setup.md#keeping-the-headset-awake-frame-worn) (#337).
+- `driver worn on` tells SteamVR on this PC that someone wears the headset, through the virtual controller driver, so that it stays out of standby during a check nobody wears. `driver worn off` or quitting SteamVR ends it (#277).
 
 ### Changed
 

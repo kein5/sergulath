@@ -149,6 +149,7 @@ impl State {
             }
             Command::HoldWorn(on) => {
                 self.hold_worn = on;
+                self.worn_error = None;  // so that a caller sees the result of this request
                 "ok".into()
             }
             Command::Connect(hand) => self.change(hand, |h| h.connected = true),

@@ -311,6 +311,7 @@ Run `sergulath --help` to list commands. For a command's options, use its own he
 | `sergulath view open` / `close` | Opens the VR View unattended (a snapshot of `steamvr.showMirrorView` and a SteamVR restart) and undoes it. See [docs/checks/view-and-chaperone.md](docs/checks/view-and-chaperone.md) | 1, done |
 | `sergulath caption sample start` / `stop`, `sergulath caption check` | Sends the app's sample caption from the session side, and checks that the caption overlay renders | 0, done |
 | `sergulath frame overlays` | Reads a standalone headset's own system overlays over SSH (state, and images where readable). Setup: [docs/frame-setup.md](docs/frame-setup.md) | 1, prototype |
+| `sergulath frame worn status` / `on` / `off` / `run` | Keeps a Steam Frame that lies on a desk awake, as if someone wore it. **Changes a setting on the headset** and puts it back: [docs/frame-setup.md](docs/frame-setup.md#keeping-the-headset-awake-frame-worn) | prototype |
 
 ### SteamVR and settings
 

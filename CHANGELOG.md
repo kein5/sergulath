@@ -18,6 +18,7 @@ This source-only candidate passed ASTAROT 0.9.0 wrist checks (I1, 6/6) and still
 - Linux ARM64 driver builds use `bin/linuxarm64` and look for the matching `vrpathreg`. Linux can fall back to the system OpenVR library if the bundled library fails to load (#47, #49).
 - `controller dashboard close --require-input` checks that the dashboard closes and apps regain input within three seconds (#66).
 - `sleep status`, `sleep run` and `sleep wait` for timed SteamVR power trials, verified restoration and read-only HMD tracking observations (#54).
+ (#337).
 
 ### Changed
 

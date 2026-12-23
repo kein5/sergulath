@@ -9,23 +9,33 @@
       With --save, exits 1 when there was no image to save. Exits 4 when an image could not be
       copied back (`copy_error`) or the probe stopped before it read every overlay (`unread`).
 
+  frame worn status | on | off | run -- CMD ...
+      Keep a headset that lies on a desk awake, as if someone wore it. This CHANGES a setting of the
+      headset's own SteamVR (a long standby timeout); `off` puts back the value from before, saved
+      on the PC in records/frame/. `run` does on, CMD, off, also when CMD
+      fails. The displays stay lit meanwhile, so do not leave it on.
+
 Needs SSH on the headset and a registered key (default ~/.ssh/id_ed25519_steamframe for
 steamos@10.35.78.1; the address is the original author's Frame, pass --host for yours).
-One-time setup: docs/frame-setup.md. Read-only: nothing is installed or changed on the
+One-time setup: docs/frame-setup.md. `frame overlays` is read-only: nothing is installed or changed on the
 headset; temporary images are removed after they are copied back. If they could not be removed,
 stderr names their folder on the headset and the exit code stays the same.
 """
 
 from __future__ import annotations
 
+import argparse
+import math
 import os
 from pathlib import Path
 
 from .. import output
-from ..core import frame
+from ..core import frame, frame_worn
+from ._run import with_recovery
 
 NAME = "frame"
-HELP = "read a standalone headset's own SteamVR over SSH (system overlays, which the PC cannot see)"
+HELP = ("read a standalone headset's own SteamVR over SSH (system overlays, which the PC cannot see), or keep it "
+        "awake as if worn")
 
 SYSTEM_OVERLAYS = [
     "system.systemui", "XRService-CameraOverlay", "system.HeadsetView", "system.standalone",
@@ -42,6 +52,83 @@ def add_arguments(parser) -> None:
     o.add_argument("--key", action="append", help="overlay key to read instead of the default system set (repeatable)")
     o.add_argument("--save", metavar="DIR", help="copy readable overlay images to DIR/<key>.png")
     output.add_format(o)
+    worn = sub.add_parser("worn", help="keep the headset awake as if worn (changes a setting on it), and undo that")
+    worn_sub = worn.add_subparsers(dest="worn", required=True, metavar="ACTION")
+    output.add_format(worn_sub.add_parser("status", help="whether it is kept awake, and its state (read-only)"))
+    on = worn_sub.add_parser("on", help="save its settings, change them and wait until it stays awake")
+    output.add_format(on)
+    output.add_format(worn_sub.add_parser("off", help="put its settings back"))
+    run_ = worn_sub.add_parser("run", help="on, run a command, off")
+    run_.add_argument("--strict-restore", action="store_true", help="return 4 if recovery fails")
+    for p in (on, run_):
+        p.add_argument("--timeout", type=_timeout, default=30.0,
+                       help="seconds to wait until it stays awake (default 30)")
+    run_.add_argument("command", nargs="+", help="the command to run, after --")
+
+
+def _timeout(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value) or not 0 < value <= 600:
+        raise argparse.ArgumentTypeError("expected more than 0 and at most 600 seconds")
+    return value
+
+
+def _emit_worn(args, result, snapshot=None, **fields) -> None:
+    values = result.after or result.before
+    record = {"source": "frame", "action": f"worn {args.worn}", "forced": frame_worn.forced(values), "awake": result.awake,
+              "activity": result.activity, "pose_valid": result.pose_valid, "settings": values,
+              "snapshot": str(snapshot) if snapshot else None, **fields}
+    text = (f"kept awake: {'yes' if record['forced'] else 'no'}; headset {result.activity}, "
+            f"pose {'valid' if result.pose_valid else 'not valid'}; "
+            + ", ".join(f"{v['section']}.{v['key']}={v['value']}" for v in values))
+    output.emit(record, text, args.format)
+
+
+WORN_UNDO = "To put the headset's settings back, run `sergulath frame worn off` in this folder"
+
+
+def _worn(args, target) -> int:
+    snapshot = frame_worn.pending()
+    if args.worn == "status":
+        result = frame_worn.status(target)
+        _emit_worn(args, result, snapshot)
+        return output.OK if frame_worn.forced(result.before) else output.NOT_MET
+    if args.worn == "off":
+        if not snapshot:
+            output.note("no `frame worn on` is pending in this folder: nothing to undo")
+            return output.NOT_MET
+        _emit_worn(args, frame_worn.restore(target, snapshot), snapshot)
+        return output.OK
+
+    def switch_on():
+        try:
+            return frame_worn.apply(target, args.timeout)
+        except (Exception, KeyboardInterrupt):
+            if args.worn == "on" and not snapshot and frame_worn.pending():
+                output.note(WORN_UNDO)
+            raise
+
+    if args.worn == "on":
+        path, result = switch_on()
+        _emit_worn(args, result, path)
+        if not result.awake:
+            output.note(f"the headset did not stay awake within {args.timeout:g} s. {WORN_UNDO}")
+            return output.NOT_MET
+        return output.OK
+    if snapshot:
+        output.note("an earlier `frame worn on` is not undone; run `sergulath frame worn off` first")
+        return output.FAILED
+
+    def setup():
+        if not switch_on()[1].awake:
+            raise RuntimeError(f"the headset did not stay awake within {args.timeout:g} s; the command was not run")
+
+    def recover(_interrupted):
+        path = frame_worn.pending()
+        if path:
+            frame_worn.restore(target, path)
+
+    return with_recovery(args, setup, recover, WORN_UNDO + ".")
 
 
 def _note_left(folder: str, reason: str) -> None:
@@ -52,6 +139,12 @@ def run(args) -> int:
     if not args.host.strip():
         output.note("--host requires a non-empty address")
         return output.USAGE
+    if args.action == "worn":
+        try:
+            return _worn(args, frame.Target(args.host, args.user, Path(args.identity)))
+        except frame_worn.HeadsetSteamVRError as e:
+            output.note(str(e))
+            return output.STEAMVR_NOT_RUNNING
     if args.save == "" or (os.name == "nt" and args.save is not None and not args.save.strip(" ")):
         output.note("--save requires a non-empty folder")
         return output.USAGE

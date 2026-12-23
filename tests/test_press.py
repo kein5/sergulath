@@ -27,7 +27,7 @@ class PressTest(unittest.TestCase):
         self.overlay.isOverlayVisible.return_value = True
         self.overlay.getOverlayAlpha.return_value = 1.0
         self.overlay.isDashboardVisible.return_value = False
-        hit = SimpleNamespace(vUVs=SimpleNamespace(v=[0.003456, 0.995]), fDistance=0.123456)
+        hit = SimpleNamespace(vUVs=SimpleNamespace(v=[0.001728, 0.995]), fDistance=0.123456)
         self.overlay.computeOverlayIntersection.return_value = True, hit
 
     def test_cropped_inverted_bounds_and_left_hand_click(self):
@@ -37,6 +37,19 @@ class PressTest(unittest.TestCase):
         self.assertTrue(result.pressed)
         self.driver.send.assert_called_once_with("connect left")
         self.driver.click.assert_called_once_with("left", "trigger", 0.3)
+
+    def test_shared_texture_d3d11_crop_normalizes_hit_uv_for_bounds_guard(self):
+        self.overlay.getOverlayTextureSize.return_value = (2128, 1136)
+        self.overlay.getOverlayTextureBounds.return_value = SimpleNamespace(
+            uMin=10 / 2128, uMax=890 / 2128, vMin=708 / 1136, vMax=836 / 1136)
+        raw_u = 10 / 2128 + 0.252 * (880 / 2128)
+        raw_v = 1.0 - (708 / 1136 + 0.5 * (128 / 1136))
+        self.overlay.computeOverlayIntersection.return_value = True, SimpleNamespace(
+            vUVs=SimpleNamespace(v=[raw_u, raw_v]), fDistance=0.12)
+        result = press.press(self.vr, "ASTAROT3", 0.252, 0.5, bounds=(0.08, 0.40, 0.42, 0.60))
+        self.assertEqual(result.error, "")
+        self.assertEqual(result.hit_uv, [0.252, 0.5])
+        self.assertTrue(result.pressed)
 
     def test_dry_run_reports_a_miss_from_the_observed_pose_without_clicking(self):
         self.overlay.computeOverlayIntersection.return_value = False, None

@@ -10,7 +10,7 @@
 
 <p align="center"><strong><a href="#quick-start">Quick start</a></strong> &nbsp; · &nbsp; <a href="#features">Features</a> &nbsp; · &nbsp; <a href="#commands">Commands</a> &nbsp; · &nbsp; <a href="#documentation">Documentation</a> &nbsp; · &nbsp; <a href="docs/README.ja.md">日本語</a></p>
 
-<p align="center"><a href="https://github.com/kein5/sergulath/actions/workflows/tests.yml?query=branch%3Adevelop"><img src="docs/images/ci.svg" alt="CI · Tests on develop"></a> <a href="LICENSE"><img src="docs/images/license.svg" alt="License · MIT"></a> <a href="https://github.com/kein5/sergulath/releases/tag/v0.1.0"><img src="docs/images/release.svg" alt="Release · v0.1.0"></a> <a href="#linux"><img src="docs/images/platform.svg" alt="CLI · Windows and Linux"></a></p>
+<p align="center"><a href="https://github.com/kein5/sergulath/actions/workflows/tests.yml?query=branch%3Adevelop"><img src="docs/images/ci.svg" alt="CI · Tests on develop"></a> <a href="LICENSE"><img src="docs/images/license.svg" alt="License · MIT"></a> <a href="https://github.com/kein5/sergulath/releases/tag/v0.2.0"><img src="docs/images/release.svg" alt="Release · v0.2.0"></a> <a href="#linux"><img src="docs/images/platform.svg" alt="CLI · Windows and Linux"></a></p>
 
 | Both eyes · Virtual headset | Raw pixels · ASTAROT1 |
 |:---:|:---:|
@@ -36,7 +36,7 @@ SERGULATH is at **stage 2** of development. The [command list](#commands) identi
 |---|---|---|
 | **12/12** | Each press of ASTAROT’s log button toggled the panel across two virtual-headset runs. | [Launcher · Nov 23](docs/reference-comparison.md#sergulath-の現状-2) |
 | **480×42 px** | The one-line caption was fully visible in the left eye at a window size of 1920 × 1080. | [Headset view · Nov 23](docs/checks/headset-view.md#measured-2026-11-23-this-windows-pc-steamvr-2194-astarot-060-beta2-with-its-own-settings) |
-| **21 passed** | Of 26 ASTAROT cases without `--slow`, 1 was unsupported, 1 manual and 3 skipped. No failures or errors. | [E2E · Nov 27](docs/checks/e2e-suite.md#the-settings-window-2026-11-27) |
+| **6/6 on 0.9.0** | On ASTAROT 0.9.0, the remeasured wrist `log` button toggled `ASTAROT2` six times in a guarded virtual-headset run (`--strict-cleanup`). Three unattended 930 s recordings on a Steam Frame held awake by software (S1) had no gap or freeze of 3 s or more; the Nov 27 run passed 21 of 26 cases on 0.7.0-beta.3 without `--slow`. | [0.9.0](docs/checks/astarot-090.md) · [0.7.0-beta.3](docs/checks/e2e-suite.md#the-settings-window-2026-11-27) |
 
 Each result comes from a separate Windows run in 2026. We measured the caption in an earlier run than the one shown above.
 
@@ -46,7 +46,7 @@ With Python 3.11 or later on Windows or Linux, you can preview an ASTAROT test w
 
 ### Install from source
 
-These examples use the default branch, `develop`. To install the first release instead, run `git checkout v0.1.0` before `pip install .`. You can also download the [v0.1.0 source archive](https://github.com/kein5/sergulath/releases/tag/v0.1.0) (December 1, 2026). The release contains source only. There is no PyPI package yet.
+These examples use the default branch, `develop`. To install the latest release instead, run `git checkout v0.2.0` before `pip install .`. You can also download the [v0.2.0 source archive](https://github.com/kein5/sergulath/releases/tag/v0.2.0) (December 24, 2026). The release contains source only. There is no PyPI package yet.
 
 ```sh
 git clone https://github.com/kein5/sergulath.git
@@ -330,6 +330,7 @@ Run `sergulath --help` to list commands. For a command's options, use its own he
 |---|---|---|
 | `sergulath hmd on` / `off` / `run` / `status` | A virtual headset (SteamVR's bundled null driver) for checks nobody wears, with a snapshot of the settings it changes and a restore, also after a failure. A standing play area for the null headset's universe keeps SteamVR from opening Room Setup, and is taken out again by `hmd off` | 2, prototype |
 | `sergulath driver build` / `register` / `unregister` / `run` / `status` | A virtual controller driver (an OpenVR driver with a left and a right hand). `driver register` leaves the driver registered after exit. Use `driver unregister` to remove the registration. `driver run` attempts cleanup on exit. See [Pressing an overlay](#pressing-an-overlay) | 2, prototype (brought forward) |
+| `sergulath driver worn on` / `off` | Tells SteamVR on this PC that someone wears the headset, so it stays out of standby during a check nobody wears. Needs the driver loaded and ends with SteamVR. See [docs/frame-setup.md](docs/frame-setup.md#keeping-the-headset-awake-frame-worn) | prototype |
 | `sergulath controller connect` / `disconnect` / `state` / `pose` / `button` / `dashboard` | Moves the virtual controllers and presses their buttons; `pose --show KEY` holds a hand so its wrist overlay faces the headset; `dashboard close` closes SteamVR's dashboard, which takes the buttons from apps | 2, prototype |
 | `sergulath overlay press` | Points a virtual controller's laser at a spot on an overlay (from its real pose and size) and clicks the trigger | 2, prototype |
 

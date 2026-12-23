@@ -10,7 +10,7 @@
 
 <p align="center"><strong><a href="#クイックスタート">クイックスタート</a></strong> &nbsp; · &nbsp; <a href="#特長">特長</a> &nbsp; · &nbsp; <a href="#コマンド一覧">コマンド一覧</a> &nbsp; · &nbsp; <a href="#ドキュメント">ドキュメント</a> &nbsp; · &nbsp; <a href="../README.md">English</a></p>
 
-<p align="center"><a href="https://github.com/kein5/sergulath/actions/workflows/tests.yml?query=branch%3Adevelop"><img src="images/ci.svg" alt="CI · Tests on develop"></a> <a href="../LICENSE"><img src="images/license.svg" alt="License · MIT"></a> <a href="https://github.com/kein5/sergulath/releases/tag/v0.1.0"><img src="images/release.svg" alt="Release · v0.1.0"></a> <a href="#linux"><img src="images/platform.svg" alt="CLI · Windows and Linux"></a></p>
+<p align="center"><a href="https://github.com/kein5/sergulath/actions/workflows/tests.yml?query=branch%3Adevelop"><img src="images/ci.svg" alt="CI · Tests on develop"></a> <a href="../LICENSE"><img src="images/license.svg" alt="License · MIT"></a> <a href="https://github.com/kein5/sergulath/releases/tag/v0.2.0"><img src="images/release.svg" alt="Release · v0.2.0"></a> <a href="#linux"><img src="images/platform.svg" alt="CLI · Windows and Linux"></a></p>
 
 | 仮想ヘッドセットの両眼映像 | 字幕単体の画素 · ASTAROT1 |
 |:---:|:---:|
@@ -36,7 +36,7 @@
 |---|---|---|
 | **12/12 回** | 仮想ヘッドセットで 2 回に分けて ASTAROT のログボタンを押し、毎回パネルの表示が切り替わりました。 | [ランチャー · 11/23](reference-comparison.md#sergulath-の現状-2) |
 | **480×42 px** | 1920 × 1080 のウィンドウで、左目の映像に 1 行字幕全体が収まりました。 | [両眼映像 · 11/23](checks/headset-view.md#measured-2026-11-23-this-windows-pc-steamvr-2194-astarot-060-beta2-with-its-own-settings) |
-| **21 件成功** | ASTAROT の全 26 件を `--slow` なしで実行。未対応 1 件、手動 1 件、スキップ 3 件で、失敗とエラーは 0 件でした。 | [E2E · 11/27](checks/e2e-suite.md#the-settings-window-2026-11-27) |
+| **0.9.0 で 6/6 回** | ASTAROT 0.9.0 で手首の `log` ボタンを再採寸し、仮想ヘッドセットの防御付き検証で 6 回連続の開閉に合格しました。無装着の実機 Frame をソフトウェアで起こしたまま 3 条件を 930 秒ずつ録画し（S1）、3 秒以上の欠落や凍結はありませんでした。11 月 27 日に 26 件中 21 件が成功したのは 0.7.0-beta.3 です。 | [0.9.0](checks/astarot-090.md) · [0.7.0-beta.3](checks/e2e-suite.md#the-settings-window-2026-11-27) |
 
 いずれも 2026 年に Windows で個別に検証した結果です。字幕の寸法は冒頭の画像を撮影する前の検証で測りました。
 
@@ -46,7 +46,7 @@ WindowsまたはLinuxでPython 3.11以降を使います。SteamVRやヘッド�
 
 ### ソースからインストールする
 
-この例では既定のブランチ `develop` を使います。初回リリースを使う場合は `pip install .` の前に `git checkout v0.1.0` を実行してください。[v0.1.0](https://github.com/kein5/sergulath/releases/tag/v0.1.0)（2026年12月1日）のアーカイブからもインストールできます。配布しているのはソースだけです。PyPIのパッケージはまだありません。
+この例では既定のブランチ `develop` を使います。最新のリリースを使う場合は `pip install .` の前に `git checkout v0.2.0` を実行してください。[v0.2.0](https://github.com/kein5/sergulath/releases/tag/v0.2.0)（2026年12月24日）のアーカイブからもインストールできます。配布しているのはソースだけです。PyPIのパッケージはまだありません。
 
 ```sh
 git clone https://github.com/kein5/sergulath.git
@@ -332,6 +332,7 @@ JSON Lines にはホストと UTC 差付き時刻を記録します。OS と SER
 |---|---|---|
 | `sergulath hmd on` / `off` / `run` / `status` | 人がかぶらない確認のための仮想のヘッドセット（SteamVR に同梱の null ドライバー）。変える設定の写しを取り、失敗したときも元に戻す。null のヘッドセットの universe に立位のプレイエリアを足すので、SteamVR はルームセットアップを開かない。このプレイエリアは `hmd off` で取り除く | 2（試作） |
 | `sergulath driver build` / `register` / `unregister` / `run` / `status` | 仮想コントローラーのドライバー（左手と右手を出す OpenVR のドライバー）。`driver register` の終了後も登録は残るため、`driver unregister` で解除する。`driver run` は終了時に解除を試みる。[オーバーレイを押す](#オーバーレイを押す)を参照 | 2（試作。前倒し） |
+| `sergulath driver worn on` / `off` | この PC の SteamVR にヘッドセットを装着中と伝え、無人の確認中にスタンバイへ入らないようにする。ドライバーの読み込みが必要で、SteamVR を終了すると解除される。[docs/frame-setup.ja.md](frame-setup.ja.md#ヘッドセットを起こしておくframe-worn) | 試作 |
 | `sergulath controller connect` / `disconnect` / `state` / `pose` / `button` / `dashboard` | 仮想コントローラーを動かし、ボタンを押す。`pose --show KEY` は、手首のオーバーレイがヘッドセットの正面に来るように手を置く。`dashboard close` は、アプリへのボタンを止める SteamVR のダッシュボードを閉じる | 2（試作） |
 | `sergulath overlay press` | オーバーレイの実際の位置と大きさから、仮想コントローラーのレーザーを指定の場所に向けてトリガーを押す | 2（試作） |
 

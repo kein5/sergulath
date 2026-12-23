@@ -8,11 +8,11 @@ The rule that runs through every version is simple. We do not cut a version with
 
 ## Where things stand
 
-v0.1.0 (2026-12-01) is the only published release, and it contains source only. There is no PyPI package yet.
+v0.1.0 (2026-12-01) and v0.2.0 (2026-12-24) are published. Both contain source only. There is no PyPI package yet.
 
-The 0.2.0 candidate sits in draft PR #277 with the version bump and the I1 and S1 acceptance procedures written down. What holds it is not missing features. A VR View lease from 2026-12-12 still needs recovery by its original owner, so I1 recorded zero presses and S1 recorded zero seconds in each condition. `docs/checks/astarot-090.md` records that state as it is.
+0.2.0 waited for real hardware, not for features. The VR View lease from 2026-12-12 was recovered on 2026-12-19, and I1 and S1 passed on 2026-12-23 and 24. `docs/checks/astarot-090.md` records the results and how they were measured.
 
-ASTAROT is the only bundled profile. Its wrist-launcher coordinates still come from the ASTAROT 0.6.0-beta.2 era and have not been re-measured against 0.9.0. On Linux the CLI and the unit tests run, but nothing that needs a running SteamVR compositor has been measured yet.
+ASTAROT is the only bundled profile. Its wrist-launcher coordinates were re-measured against ASTAROT 0.9.0 on 2026-12-19. On Linux the CLI and the unit tests run, but nothing that needs a running SteamVR compositor has been measured yet.
 
 ## Versions
 

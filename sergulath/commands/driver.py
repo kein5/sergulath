@@ -9,6 +9,10 @@
                                     through its status window and starts it again through Steam.
   driver unregister [--restart]     Remove it again, and with --restart start SteamVR without it.
   driver status                     Whether it is registered, loaded, and what its controllers do.
+  driver worn on | off              Tell SteamVR on this PC that someone wears the headset (its
+                                    proximity input), so it does not go to standby during a check
+                                    nobody wears. Needs the driver loaded; ends with SteamVR.
+                                    A Steam Frame also has to be kept awake: `frame worn`.
   driver run [--restart] -- CMD ... Temporarily register for CMD. Refuse an existing registration.
 
 The driver adds its two controllers (left and right hand) only when asked
@@ -46,6 +50,9 @@ def add_arguments(parser) -> None:
         output.add_format(p)
     status = sub.add_parser("status", help="registered, loaded, and the controllers' state")
     output.add_format(status)
+    worn = sub.add_parser("worn", help="tell SteamVR on this PC that the headset is worn, or stop that")
+    worn.add_argument("state", choices=("on", "off"))
+    output.add_format(worn)
     run = sub.add_parser("run", help="temporarily register an unregistered driver")
     run.add_argument("--restart", action="store_true", help="restart SteamVR before and after")
     run.add_argument("--strict-restore", action="store_true", help="return 4 if recovery fails")
@@ -73,6 +80,8 @@ def _status_text(record: dict) -> str:
             pressed = [name for name, down in c["buttons"].items() if down]
             text += (f"\n  {hand}: {'connected' if c['connected'] else 'not connected'}, device {c['object_id']}, "
                      f"at {c['position']}, pressed {pressed or 'none'}")
+    if record.get("controllers", {}).get("hold_worn"):
+        text += "\n  headset: reported as worn (`sergulath driver worn off` ends it)"
     return text
 
 
@@ -88,6 +97,12 @@ def run(args) -> int:
         record = _status_record()
         output.emit(record, _status_text(record), args.format)
         return output.OK if record["registered"] else output.NOT_MET
+    if args.action == "worn":
+        driver.hold_worn(args.state == "on")
+        output.emit({"worn": args.state == "on"},
+                    "SteamVR takes the headset for worn; end it with `sergulath driver worn off`" if args.state == "on"
+                    else "the headset is no longer reported as worn", args.format)
+        return output.OK
     if args.action == "register":
         expected = os.environ.pop("SERGULATH_EXPECTED_HMD", "") if args.suite_hmd_v1 else ""
         if expected:

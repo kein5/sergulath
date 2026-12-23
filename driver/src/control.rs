@@ -9,6 +9,7 @@
 //! pose <left|right> x y z qw qx qy qz    -> ok        (SteamVR's raw tracking space, metres)
 //! button <left|right> <name> <0|1>       -> ok        (name: trigger, grip, menu, system)
 //! standby <block|allow>                -> ok        (ShouldBlockStandbyMode; allow by default)
+//! worn <hold|release>                    -> ok        (the headset's /proximity: held true; off by default)
 //! state                                  -> ok {json}
 //! ```
 
@@ -60,6 +61,8 @@ pub enum Command {
     State,
     /// Ask SteamVR to stay out of standby (ShouldBlockStandbyMode) while a check runs.
     BlockStandby(bool),
+    /// Tell SteamVR on this PC that the headset is worn (its `/proximity` input) while a check runs.
+    HoldWorn(bool),
 }
 
 pub fn parse(line: &str) -> Result<Command, String> {
@@ -72,6 +75,8 @@ pub fn parse(line: &str) -> Result<Command, String> {
         ["state"] => Ok(Command::State),
         ["standby", "block"] => Ok(Command::BlockStandby(true)),
         ["standby", "allow"] => Ok(Command::BlockStandby(false)),
+        ["worn", "hold"] => Ok(Command::HoldWorn(true)),
+        ["worn", "release"] => Ok(Command::HoldWorn(false)),
         ["connect", hand] => Ok(Command::Connect(Hand::parse(hand)?)),
         ["disconnect", hand] => Ok(Command::Disconnect(Hand::parse(hand)?)),
         ["pose", hand, rest @ ..] if rest.len() == 7 => {
@@ -126,6 +131,10 @@ pub struct State {
     pub object_ids: [Option<u32>; 2],
     /// Whether the driver asks SteamVR not to go to standby. Off until asked.
     pub block_standby: bool,
+    /// Whether the driver holds the headset's `/proximity` at true. Off until asked.
+    pub hold_worn: bool,
+    /// Set by the driver side: OpenVR's input error of the last write, None before one.
+    pub worn_error: Option<i32>,
 }
 
 impl State {
@@ -136,6 +145,11 @@ impl State {
             Command::State => format!("ok {}", self.to_json()),
             Command::BlockStandby(on) => {
                 self.block_standby = on;
+                "ok".into()
+            }
+            Command::HoldWorn(on) => {
+                self.hold_worn = on;
+                self.worn_error = None;  // so that a caller sees the result of this request
                 "ok".into()
             }
             Command::Connect(hand) => self.change(hand, |h| h.connected = true),
@@ -169,7 +183,9 @@ impl State {
                 h.rotation[0], h.rotation[1], h.rotation[2], h.rotation[3], buttons.join(",")
             )
         }).collect();
-        format!("{{\"version\":\"{VERSION}\",\"block_standby\":{},{}}}", self.block_standby, hands.join(","))
+        let worn_error = self.worn_error.map_or("null".to_string(), |v| v.to_string());
+        format!("{{\"version\":\"{VERSION}\",\"block_standby\":{},\"hold_worn\":{},\"worn_error\":{worn_error},{}}}",
+                self.block_standby, self.hold_worn, hands.join(","))
     }
 }
 
@@ -189,6 +205,17 @@ mod tests {
         assert!(parse("button left thumb 1").unwrap_err().contains("unknown button"));
         assert!(parse("connect middle").unwrap_err().contains("unknown hand"));
         assert!(parse("jump").is_err());
+    }
+
+    #[test]
+    fn worn_is_held_only_when_asked() {
+        let mut state = State::default();
+        assert!(!state.hold_worn);
+        state.apply(parse("worn hold").unwrap());
+        assert!(state.hold_worn && state.to_json().contains("\"hold_worn\":true,\"worn_error\":null"));
+        state.apply(parse("worn release").unwrap());
+        assert!(!state.hold_worn);
+        assert!(parse("worn").is_err());
     }
 
     #[test]

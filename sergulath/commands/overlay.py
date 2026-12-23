@@ -4,7 +4,9 @@
       List the profile's overlays: found, shown, alpha, width; --placement adds what each follows
       and where it sits; --save writes their pixels as PNG. Read-only. While the headset is in
       standby, --save reads and writes no pixels (SteamVR hands out none, or the ones from
-      before standby): each record has "headset": "standby" and the command exits 1.
+      before standby): each record has "headset": "standby" and the command exits 1. It also
+      exits 1 when no pixels could be read from any of the overlays, and 4 when a PNG cannot be
+      written.
   overlay press --overlay KEY (--at U V | --button NAME) [--hand right] [--dry-run]
       Point a virtual controller's laser at a spot and click its trigger. U and V run 0..1 from
       the left and the top of what the overlay shows; --button takes the spot from the profile
@@ -20,6 +22,7 @@ from pathlib import Path
 
 from .. import output, profiles
 from ..core import driver, host, overlay, press, steamvr
+from ..profiles import check
 
 NAME = "overlay"
 HELP = "list an app's overlays (found, shown, alpha, width, placement), or press a spot on one"
@@ -76,19 +79,26 @@ def _press(args) -> int:
     if not math.isfinite(args.hover) or args.hover < 0:
         output.note("--hover must be finite and non-negative")
         return output.USAGE
+    # Refuse what `profiles check --for overlay-press` calls invalid, among the fields this press reads.
+    fields = ["laser", "laser.pitch_up_deg", "holders", f"holders.{args.overlay}"]
+    if args.button is not None:
+        for section in ("buttons", "button_bounds"):
+            fields += [section, f"{section}.{args.overlay}", f"{section}.{args.overlay}.{args.button}"]
+    invalid = [item for item in check.requirements(profile, "overlay-press")
+               if item["status"] == "invalid" and item["path"] in fields]
+    for item in invalid:
+        output.note(f"{item['path']} in profile {args.profile}: expected {item['expected']}")
+    if invalid:
+        return output.USAGE
+    bounds = None
     if args.button is not None:
         spots = profile.get("buttons", {}).get(args.overlay, {})
         if args.button not in spots:
             output.note(f"no button {args.button!r} for {args.overlay} in profile {args.profile} "
                         f"(known: {', '.join(spots) or 'none'})")
             return output.USAGE
-        spot = spots[args.button]
-        if not (isinstance(spot, list) and len(spot) == 2
-                and all(type(x) in (int, float) and 0 <= x <= 1 for x in spot)):
-            output.note(f"button {args.button!r} for {args.overlay} in profile {args.profile} "
-                        "must be [u, v] with two numbers between 0 and 1 inclusive")
-            return output.USAGE
-        u, v = spot
+        u, v = spots[args.button]
+        bounds = profile.get("button_bounds", {}).get(args.overlay, {}).get(args.button)
     else:
         u, v = args.at
         if not (0 <= u <= 1 and 0 <= v <= 1):
@@ -97,8 +107,7 @@ def _press(args) -> int:
     pitch = float(profile.get("laser", {}).get("pitch_up_deg", 0.0))
     with steamvr.background_client() as openvr:
         result = press.press(openvr, args.overlay, u, v, hand=args.hand, distance_m=args.distance,
-                             bounds=profile.get("button_bounds", {}).get(args.overlay, {}).get(args.button),
-                             holder=profile.get("holders", {}).get(args.overlay),
+                             bounds=bounds, holder=profile.get("holders", {}).get(args.overlay),
                              expect_visible=args.expect_visible, expect_hidden=args.expect_hidden,
                              pitch_up_deg=pitch, hold_s=args.hold, hover_s=args.hover, dry_run=args.dry_run)
     record = {**result.to_dict(), "button": args.button}
@@ -144,5 +153,13 @@ def run(args) -> int:
         output.note("the headset is in standby: no pixels were read or saved. Wake it, or restart SteamVR "
                     "under the virtual headset (`sergulath hmd off` then `hmd on`); `sergulath view save "
                     "--headset --overlay KEY` reads overlays from the virtual headset's window instead")
+        return output.NOT_MET
+    if problem := overlay.unwritten(states):
+        output.note(problem)
+        return output.FAILED
+    if args.save and any(s.found for s in states) and not any(s.image for s in states):
+        output.note("no pixels were saved: no image could be read from these overlays (SteamVR may hand out none for "
+                    "one drawn from a GPU texture or not drawn yet). `sergulath view save --headset --overlay KEY` "
+                    "reads overlays from the virtual headset's window instead")
         return output.NOT_MET
     return output.OK if any(s.found for s in states) else output.NOT_MET

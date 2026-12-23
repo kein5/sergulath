@@ -1,5 +1,8 @@
 """sergulath watch: sample the headset and controllers at a fixed interval (read-only).
 
+A round in which SteamVR lists no headset and no controller is recorded as well, with its number
+and time ("source": "no_devices" with --format json).
+
 With --frame, each sample also reads a standalone headset's own system overlays over SSH (see
 `sergulath frame`), so a record shows when the headset put up its own screens. On a Steam
 Frame, `XRService-CameraOverlay` shown means the "outside the play space" camera screen is up.
@@ -14,7 +17,6 @@ from __future__ import annotations
 import argparse
 import math
 import re
-import tomllib
 from dataclasses import asdict
 from pathlib import Path
 
@@ -90,7 +92,14 @@ def _frame_part(target: frame.Target, sample: int, when: str, fmt: str) -> str:
     if fmt == "json":
         for s in states:
             output.emit({"source": "frame", "time": when, "sample": sample, **s}, "", "json")
-    return "frame: " + (", ".join(shown) + " shown" if shown else "no system screen shown")
+    parts = [", ".join(shown) + " shown"] if shown else []
+    for s in states:
+        # Without a key it is an error of the probe: a screen it did not read may be shown.
+        if "unread" in s:
+            parts.append(f"{', '.join(s['unread'])} not read ({s['error']})")
+        elif "key" not in s:
+            parts.append(f"not read ({', '.join(f'{name} {value}' for name, value in s.items())})")
+    return "frame: " + (", ".join(parts) or "no system screen shown")
 
 
 def _summary(args) -> int:
@@ -132,14 +141,7 @@ def run(args) -> int:
         output.note("--overlay requires a non-empty key")
         return output.USAGE
     if args.profile is not None:
-        try:
-            profile, source = profiles.load_with_source(args.profile)
-        except profiles.UnknownProfile:
-            output.note(f"unknown profile or file: {args.profile!r}")
-            return output.USAGE
-        except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
-            output.note(f"{args.profile!r}: {e}")
-            return output.USAGE
+        profile, source = profiles.load_with_source(args.profile)
         overlays = profile.get("overlays", {})
         if not isinstance(overlays, dict) or any(not key.strip() or "\0" in key for key in overlays):
             output.note(f"{args.profile!r}: expected an [overlays] table with non-empty overlay keys")
@@ -160,18 +162,19 @@ def run(args) -> int:
     target = frame.Target(host=args.frame_host) if args.frame else None
     try:
         with steamvr.background_client() as openvr:
-            for samples in watch.sample_series(openvr, args.count, args.interval):
+            for sampled in watch.sample_series(openvr, args.count, args.interval):
                 if record:
-                    record.add(samples)
-                when = samples[0].time if samples else ""
+                    record.add(sampled)
+                number, when = sampled.sample, sampled.time
                 if args.format == "json":
-                    for s in samples:
+                    for s in sampled.devices:
                         output.emit({"source": "steamvr", **asdict(s)}, "", "json")
-                number = samples[0].sample if samples else 0
+                    if not sampled.devices:  # so that the record shows this round was sampled
+                        output.emit({"source": "no_devices", "time": when, "sample": number}, "", "json")
                 overlay_text = _overlay_part(openvr, keys, number, when, args.format) if keys else ""
                 frame_text = _frame_part(target, number, when, args.format) if target else ""
                 if args.format != "json":
-                    line = "; ".join(part for part in (f"{when} {watch.summary(samples)}".strip(), overlay_text, frame_text) if part)
+                    line = "; ".join(part for part in (f"{when} {watch.summary(sampled.devices)}", overlay_text, frame_text) if part)
                     output.emit({}, line, "text")
     finally:
         if record:

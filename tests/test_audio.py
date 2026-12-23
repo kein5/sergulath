@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.request
 import wave
@@ -138,6 +139,25 @@ class AudioLevelTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "several devices"):
             audio.find("cab", found=found)
 
+    def test_a_name_that_fits_several_recording_devices_picks_none(self):
+        """The first one listed is not the microphone the user agreed to."""
+        mics = [audio.Device(2, "Mic A", "input", 1, 1000), audio.Device(3, "Mic B", "input", 1, 1000)]
+        with self.assertRaisesRegex(ValueError, "several devices: Mic A, Mic B$"):
+            audio.find("mic", True, mics)
+        self.assertIs(audio.find("mic b", True, mics), mics[1])
+        self.assertIs(audio.find("mic", True, mics[1:]), mics[1])
+        with self.assertRaisesRegex(PermissionError, "--allow-input"):
+            audio.find("mic", False, mics)
+        self.assertIs(audio.find("c", True, [*mics, self.device]), self.device)  # a playback device still goes first
+
+    def test_devices_of_one_name_are_told_apart_by_their_own_names(self):
+        for kind in ("input", "output"):
+            with self.subTest(kind=kind):
+                twins = [audio.Device(i, "USB Audio", kind, 1, 1000, f"usb.{i}", f"usb.{i}") for i in (1, 2)]
+                with self.assertRaisesRegex(ValueError, r"several devices: USB Audio \(usb\.1\), USB Audio \(usb\.2\)$"):
+                    audio.find("USB Audio", True, twins)
+                self.assertIs(audio.find("usb.2", True, twins), twins[1])
+
     def test_empty_name_is_rejected_before_device_lookup_and_whitespace_still_matches(self):
         spaced = audio.Device(2, "Cable Two", "output", 1, 1000)
         with mock.patch.object(audio, "devices", return_value=[self.device]) as devices:
@@ -181,6 +201,25 @@ class AudioCommandTest(unittest.TestCase):
                     self.assertEqual((code, out), (output.USAGE, ""), err)
                     self.assertIn(option, err)
 
+    def test_a_threshold_that_no_or_every_sound_exceeds_is_rejected_before_device_lookup(self):
+        """`--threshold 50 --expect silence` passed whatever was playing."""
+        for value in ("50", "0", "-0.0", "-120.1", "-200"):
+            with self.subTest(value=value):
+                code, out, err = _run(["audio", "check", "--device", "Cable", f"--threshold={value}"])
+                self.assertEqual((code, out), (output.USAGE, ""), err)
+                self.assertIn("--threshold", err)
+                self.devices.assert_not_called()
+
+    def test_any_accepted_threshold_tells_the_loudest_sound_from_silence(self):
+        loudest, nothing = array.array("h", [-32768, 32767] * 500).tobytes(), bytes(2000)
+        for value in ("-120", "-50", "-0.1"):
+            for raw, heard in ((loudest, "sound"), (nothing, "silence")):
+                with self.subTest(value=value, heard=heard):
+                    self.check.side_effect = lambda device, seconds, threshold, min_active, *_: audio.level_of(
+                        device, raw, 1, threshold, min_active, None)
+                    code, _, err = _run(["audio", "check", "--device", "Cable", f"--threshold={value}", "--expect", heard])
+                    self.assertEqual(code, output.OK, err)
+
     def test_negative_min_active_is_rejected_before_device_lookup_and_zero_is_not(self):
         self.check.side_effect = lambda device, seconds, threshold, min_active, *_: audio.level_of(
             device, b"", seconds, threshold, min_active, None)
@@ -205,13 +244,38 @@ class AudioCommandTest(unittest.TestCase):
 
     def test_during_command_is_deferred_until_recording_and_uses_the_same_python(self):
         self.check.return_value = audio.level_of(self.device, b"", 1, -50, 300, None)
-        with mock.patch.object(subprocess, "run") as run:
+        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
             code, _, _ = _run(["audio", "check", "--device", "Cable", "--", "sergulath", "profiles"])
             self.assertEqual(code, output.NOT_MET)
             run.assert_not_called()
             during = self.check.call_args.args[-1]
             during()
-            run.assert_called_once_with([sys.executable, "-m", "sergulath", "profiles"], capture_output=True)
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args, ([sys.executable, "-m", "sergulath", "profiles"],))
+
+    def test_a_failed_command_never_passes_the_check(self):
+        """Silence proves nothing about the app when the command that should make it speak did not work."""
+        tone = array.array("h", [16384] * 1000).tobytes()
+        for heard, raw in (("silence", b""), ("sound", tone)):
+            def listen(device, *args):
+                args[-1]()
+                return audio.level_of(device, raw, 1, -50, 300, None)
+
+            self.check.side_effect = listen
+            check = ["audio", "check", "--device", "Cable", "--expect", heard, "--", sys.executable, "-c"]
+            for name, script, reason in (
+                    ("last line of stderr", "import sys; print('data'); sys.exit('looking\\nno field x')", "exited 1.*: no field x"),
+                    ("stdout when stderr is empty", "print('not here'); raise SystemExit(3)", "exited 3.*: not here"),
+                    ("silent", "raise SystemExit(4)", "exited 4")):
+                with self.subTest(name, heard=heard):
+                    code, out, err = _run([*check, script])
+                    self.assertEqual((code, out), (output.FAILED, ""), err)
+                    self.assertRegex(err, reason)
+                    self.assertEqual(len(err.splitlines()), 1, err)
+            with self.subTest("works", heard=heard):
+                code, out, err = _run([*check, "print('sent')"])
+                self.assertEqual((code, err), (output.OK, ""))
+                self.assertIn(f": {heard};", out)
 
     def test_listing_reports_device_metadata_without_recording(self):
         code, out, _ = _run(["audio", "devices", "--format", "json"])
@@ -242,10 +306,66 @@ class BackendTest(unittest.TestCase):
                         with self.assertRaisesRegex(RuntimeError, "callback failed"):
                             audio._record_pulse(device, 0.02, during=mock.Mock(side_effect=RuntimeError("callback failed")))
                     else:
-                        self.assertEqual(audio._record_pulse(device, 0.02), bytes(40))
+                        self.assertEqual(audio._record_pulse(device, 0.02), (bytes(40), 0.02))
                 self.assertTrue(proc.stdout.closed)
                 self.assertTrue(proc.stderr.closed)
                 self.assertIsNotNone(proc.returncode)
+
+    def test_a_recording_that_stops_early_is_not_silence(self):
+        """parec delivers silence too, so missing audio was never heard. The rate gives 40 bytes for 0.02 s."""
+        device = audio.Device(1, "Cable", "output", 1, 1000, "cable.monitor")
+        write = "import sys, time; sys.stdout.buffer.write(bytes(38)); sys.stdout.flush(); "
+        for name, script, reason in (("dies", write + "sys.exit('banner\\nConnection terminated')", ": banner; Connection terminated$"),
+                                     ("ends", write, "$"), ("stalls", write + "time.sleep(60)", "$")):
+            with self.subTest(name):
+                proc = self.enterContext(subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+                # Once the first data is there, do not wait long for the rest from one that stalls.
+                during = mock.Mock(side_effect=lambda: setattr(audio, "LATE_S", 0.1) if name == "stalls" else None)
+                with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
+                        mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
+                        mock.patch.object(audio, "LATE_S", 5.0), mock.patch.object(subprocess, "Popen", return_value=proc), \
+                        self.assertRaisesRegex(RuntimeError, r"cable\.monitor stopped after 0\.019 of 0\.02 s" + reason):
+                    audio.check(device, 0.02, during=during)
+                during.assert_called_once_with()
+                self.assertIsNotNone(proc.returncode)
+
+    def test_parec_hears_what_follows_a_command_that_outlasts_the_seconds(self):
+        """The stand-in for parec delivers in real time: silence, and a tone from 0.1 s after the command is done."""
+        script = ("import array, pathlib, sys, time\n"
+                  "done = None\n"
+                  "while True:\n"
+                  "    now = time.monotonic()\n"
+                  "    if done is None and pathlib.Path(sys.argv[1]).exists(): done = now\n"
+                  "    loud = done is not None and now - done > 0.1\n"
+                  "    sys.stdout.buffer.write(array.array('h', [16384 * loud] * 20).tobytes()); sys.stdout.buffer.flush()\n"
+                  "    time.sleep(0.02)\n")
+        device = audio.Device(1, "Cable", "output", 1, 1000, "cable.monitor")
+        with tempfile.TemporaryDirectory() as root:
+            sent = Path(root) / "sent"
+
+            def during():
+                time.sleep(0.8)
+                sent.touch()
+
+            proc = self.enterContext(subprocess.Popen([sys.executable, "-c", script, str(sent)],
+                                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+            with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
+                    mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
+                    mock.patch.object(subprocess, "Popen", return_value=proc):
+                level = audio.check(device, 0.6, min_active_ms=200, during=during)
+        self.assertTrue(level.sound, level)
+        self.assertGreaterEqual(level.seconds, 1.4)
+        self.assertLess(level.active_ms, 700)
+
+    def test_without_a_command_the_seconds_are_those_asked_for(self):
+        device = audio.Device(1, "Cable", "output", 1, 1000, "cable.monitor")
+        command = [sys.executable, "-c", "import array, sys; sys.stdout.buffer.write(array.array('h', [16384] * 20 + [0] * 180).tobytes())"]
+        proc = self.enterContext(subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+        with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
+                mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
+                mock.patch.object(subprocess, "Popen", return_value=proc):
+            level = audio.check(device, 0.123)
+        self.assertEqual((level.seconds, len(level.frames), level.active_ms), (0.123, 7, 20))
 
     def test_pactl_failure_reports_the_source_and_stderr(self):
         with mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
@@ -280,7 +400,8 @@ class BackendTest(unittest.TestCase):
 
             level = audio.check(audio.Device(1, "Cable", "output", 1, 1000), 0.02, during=during)
             self.assertEqual(level.active_ms, 20)
-            clock.sleep.assert_called_once_with(0)
+            clock.sleep.assert_called_once_with(0.02)  # the command took 1 s: the seconds count from its end
+            self.assertEqual(level.seconds, 1.02)
             stream.close.assert_called_once_with()
             pa.terminate.assert_called_once_with()
 

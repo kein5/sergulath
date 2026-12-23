@@ -36,6 +36,8 @@ STEAMVR_TIME = re.compile(
 )
 UTC_TIME = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) UTC ")
 
+TAIL_BYTES = 8 * 1024 * 1024  # the first read from the end of a log
+
 
 @dataclass
 class Line:
@@ -95,13 +97,17 @@ def _read(path: Path, since: datetime | None, source: str) -> list[Line]:
     if not path.is_file():
         output.note(f"no {source} log at {path}")
         return []
-    # The app keeps its log open; reading shares it, and a large log is read from its tail.
+    # The app keeps its log open; reading shares it. A large log is read from its tail, going
+    # further back until a line from before `since` shows that the whole period was read.
     with path.open("rb") as f:
-        f.seek(0, os.SEEK_END)
-        size = f.tell()
-        f.seek(max(0, size - 8 * 1024 * 1024))
-        text = f.read().decode("utf-8-sig", "replace")
-    lines = parse(text.splitlines(), source)
+        size = f.seek(0, os.SEEK_END)
+        start = 0 if since is None else max(0, size - TAIL_BYTES)
+        while True:
+            f.seek(start)
+            lines = parse(f.read().decode("utf-8-sig", "replace").splitlines(), source)
+            if not start or (lines and lines[0].when < since):
+                break
+            start = max(0, size - 4 * (size - start))
     return [line for line in lines if since is None or line.when >= since]
 
 

@@ -9,8 +9,8 @@
                                           Put back the keys of the latest (or the named) snapshot.
   settings pending                        Snapshots not restored yet (a check that did not finish).
 
-Values are JSON (300, false, "null"); other text is a string. Snapshots are kept in
-records/settings/ (ignored by git); a restored one is renamed *.restored.json.
+Values are JSON (300, false, "null"); other text is a string. A number must be finite. Snapshots
+are kept in records/settings/ (ignored by git); a restored one is renamed *.restored.json.
 
 Example: keep the screens on during a check, then put it back.
   sergulath settings set power.turnOffScreensTimeout=1800 --restart
@@ -81,6 +81,7 @@ def _guard_running(restart: bool) -> bool:
         if not restart:
             output.note("SteamVR is running and rewrites its settings file; pass --restart (or quit SteamVR)")
             return False
+        settings.read()  # damaged settings are found while SteamVR still runs
         driver.quit_steamvr()
     return True
 
@@ -92,7 +93,10 @@ def _parse_pairs(pairs) -> dict:
         if not equals:
             raise ValueError(f"a setting is KEY=VALUE, not {pair!r}")
         settings.split(key)
-        changes[key] = settings.parse_value(value)
+        try:
+            changes[key] = settings.parse_value(value)
+        except ValueError as e:
+            raise ValueError(f"{key}: {e}") from e
     return changes
 
 

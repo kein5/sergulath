@@ -113,15 +113,15 @@ sergulath overlay --profile astarot --save records/overlays
 
 Listing overlays with `overlay` is read-only. `overlay press` can send controller input. `watch`, `profiles` and `caption check` are read-only. Running `caption sample` presses the app's own sample button. During a live check, `watch` and `overlay` connect to a running SteamVR instance as background OpenVR clients.
 
-`watch summary` reads only the saved JSON Lines file. UTF-8 works with or without a byte order mark (BOM). UTF-16 requires a BOM, which Windows PowerShell 5.1 adds when you redirect output. CSV omits the extra Frame and overlay rows.
+`watch summary` reads only the saved JSON Lines file. UTF-8 works with or without a byte order mark (BOM). UTF-16 requires a BOM, which Windows PowerShell 5.1 adds when you redirect output. CSV omits the extra Frame and overlay rows, and a round without devices is a row with only `time` and `sample`.
 
-The summary sorts HMD samples by sample number before it identifies runs, even when timestamps go backward. For each run of consecutive HMD samples with `pose_valid=false`, the summary shows the first and last sample numbers and times. It checks every number from 0 through the highest number recorded by any source. A number with no HMD row counts as a missing sample and ends the run. The summary cannot tell how many samples are missing at the end if all their rows are absent.
+The summary sorts HMD samples by sample number before it identifies runs, even when timestamps go backward. For each run of consecutive HMD samples with `pose_valid=false`, the summary shows the first and last sample numbers and times. It checks every number from 0 through the highest number recorded by any source. A number with no HMD row counts as a missing sample and ends the run. Rounds that `watch` never reached, such as when it was stopped early, have no rows, so the summary cannot count them.
 
 If HMD rows share a sample number, the summary counts them once when `time`, `pose_valid`, and `activity` match. If any of these fields differ, `watch summary` reports the conflicting line and exits with code 2.
 
-When no devices are present, live `watch` assigns sample number 0 and an empty time to the auxiliary rows. Repeated rounds then share the same number.
+When SteamVR lists no headset and no controller, `watch` still records the round, as a `no_devices` row with its number and time, and the summary counts it as missing. Older recordings lack this row. Their Frame and overlay rows from such rounds have sample number 0 and an empty time, so repeated rounds share the same number.
 
-The summary counts standby and Frame probe failures (SSH, initialization or interface errors) separately, each at most once per sample number. A missing individual overlay doesn't count as a probe failure. The summary draws no conclusions about cause when events coincide.
+The summary counts standby and Frame probe failures (SSH, initialization or interface errors, or a probe that stopped early) separately, each at most once per sample number. A missing individual overlay doesn't count as a probe failure. The summary draws no conclusions about cause when events coincide.
 
 With `--format json`, each run gets one `invalid_pose` row. A single `summary` row comes last, even when the exit code is 1. In that case, `hmd_samples` is 0, but `missing_hmd` and `frame_errors` can still be nonzero. Exit codes are 0 for success, 1 for no HMD samples, 2 for malformed input (including a truncated JSON line) and 4 for a file error.
 
@@ -147,7 +147,7 @@ Starting with ASTAROT 0.7.0-beta.3, settings open in a separate window called "A
 
 The app's own sample sends a caption once a second while the settings page is open. It leaves all settings unchanged. `caption check` checks whether the caption overlay is visible, has nonzero opacity and contains drawn content. Captions fade out a few seconds after the last line.
 
-The VR View shows captions only while the headset tracks. A Steam Frame left on a desk loses tracking and the view turns a single solid colour. The `--view` option records that image as blank. To see a caption without anyone wearing a headset, crop it from the virtual headset's image (see [Checks nobody wears](#checks-nobody-wears)).
+The VR View shows captions only while the headset tracks. A Steam Frame left on a desk loses tracking and the view turns a single solid colour. The `--view` option records that image as blank. It needs the VR View window open (`sergulath view open`); if the window is closed or minimized, nothing is saved and `caption check` exits with 4. To see a caption without anyone wearing a headset, crop it from the virtual headset's image (see [Checks nobody wears](#checks-nobody-wears)).
 
 ## The command line comes first
 
@@ -164,7 +164,7 @@ All commands follow the same conventions.
 | Exit codes | When they apply |
 |---|---|
 | Default | Exit codes are `0` for success, `1` for an unmet check or unavailable feature, `2` for usage errors, `3` when SteamVR is unavailable and `4` for failure. `driver run` and `hmd run` pass through the child command’s exit code by default. If recovery fails, stderr reports the reason and the child’s code (`child_exit`). Add `--strict-restore` before `--` to return `4` on recovery failure. |
-| `frame overlays` | `frame overlays` returns `1` if none of the requested overlays were found, `3` if OpenVR initialization failed on the headset (`init_error`) and `4` if the overlay interface could not be obtained (`interface_error`). |
+| `frame overlays` | `frame overlays` returns `1` if none of the requested overlays were found or `--save` had no image to save, `3` if OpenVR initialization failed on the headset (`init_error`) and `4` if the overlay interface could not be obtained (`interface_error`), the probe stopped before it read every overlay (`unread`) or an image could not be copied back (`copy_error`). |
 | `suite run` | `suite run` returns `1` if a case fails or encounters an error. With `--strict-cleanup`, a failed reset or teardown takes precedence and returns `4`. Without the flag, the command reports cleanup problems without changing the exit code. |
 
 When a run gets stuck, see [docs/troubleshooting.md](docs/troubleshooting.md).
@@ -190,6 +190,8 @@ SERGULATH sets three more variables for its helpers. Leave these to SERGULATH. T
 The virtual controller driver (`driver/`) is a SteamVR driver written in Rust. It runs as a DLL on Windows and a shared library on Linux. It gives SteamVR a left and a right controller. SERGULATH moves the controllers and presses their buttons over UDP on 127.0.0.1.
 
 The driver adds a device when it receives a UDP `connect` command. In addition to `controller connect`, both `overlay press` (even with `--dry-run`) and `controller dashboard close` can send this command.
+
+`controller button` presses only a connected virtual controller; otherwise it exits 4. `--state up` works without one. `controller pose` exits 1 when apps do not see the virtual controller, for example because it is not connected or a real controller has that hand.
 
 By default, `sergulath controller dashboard close` succeeds once the dashboard closes, even if apps still cannot receive buttons. Before sending a button press, run `sergulath controller dashboard close --require-input` and check for exit 0. It returns 1 if no single poll within three seconds finds the dashboard closed and input available, even if the dashboard was already closed at the start.
 
@@ -319,7 +321,7 @@ Run `sergulath --help` to list commands. For a command's options, use its own he
 | `sergulath sleep status` / `run` / `wait` | [Temporary SteamVR power settings](#temporary-steamvr-power-settings) and read-only tracking observation | prototype |
 | `sergulath settings show` / `set` / `restore` / `pending` | SteamVR settings (`section.name=value`), changed only after a snapshot of the keys, restored key by key. A snapshot taken while a virtual headset was already on (its "before" holds `forcedDriver` `null`) is marked and not restored unless `--allow-virtual-before` | 0, done |
 | `sergulath chaperone show` / `apply` / `restore` | The play area: read it; set a size (and walls) through the chaperone setup API after a snapshot of `chaperone_info.vrchap`; write the file back. SteamVR 2.19.4 keeps even a "temporary" commit on disk, so the change lasts until `restore`, not for the session only | 1, done |
-| `sergulath lock status` / `release --force --lease-id ID` | Who is using SteamVR on this PC. Commands that start, quit or restart SteamVR or change its headset, drivers or settings share one lease per PC; another working folder is refused (exit 4) until its command ends or its change (`hmd on`, `view open`, `chaperone apply`, `settings set`) is undone | 2, prototype |
+| `sergulath lock status` / `diagnose` / `release --force --lease-id ID` | Who is using SteamVR on this PC. Commands that start, quit or restart SteamVR or change its headset, drivers or settings share one lease per PC; another working folder is refused (exit 4) until its command ends or its change (`hmd on`, `view open`, `chaperone apply`, `settings set`) is undone. `diagnose` explains a lease that stays and names the folder and command that undo it, without changing anything | 2, prototype |
 
 ### Virtual devices
 
@@ -409,7 +411,7 @@ On Linux, you can install SERGULATH with `pip install .` and run every command. 
 |---|---|---|
 | Processes and Steam | `tasklist`, `taskkill`, the registry | `/proc` and signals; Steam in `~/.steam/steam`, `~/.local/share/Steam` or the Flatpak folder, started with `steam` on `PATH`. SteamVR is quit with SIGTERM to vrmonitor |
 | Starting SteamVR | through Steam | through Steam, which has to be running and signed in: SteamVR for Linux runs in the Steam Linux Runtime (sniper) and starts its compositor through Steam's launcher service. Process names inside it are read as on the host (`vrmonitor.exe`, see `core/host.py`) |
-| Pressing the app's buttons (`app press`/`type`/`home`, `caption sample`) | UI Automation (Windows PowerShell) | AT-SPI, through the system's Python with `gi` (`SERGULATH_ATSPI_PYTHON` to choose another). The app must not run with `NO_AT_BRIDGE=1`; `app start` takes it out. WebKitGTK shows a `<details>` fold's `<summary>` with no role; it is pressed like WebView2's button |
+| Pressing the app's buttons (`app press`/`type`/`home`, `caption sample`) | UI Automation (Windows PowerShell) | AT-SPI, through the system's Python with `gi` (`SERGULATH_ATSPI_PYTHON` to choose another). The app must not run with `NO_AT_BRIDGE=1`; `app start` takes it out. WebKitGTK shows a `<details>` fold's `<summary>` with no role. It can be pressed only if it has a click handler of its own or `role=button`. WebKitGTK gives a web page's text fields no way to set their text, so `app type` fails in such an app (both measured with WebKitGTK 2.54.5) |
 | Window capture (`view open`/`close`/`save`, `caption check --view`) | PrintWindow | Xlib (`libX11`, `XGetImage`): the VR View (SteamVR's Qt has only xcb) and the null driver's window (vrcompositor-launcher.sh sets `SDL_VIDEODRIVER=x11`) are X11 windows, through XWayland on a Wayland desktop. Without `DISPLAY` these say they are not available |
 | `audio` | WASAPI loopback (PyAudioWPatch) | `pactl` lists, `parec` records (PulseAudio, or PipeWire with pipewire-pulse): a playback device is a sink, read through its monitor. ASTAROT's virtual microphone route is a sink too ("VRCT Managed TTS Input", `vrct.managed.tts`, from 0.6.x) |
 | Virtual controller driver | `bin/win64/driver_sergulath.dll` | `bin/linux64/driver_sergulath.so` (x86-64) or `bin/linuxarm64/driver_sergulath.so` (ARM64). Build it on the PC that runs SteamVR (the runtime uses the host's C library when it is newer); keep the checkout under the home folder, which the runtime shares |

@@ -11,9 +11,10 @@ cannot share that lease even in the same folder. The restriction expires with th
 
 A lease is kept while either
 - a process of the owner is inside a locked command (its pid is alive), or
-- the owner left SteamVR changed on purpose (`hold`): `hmd on`, `view open` and `chaperone
-  apply` hold it until `hmd off`, `view close` or `chaperone restore`. A hold names its snapshot
-  file; once that snapshot is restored (renamed) or gone, the hold no longer counts.
+- the owner left SteamVR changed on purpose (`hold`): `hmd on`, `view open`, `chaperone apply`,
+  `settings set` and `sleep run` hold it until `hmd off`, `view close`, `chaperone restore` or
+  `settings restore`. A hold names its snapshot file; once that snapshot is restored (renamed)
+  or gone, the hold no longer counts.
 
 A lease left by a session that ended without undoing its change can be released with
 `sergulath lock release --force` after checking the other session is really gone.
@@ -43,6 +44,24 @@ def sleep_snapshot(lease: dict | None) -> Path | None:
     return next((Path(h["snapshot"]) for h in (lease or {}).get("holds", []) if h["label"] == "sleep"), None)
 
 
+def hold_kind(label: str) -> str | None:
+    """Which change a hold stands for. `settings` names its file, and a suite prefixes `hmd` with its token."""
+    if label.startswith("settings "):
+        return "settings"
+    if label.endswith("-hmd"):
+        return "hmd"
+    return label if label in ("hmd", "view", "chaperone", "sleep") else None
+
+
+def undo_command(hold: dict) -> str | None:
+    """What the owner runs to undo a held change. A sleep trial has its own verified recovery."""
+    kind = hold_kind(hold["label"])
+    if kind == "settings":
+        return f'sergulath settings restore --snapshot "{hold["snapshot"]}"'
+    return {"hmd": "sergulath hmd off", "view": "sergulath view close",
+            "chaperone": "sergulath chaperone restore"}.get(kind)
+
+
 def describe_pids(lease: dict) -> str:
     uncertain = lease.get("unverified_pids", [])
     running = [p for p in lease.get("pids", []) if p not in uncertain]
@@ -65,12 +84,15 @@ class Busy(RuntimeError):
                 f'sergulath settings restore --snapshot "{saved}" --restart')
             return
         holds = ", ".join(h["label"] for h in lease.get("holds", [])) or "none"
+        commands = filter(None, map(undo_command, reversed(lease.get("holds", []))))
+        undo = ", then ".join(f"`{command}`" for command in commands)
         super().__init__(
             f"SteamVR is in use by another sergulath (owner {lease.get('owner')}, command "
             f"{lease.get('command')!r} since {lease.get('since')}, {describe_pids(lease)}, "
-            f"holds {holds}); nothing was changed. Wait for it, or undo its change there "
-            "(`sergulath hmd off`, `view close`, `chaperone restore`); if that session is gone, "
-            "check `sergulath lock status` before `sergulath lock release --force --lease-id ID`")
+            f"holds {holds}); nothing was changed. Wait for it"
+            + (f", or undo its change there ({undo})" if undo else "")
+            + "; if that session is gone, check `sergulath lock status` before "
+            "`sergulath lock release --force --lease-id ID`")
 
 
 def state_dir() -> Path:
@@ -139,15 +161,22 @@ def alive(pid: int) -> bool:
 
 
 def read() -> dict | None:
+    """The lease, or None without a file. One that cannot be read may still hold a change, so it is an error."""
+    path = lease_file()
     try:
-        lease = json.loads(lease_file().read_text(encoding="utf-8"))
+        lease = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(lease, dict):
-            return None
-        if isinstance(lease.get("owner"), dict) and "sleep_owner" in lease["owner"]:
-            lease["owner"] = lease["owner"]["sleep_owner"]
-        return lease
-    except (OSError, ValueError):
+            raise ValueError("not a JSON object")
+    except FileNotFoundError:
         return None
+    except (OSError, ValueError) as e:
+        raise RuntimeError(
+            f"cannot read the SteamVR lease {path} ({type(e).__name__}: {e}). Try again. If it stays, close all "
+            "sergulath clients, move the file away, then undo any change still pending in the folder that made it"
+        ) from e
+    if isinstance(lease.get("owner"), dict) and "sleep_owner" in lease["owner"]:
+        lease["owner"] = lease["owner"]["sleep_owner"]
+    return lease
 
 
 def _try_lock(file) -> bool:

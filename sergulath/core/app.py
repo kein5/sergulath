@@ -88,6 +88,8 @@ def executable(profile_app: dict) -> Path:
     given = given_executable()
     if given:
         return given
+    if "exe" not in profile_app:
+        raise RuntimeError("the profile has no app.exe; set SERGULATH_APP_EXE to the app's executable")
     primary = host.expand_path(profile_app["exe"])
     if primary.is_file():
         return primary

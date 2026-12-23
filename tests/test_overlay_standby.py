@@ -127,6 +127,8 @@ class OverlayStandbyTest(unittest.TestCase):
         record = json.loads(out)
         self.assertFalse(record["rendered"])
         self.assertEqual(record["headset"], "standby")
+        text = _run(["caption", "check"], _openvr([STANDBY])[0])[1]
+        self.assertTrue(text.strip().endswith("drawn_px=0); pixels not read: the headset is in standby"), text)
 
     def test_caption_check_rejects_an_empty_output_path_before_anything_else(self):
         missing, view = str(self.root / "missing.toml"), str(self.root / "view.png")
@@ -183,8 +185,9 @@ class OverlayStandbyTest(unittest.TestCase):
                     mock.patch.object(window_capture, "require_supported"):
                 openvr, _ = _openvr([IDLE])
                 code, _, err = _run(["caption", "--profile", missing, "check", option, " "], openvr)
-                self.assertEqual(code, output.FAILED)
-                self.assertIn("missing.toml", err)
+                self.assertEqual(code, output.USAGE)
+                self.assertIn("missing.toml", err)  # stopped by the profile, not by the path
+                self.assertNotIn(option, err)
 
     def test_a_png_that_cannot_be_written_is_reported_on_its_overlay_only(self):
         from sergulath.core import png

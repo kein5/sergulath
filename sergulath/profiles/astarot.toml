@@ -134,7 +134,6 @@ base_version = "0.6.0"
 repository = "kein5/astarot"
 package_asset = "ASTAROT.zip"  # 0.7.0 and later
 legacy_package_assets = ["VRCT-VOX.zip"]  # 0.6.x and earlier
-installer_asset = "ASTAROT_setup.exe"
 stable_manifest = "https://vrct-vox-updates.kei9d09.workers.dev/latest.json"
 beta_manifest = "https://vrct-vox-updates.kei9d09.workers.dev/beta/latest.json"
 models_dir = "downloaded_models"

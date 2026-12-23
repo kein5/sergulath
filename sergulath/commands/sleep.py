@@ -98,7 +98,7 @@ def _wait(args):
         _identify(args, vr)
         deadline = time.monotonic() + args.timeout
         index = 0
-        while index == 0 or time.monotonic() < deadline:
+        while True:
             samples = watch.sample_devices(vr, index)
             hmd = next((s for s in samples if s.device_class == "hmd"), None)
             active = (hmd and hmd.connected and hmd.pose_valid and hmd.tracking == "running_ok"
@@ -110,9 +110,8 @@ def _wait(args):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return output.NOT_MET
-            time.sleep(min(1, remaining))
+            time.sleep(min(1, remaining))  # so that the last look is at the deadline
             index += 1
-        return output.NOT_MET
 
 
 def _interrupt(signum, frame):

@@ -9,9 +9,10 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import __version__, output
+from . import __version__, output, profiles
 from .commands import COMMANDS
-from .core import host, lock
+from .commands.lock import EFFECTS
+from .core import diagnosis, host, lock
 from .core.steamvr import SteamVRNotRunning
 
 # Direct launches only. A suite step or child command can invoke any of these.
@@ -25,7 +26,8 @@ STEAMVR_RESTARTS = (
 
 EPILOG = f"""exit codes: 0 done, 1 ran but found nothing (or not available on this OS),
 2 usage error, 3 SteamVR is unavailable, 4 failed
-frame overlays returns 3 for headset OpenVR initialization errors and 4 for interface errors.
+frame overlays returns 3 for headset OpenVR initialization errors and 4 for interface errors,
+overlays it could not read and images it could not copy back.
 Read-only commands never start SteamVR.
 These commands can start SteamVR through Steam:
   {", ".join(STEAMVR_STARTS)}
@@ -68,6 +70,27 @@ LOCKED = {
 }
 
 
+def _held() -> set[str]:
+    """Snapshots of the changes that still hold the lease."""
+    try:
+        return {hold["snapshot"] for hold in (lock.live(lock.read()) or {}).get("holds", [])}
+    except (OSError, RuntimeError):  # this only adds to an error that is already reported
+        return set()
+
+
+def _name_undo(args) -> None:
+    """After a failure: the change this command made and did not undo, and what to do, as `lock diagnose` sees it."""
+    left = _held() - args.held_before if hasattr(args, "held_before") else None  # it never got the lease
+    if not left:
+        return
+    step = diagnosis.diagnose()["next"]
+    if step["actor"] != "owner" or step["reason"] == "sleep_trial":  # its parent, or the trial itself, takes care of it
+        return
+    output.note(f"this command's change is not undone yet ({', '.join(sorted(left))}). "
+                + (f"To undo it, run `{step['command']}` in this folder ({EFFECTS[step['effect']]})" if step["command"]
+                   else "Check it with `sergulath lock diagnose` before you undo it"))
+
+
 def _run(args) -> int:
     if getattr(args, "dashboard_action", None) == "status":
         return args.run(args)
@@ -76,6 +99,7 @@ def _run(args) -> int:
         if command == "hmd run" and args.with_driver:
             command = "hmd run --with-driver"
         with lock.steamvr(command):
+            args.held_before = _held()
             return args.run(args)
     return args.run(args)
 
@@ -91,6 +115,7 @@ def main(argv: list[str] | None = None) -> int:
         return output.FAILED
     except SteamVRNotRunning as e:
         output.note(f"{e}. Start SteamVR first with `sergulath steamvr start`.")
+        _name_undo(args)
         return output.STEAMVR_NOT_RUNNING
     except host.NotSupportedHere as e:
         # Reported like other unsupported checks (`upgrade`): exit 1 and, in JSON, status "unsupported",
@@ -100,11 +125,16 @@ def main(argv: list[str] | None = None) -> int:
             output.emit({"source": args.tool, "status": "unsupported", "unsupported_on": host.system_name(),
                          "feature": e.feature, "reason": str(e)}, "", "json")
         return output.NOT_MET
+    except (profiles.UnknownProfile, profiles.InvalidProfile) as e:
+        output.note(str(e))
+        return output.USAGE
     except KeyboardInterrupt:
         output.note("interrupted")
+        _name_undo(args)
         return output.FAILED
     except Exception as e:  # noqa: BLE001 - one line on stderr and a stable exit code
         output.note(f"{type(e).__name__}: {e}")
+        _name_undo(args)
         return output.FAILED
 
 

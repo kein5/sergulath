@@ -53,12 +53,19 @@ class UnknownProfile(FileNotFoundError):
     """The selection matches neither a regular file nor a bundled name."""
 
 
+class InvalidProfile(ValueError):
+    """The selected file is not TOML in UTF-8."""
+
+
 def load(name: str) -> dict:
     """Load a profile: a bundled profile by name, such as "astarot", or a TOML file by path.
 
     A path is anything that names an existing file (for example `--profile ./myapp.toml` or
-    `--profile profiles/myapp.toml`); see docs/profiles.md for the schema. A name that is
-    neither a bundled profile nor an existing file raises UnknownProfile.
+    `--profile profiles/myapp.toml`); see docs/profiles.md for the schema. A program does not
+    count when its name is also a bundled one: an unpacked ASTAROT on Linux holds `./astarot`. A
+    name that is neither a bundled profile nor an existing file raises UnknownProfile, and a file
+    that is not TOML in UTF-8 raises InvalidProfile. Both messages name it, and the command line
+    exits 2 with them.
     """
     return load_with_source(name)[0]
 
@@ -77,26 +84,38 @@ def load_with_source(name: str) -> tuple[dict, tuple[Path, os.stat_result] | Non
                 return False
             raise
 
-    candidate = Path(name)
-    if regular_file(candidate):
-        resource = candidate
-    else:
+    def program(path: Path) -> bool:
+        with path.open("rb") as stream:
+            return stream.read(4).startswith((b"\x7fELF", b"#!"))
+
+    def bundled():
         # Only a single resource name may fall back to the package. Direct lookup
         # preserves the store's case rules and requires no directory listing.
         if name in ("", ".", "..") or any(c in name for c in ("/", "\\", ":")):
-            raise UnknownProfile(name)
+            return None
         resource = resources.files(__package__).joinpath(f"{name}.toml")
         found = regular_file(resource) if isinstance(resource, Path) else resource.is_file()
-        if not found:
-            raise UnknownProfile(name)
-    source = None
-    if isinstance(resource, Path):
-        with resource.open(encoding="utf-8-sig") as stream:
-            source = (resource, os.fstat(stream.fileno()))
-            text = stream.read()
+        return resource if found else None
+
+    candidate = Path(name)
+    if regular_file(candidate) and not (program(candidate) and bundled()):
+        resource = candidate
     else:
-        text = resource.read_text(encoding="utf-8")
-    return for_platform(tomllib.loads(text)), source
+        resource = bundled()
+        if resource is None:
+            raise UnknownProfile(f"unknown profile or file: {name!r}")
+    source = None
+    try:
+        if isinstance(resource, Path):
+            with resource.open(encoding="utf-8-sig") as stream:
+                source = (resource, os.fstat(stream.fileno()))
+                text = stream.read()
+        else:
+            text = resource.read_text(encoding="utf-8")
+        profile = tomllib.loads(text)
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+        raise InvalidProfile(f"{name!r}: {e}") from e
+    return for_platform(profile), source
 
 
 def overlay_keys(profile: dict, legacy: bool = False) -> list[str]:

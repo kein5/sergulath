@@ -90,7 +90,12 @@ The format is described at the top of `sergulath/core/suite.py`. In short: each 
 (`run` = a command; `exit` = the exit codes that pass, default 0; `json` = values some JSON line of
 the output must have, with `{gt = 0}`, `{lt = 0.3}`, `{present = true}` for comparisons; `wait` =
 seconds before the step), or `unsupported` / `manual` with the reason it is not run. `phase` puts a
-case inside a phase's setup and teardown; `slow = true` runs it only with `--slow`.
+case inside a phase's setup and teardown; `slow = true` runs it only with `--slow`. `note` holds free
+text. Any other key is an error (exit 2) before anything runs.
+
+When no line meets `json`, the case's reason gives the values that differ in the closest line. Put
+the keys that say which record is meant, such as `source` or `key`, first: they decide which line is
+the closest.
 
 Statuses: pass, fail, error (a setup failed), unsupported, manual, skipped (slow).
 

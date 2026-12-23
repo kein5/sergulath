@@ -6,7 +6,8 @@
                                    declaration, use ASTAROT defaults unless isolation is required.
                                    Only ASTAROT is tested. The app may ignore the variables.
                                    --fresh writes ASTAROT config.json from [app.check_settings]
-                                   plus any --set KEY=VALUE overrides. Wait for the main process.
+                                   plus any --set KEY=VALUE overrides. Wait for the main process,
+                                   also when an AppImage or a script starts it.
   app stop                         End every process of the app, with its WebView2 children.
   app type --field NAME --text TEXT [--then BUTTON ...]
                                    Set a field's text (such as the message box), then press buttons.
@@ -44,6 +45,7 @@ from .. import output, profiles
 from ..core import app as app_core
 from ..core import settings as settings_core
 from ..core import host, uia
+from ..profiles import check
 
 NAME = "app"
 HELP = "the app under check: status, start (optional settings folder), stop, press buttons"
@@ -100,6 +102,18 @@ def pids(process: str) -> list[int]:
     return host.pids(process)
 
 
+def _fields(args) -> tuple[str, ...]:
+    """The profile fields an action reads. `status` reports on the process names itself."""
+    if args.action == "status":
+        return ("app.exe", "app.legacy_exe")
+    if args.action == "stop":
+        return check.PROCESS_FIELDS
+    if args.action == "home":  # see home_steps
+        labels = ("sample_stop", "close_settings", "back", "open_settings")
+        return (*check.WINDOW_FIELDS, *(f"ui.{args.lang}.{label}" for label in labels))
+    return check.WINDOW_FIELDS
+
+
 def _all_pids(names: list[str]) -> list[tuple[str, int]]:
     found: list[tuple[str, int]] = []
     for name in names:
@@ -120,6 +134,11 @@ def run(args) -> int:
         if not _valid_names(info.get("legacy_process", [])):
             output.note("app.legacy_process must be a list of non-empty strings")
             return output.USAGE
+    problems = check.unusable(profile, "app-status" if args.action == "status" else "caption-sample", *_fields(args),
+                              lang=getattr(args, "lang", "ja"))
+    if problems:
+        output.note(f"app {args.action} cannot use profile {args.profile}: " + "; ".join(problems))
+        return output.USAGE
     info = profile["app"]
     names = app_core.process_names(info)
     process = info["process"]
@@ -157,12 +176,8 @@ def run(args) -> int:
     if args.action in ("press", "type", "home"):
         uia.require_supported(f"app {args.action}")
     if args.action == "home":
-        labels = profile.get("ui", {}).get(args.lang)
-        if not labels:
-            output.note(f"the profile has no [ui.{args.lang}] labels")
-            return output.USAGE
         pid = app_core.show_main_window(info)
-        result = uia.press(pid, uia.windows_for(info), home_steps(labels))
+        result = uia.press(pid, uia.windows_for(info), home_steps(profile["ui"][args.lang]))
         output.emit(result, "on the main page" if result.get("ok") else f"not back on the main page: {result}",
                     args.format)
         return output.OK if result.get("ok") else output.NOT_MET
@@ -236,12 +251,15 @@ def _isolation_evidence(folder: Path) -> bool:
         return False
 
 
+def _is_up(pid: int, names: list[str]) -> bool:
+    """Whether the program started as `pid` runs under one of `names`, itself or below it: an AppImage
+    is replaced by the app inside it, and a script by the app or keeps it as a child."""
+    family = host.tree(pid, host.parent_map()) or [pid]  # no parents on Windows
+    return any(found in family for name in names for found in pids(name))
+
+
 def _start(args) -> int:
-    try:
-        profile = profiles.load(args.profile)
-    except (profiles.UnknownProfile, ValueError):
-        output.note("unknown or invalid app profile")
-        return output.USAGE
+    profile = profiles.load(args.profile)
     info = profile.get("app")
     if (not isinstance(info, dict) or not _valid_names([info.get("process")])
             or not _valid_names(info.get("legacy_process", []))):
@@ -310,13 +328,13 @@ def _start(args) -> int:
             return output.OK
     started = host.spawn([str(exe)], cwd=str(exe.parent), env=env)
     deadline = time.monotonic() + args.wait
-    while time.monotonic() < deadline and started.pid not in pids(target_process):
+    names = [target_process, *app_core.process_names(info)]
+    while not (running := _is_up(started.pid, names)) and started.poll() is None and time.monotonic() < deadline:
         time.sleep(0.3)
-    running = started.pid in pids(target_process)
     if args.verify_isolation:
-        while running and not _isolation_evidence(folder) and time.monotonic() < deadline:
+        while not _isolation_evidence(folder) and started.poll() is None and time.monotonic() < deadline:
             time.sleep(0.2)
-            running = started.pid in pids(target_process)
+        running = _is_up(started.pid, names)
         isolation["verified"] = running and _isolation_evidence(folder)
         if not isolation["verified"]:
             output.note("could not confirm ASTAROT settings use from fresh startup and process logs")

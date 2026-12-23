@@ -212,6 +212,35 @@ class LeaseTest(unittest.TestCase):
         self.assertEqual(json.loads(out)["status"], "busy")
         self.assertIn("lock release --force", err)
 
+    def test_a_refusal_names_the_commands_that_undo_what_is_held(self):
+        folder = Path(self.dir.name).resolve()
+        saved = folder / "20261222T000000.json"
+        restore = f'`sergulath settings restore --snapshot "{saved}"`'
+        off, close, chaperone = "`sergulath hmd off`", "`sergulath view close`", "`sergulath chaperone restore`"
+        cases = {
+            "settings": ([f"settings {saved.name}"], [restore]),
+            "headset": (["hmd"], [off]),
+            "headset of a suite": (["0123456789abcdef0123456789abcdef-hmd"], [off]),
+            "view": (["view"], [close]),
+            "boundary": (["chaperone"], [chaperone]),
+            "newest change first": ([f"settings {saved.name}", "hmd", "chaperone"], [chaperone, off, restore]),
+            "running command only": ([], []),
+        }
+        saved.touch()
+        for name, (labels, expected) in cases.items():
+            with self.subTest(name):
+                lock._write(None)
+                with mock.patch.dict(os.environ, SERGULATH_OWNER="B"):
+                    for label in labels:
+                        lock.hold(label, saved)
+                if not labels:
+                    self._other_live_process()
+                code, _, err = _run(["steamvr", "stop"])
+                self.assertEqual(code, output.FAILED)
+                named = sorted((c for c in (restore, off, close, chaperone) if c in err), key=err.index)
+                self.assertEqual(named, expected, err)
+                self.assertEqual("undo" in err, bool(expected), err)
+
     def test_read_only_commands_need_no_lease(self):
         self._other_live_process()
         code, out, _ = _run(["lock", "status", "--format", "json"])
@@ -250,6 +279,32 @@ class LeaseTest(unittest.TestCase):
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("--lease-id", err)
                 self.assertEqual(lock.read(), before)
+
+    def test_a_lease_that_cannot_be_read_is_not_a_free_one(self):
+        lock._write({"owner": "B", "command": "hmd on", "since": "t", "pids": [], "holds": []})
+        file = lock.lease_file()
+        whole = file.read_bytes()
+        for name, content in {"truncated": whole[:40], "empty": b"", "zero-filled": bytes(len(whole)),
+                              "not UTF-8": b"\xff" + whole, "not an object": b"[]"}.items():
+            file.write_bytes(content)
+            for command in (["lock", "status"], ["steamvr", "stop"], ["lock", "release", "--force"]):
+                with self.subTest(name, command=command), mock.patch.object(driver, "quit_steamvr") as stop:
+                    code, out, err = _run(command)
+                    self.assertEqual((code, out), (output.FAILED, ""))
+                    self.assertIn(str(file), err)
+                    stop.assert_not_called()
+                    self.assertEqual(file.read_bytes(), content)
+        file.rename(file.with_name("moved-away"))
+        with mock.patch.object(driver, "quit_steamvr") as stop:
+            self.assertEqual(_run(["lock", "status"])[:2], (output.OK, "free\n"))
+            self.assertEqual(_run(["steamvr", "stop"])[0], output.OK)
+        stop.assert_called_once()
+
+    def test_a_lease_the_system_will_not_open_is_not_a_free_one(self):
+        lock.lease_file().mkdir()  # refused on every platform, unlike a file without permissions
+        code, out, err = _run(["lock", "status"])
+        self.assertEqual((code, out), (output.FAILED, ""))
+        self.assertIn(str(lock.lease_file()), err)
 
     def test_release_needs_force(self):
         self._other_live_process()

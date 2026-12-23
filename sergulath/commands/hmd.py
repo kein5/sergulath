@@ -77,6 +77,7 @@ def switch_on(window: list[int], with_driver: bool, *, deferred: bool = True) ->
             "Run `sergulath hmd off` where it was turned on"
             + (f", or `sergulath settings restore --snapshot {clean}`" if clean else "") + ", then try again")
     registration.require_absent()
+    chaperone.read_file()  # before SteamVR stops: a damaged play area changes nothing
     token = os.environ.pop("SERGULATH_HMD_TOKEN", "")
     if token:
         token = uuid.UUID(hex=token).hex
@@ -130,6 +131,7 @@ def switch_off(*, expected: str = "", deferred: bool = True, remove_driver: bool
             raise RuntimeError("HMD snapshot is missing; refusing to change SteamVR")
     if snapshot:
         settings.check_restorable(snapshot)  # before SteamVR stops: a suspect snapshot changes nothing
+    chaperone.check_universes(LABEL)
     target = snapshot or (settings.SNAPSHOTS / expected if expected else settings.restored_snapshot_name(LABEL))
     owned = None
     error = None
@@ -205,7 +207,10 @@ def run(args) -> int:
                         "SteamVR may open Room Setup (the play area went to the wrong universe)")
         output.emit(record, f"headset: {record['headset']}; universe {record['universe']}, "
                             f"calibration {record['calibration']}", args.format)
-        return output.OK if record["headset"] == "null" else output.FAILED
+        if record["headset"] != "null":
+            output.note("SteamVR does not use the virtual headset. To undo the change, run `sergulath hmd off` in this folder")
+            return output.FAILED
+        return output.OK
     if args.action == "off":
         undone, universes = switch_off()
         record = _headset()

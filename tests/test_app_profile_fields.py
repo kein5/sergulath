@@ -1,0 +1,113 @@
+"""Commands that act on the app refuse a profile they cannot use before they end, start or press anything."""
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from sergulath import output
+from sergulath.core import app as app_core
+from sergulath.core import host, soak, uia
+from tests.test_lock import _run
+
+PROCESS = 'process = "myapp.exe"\n'
+TITLE = 'main_window_title = "My App"\n'
+NAMES = ("open_settings", "page", "details_prefix", "tab_one", "tab_multi", "sample_start", "sample_stop", "back")
+STOP, SOAK = ["app", "stop"], ["soak"]
+PRESS, TYPE = ["app", "press", "OK"], ["app", "type", "--field", "F", "--text", "x"]
+HOME = ["app", "home", "--lang", "en"]
+START, END = (["caption", "--lang", "en", "sample", state] for state in ("start", "stop"))
+
+
+def labels(*without):
+    return "[ui.en]\n" + "".join(f'{name} = "{name}"\n' for name in NAMES if name not in without)
+
+
+class AppProfileFieldsTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.profile = Path(folder.name) / "app.toml"
+        self.acted = mock.Mock()
+        self.acted.press.return_value = {"ok": True}
+        self.acted.soak.return_value = ([], soak.SoakSummary(True, True, True, True, 7, 1, 1.0))
+        # Every process name is running, so a wrong name would be acted on.
+        self.enterContext(mock.patch.object(host, "process_table", lambda: [(f"{c}.exe", 7) for c in "myapp old".split()]))
+        self.enterContext(mock.patch.object(host, "end", self.acted.end))
+        self.enterContext(mock.patch.object(host, "spawn", self.acted.spawn))
+        self.enterContext(mock.patch.object(uia, "press", self.acted.press))
+        self.enterContext(mock.patch.object(soak, "run_soak", self.acted.soak))
+        self.enterContext(mock.patch.object(uia, "require_supported"))
+        self.enterContext(mock.patch.object(app_core, "main_window_shown", lambda pid, title: self.acted.spawn.called))
+        self.enterContext(mock.patch.dict(os.environ, SERGULATH_APP_EXE="myapp.exe"))
+
+    def run_with(self, text, command):
+        self.acted.reset_mock()
+        self.profile.write_text(text, encoding="utf-8")
+        return _run([command[0], "--profile", str(self.profile), *command[1:]])
+
+    def test_an_unusable_field_stops_the_command_before_it_acts(self):
+        every = (STOP, SOAK, PRESS, TYPE, HOME, START, END)
+        window = (PRESS, TYPE, HOME, START, END)
+        cases = (
+            ("app", '[overlays]\nMYAPP0 = "main"\n' + labels(), every),
+            ("app", 'app = "myapp.exe"\n' + labels(), every),
+            ("app.process", "[app]\n" + TITLE + labels(), every),
+            ("app.process", "[app]\nprocess = 3\n" + TITLE + labels(), every),
+            ("app.legacy_process", "[app]\n" + PROCESS + TITLE + 'legacy_process = "old.exe"\n' + labels(), every),
+            ("app.main_window_title", "[app]\n" + PROCESS + labels(), window),
+            ("app.other_windows.settings", "[app]\n" + PROCESS + TITLE + "other_windows = {settings = 3}\n" + labels(), window),
+            ("ui.en.sample_stop", "[app]\n" + PROCESS + TITLE + labels("sample_stop"), (HOME, START, END)),
+            ("ui.en.back", "[app]\n" + PROCESS + TITLE + labels("back"), (HOME, END)),
+            ("ui.en.tab_one", "[app]\n" + PROCESS + TITLE + labels("tab_one"), (START,)),
+            ("ui", 'ui = "en"\n[app]\n' + PROCESS + TITLE, (HOME, START, END)),
+        )
+        for field, text, commands in cases:
+            for command in commands:
+                with self.subTest(field=field, command=" ".join(command)):
+                    code, out, err = self.run_with(text, command)
+                    self.assertEqual((code, out, self.acted.mock_calls), (output.USAGE, "", []), err)
+                    self.assertIn(field, err)
+
+    def test_status_needs_an_executable_to_report(self):
+        text = "[app]\n" + PROCESS
+        with mock.patch.dict(os.environ):
+            del os.environ["SERGULATH_APP_EXE"]
+            code, out, err = self.run_with(text, ["app", "status"])
+        self.assertEqual((code, out), (output.USAGE, ""))
+        self.assertIn("app.exe", err)
+        self.assertNotEqual(self.run_with(text, ["app", "status"])[0], output.USAGE)  # the variable replaces it
+
+    def test_a_hidden_window_without_an_executable_says_what_to_set(self):
+        with mock.patch.dict(os.environ):
+            del os.environ["SERGULATH_APP_EXE"]
+            code, _, err = self.run_with("[app]\n" + PROCESS + TITLE, PRESS)
+        self.assertEqual((code, self.acted.mock_calls), (output.FAILED, []))
+        self.assertIn("SERGULATH_APP_EXE", err)
+
+    def test_a_field_the_command_does_not_read_does_not_stop_it(self):
+        app = "[app]\n" + PROCESS
+        for command, text, acts in (
+            (SOAK, app, "soak"),
+            (PRESS, app + TITLE, "press"),
+            (TYPE, app + TITLE + labels("back"), "press"),
+            (HOME, app + TITLE + labels("page", "tab_one", "tab_multi", "sample_start", "details_prefix"), "press"),
+            (START, app + TITLE + labels("tab_multi", "back"), "press"),
+            (END, app + TITLE + labels("open_settings", "page", "tab_one", "tab_multi", "sample_start"), "press"),
+        ):
+            with self.subTest(" ".join(command)):
+                _, _, err = self.run_with(text, command)
+                getattr(self.acted, acts).assert_called_once()
+                self.assertEqual(err, "")
+
+    def test_stop_ends_only_the_named_processes(self):
+        running = {"myapp.exe": 7, "old.exe": 8, "o.exe": 9}
+        self.acted.end.side_effect = lambda names, **options: [running.pop(host.normalize(n)) for n in names]
+        with mock.patch.object(host, "process_table", lambda: list(running.items())):
+            code, _, err = self.run_with("[app]\n" + PROCESS + 'legacy_process = ["old.exe"]\n', STOP)
+        self.assertEqual((code, running), (output.OK, {"o.exe": 9}), err)
+
+
+if __name__ == "__main__":
+    unittest.main()

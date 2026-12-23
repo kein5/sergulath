@@ -6,7 +6,10 @@ import io
 import json
 import os
 import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from sergulath import cli, output, profiles
@@ -173,6 +176,115 @@ class AccessibilityProcessTest(unittest.TestCase):
                                         subprocess.CompletedProcess([], 1, '{"ok": true}', "failed")]
                 for error in ("no output", "failed"):
                     self.assertEqual(uia.press(42, "App", []), {"ok": False, "error": error})
+
+
+# Stands in for AT-SPI's bindings: one window with controls of each kind. Like GTK 3, it answers that an
+# action was done although a disabled control ignores it, and like GTK 4 it never reports "enabled".
+_FAKE_ATSPI = """
+import os
+from types import SimpleNamespace
+
+ROLES = "PUSH_BUTTON TOGGLE_BUTTON CHECK_BOX RADIO_BUTTON PAGE_TAB ENTRY PASSWORD_TEXT TEXT UNKNOWN FRAME"
+Role = SimpleNamespace(**{name: name for name in ROLES.split()})
+StateType = SimpleNamespace(**{name: name for name in "SENSITIVE EDITABLE SELECTED CHECKED".split()})
+Action = SimpleNamespace(get_name=lambda control, index: "click")
+
+
+class Control:
+    def __init__(self, role, name, *states, children=()):
+        self.role, self.name, self.states, self.children = role, name, states, children
+    def get_role(self): return self.role
+    def get_name(self): return self.name
+    def get_process_id(self): return 42
+    def get_attributes(self): return {"tag": "summary"}
+    def get_child_count(self): return len(self.children)
+    def get_child_at_index(self, index): return self.children[index]
+    def get_state_set(self): return SimpleNamespace(contains=self.states.__contains__)
+    def get_action_iface(self): return self
+    def get_n_actions(self): return 1
+    def get_editable_text_iface(self): return self if "writable" in self.name else None
+    def set_text_contents(self, text): return True
+    def do_action(self, index):
+        if "refusing" in self.name:
+            return False
+        if "SENSITIVE" in self.states:
+            with open(os.environ["FAKE_PRESSED"], "a") as pressed:
+                print(self.name, file=pressed)
+        return True
+
+
+kinds = ("PUSH_BUTTON", "TOGGLE_BUTTON", "CHECK_BOX", "RADIO_BUTTON", "PAGE_TAB", "UNKNOWN")
+controls = [Control(kind, kind + " on", "SENSITIVE") for kind in kinds] + [Control(kind, kind + " off") for kind in kinds]
+controls.append(Control("RADIO_BUTTON", "chosen off", "CHECKED"))
+controls += [Control("ENTRY", name, "SENSITIVE", "EDITABLE") for name in ("writable field", "web field")]
+controls += [Control(kind, "refusing " + kind, "SENSITIVE") for kind in ("UNKNOWN", "PUSH_BUTTON")]
+app = Control("FRAME", "app", children=[Control("FRAME", "App", children=controls)])
+get_desktop = lambda index: Control("FRAME", "desktop", children=[app])
+"""
+
+
+class AtspiScriptTest(unittest.TestCase):
+    """The AT-SPI script itself, run by this Python with a stand-in for the bindings."""
+
+    KINDS = ("PUSH_BUTTON", "TOGGLE_BUTTON", "CHECK_BOX", "RADIO_BUTTON", "PAGE_TAB", "UNKNOWN")
+
+    def setUp(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        repository = folder / "gi" / "repository"
+        repository.mkdir(parents=True)
+        (folder / "gi" / "__init__.py").write_text("def require_version(name, version): pass\n", encoding="utf-8")
+        (repository / "__init__.py").touch()
+        (repository / "Atspi.py").write_text(_FAKE_ATSPI, encoding="utf-8")
+        self.log = folder / "pressed"
+        self.enterContext(mock.patch.dict(os.environ, PYTHONPATH=str(folder), FAKE_PRESSED=str(self.log)))
+        self.enterContext(mock.patch.object(uia, "require_supported"))
+        self.enterContext(mock.patch.object(uia.host, "WINDOWS", False))
+        self.enterContext(mock.patch.object(uia, "_PYTHON", sys.executable))
+
+    def _press(self, *names, **options):
+        self.log.write_text("", encoding="utf-8")
+        result = uia.press(42, "App", [uia.Step(name, timeout=0, settle_ms=0, **options) for name in names])
+        return result, self.log.read_text(encoding="utf-8").splitlines()
+
+    def test_a_disabled_control_fails_the_step_and_ends_the_run(self):
+        """GTK says that the action was done, so `app press` reported a press that never happened."""
+        for kind in self.KINDS:
+            with self.subTest(kind=kind):
+                result, pressed = self._press(f"{kind} off", "PUSH_BUTTON on")
+                self.assertEqual(result, {"ok": False, "steps": [
+                    {"name": f"{kind} off", "ok": False, "done": "disabled", "window": "main"}]})
+                self.assertEqual(pressed, [])
+
+    def test_a_control_that_is_not_disabled_is_pressed(self):
+        names = [f"{kind} on" for kind in self.KINDS]
+        result, pressed = self._press(*names)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual([step["done"] for step in result["steps"]], ["invoke", "toggle", "toggle", "select", "select", "invoke"])
+        self.assertEqual(pressed, names)
+
+    def test_a_disabled_control_is_found_and_stays_selected(self):
+        result, _ = self._press("PUSH_BUTTON off", check_only=True)
+        self.assertEqual((result["ok"], result["steps"][0]["done"]), (True, "found"))
+        result, pressed = self._press("chosen off")
+        self.assertEqual((result["ok"], result["steps"][0]["done"], pressed), (True, "already selected", []))
+
+
+    def test_a_web_field_says_why_its_text_cannot_be_set(self):
+        """WebKitGTK offers no editable text for a page's fields; `no value pattern` alone did not tell that."""
+        result, _ = self._press("web field", value="hello")
+        step, = result["steps"]
+        self.assertEqual((result["ok"], step["ok"], step["done"]), (False, False, "no value pattern"))
+        self.assertIn("WebKitGTK", step["reason"])
+        result, _ = self._press("writable field", value="hello")
+        self.assertEqual(result, {"ok": True, "steps": [{"name": "writable field", "ok": True, "done": "set", "window": "main"}]})
+
+    def test_a_fold_that_was_not_pressed_says_when_it_can_be(self):
+        result, _ = self._press("refusing UNKNOWN")
+        step, = result["steps"]
+        self.assertEqual((result["ok"], step["ok"], step["done"]), (False, False, "no usable pattern"))
+        self.assertIn("click handler", step["reason"])
+        result, _ = self._press("refusing PUSH_BUTTON")  # nothing is known about why a button refuses
+        self.assertEqual(result["steps"], [{"name": "refusing PUSH_BUTTON", "ok": False, "done": "no usable pattern", "window": "main"}])
 
 
 class AppTypeThenTest(unittest.TestCase):

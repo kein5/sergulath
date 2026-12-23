@@ -5,6 +5,60 @@ Design for 0.4.0, decision set 403, question 7 (2026-12-19). The proposed
 It never performs recovery. The commands in the recovery tables already exist
 on develop at `25b72f7`.
 
+## Implemented so far
+
+`lock diagnose` reads the lease, classifies its recorded processes and looks for
+the snapshots its holds name. It also lists pending snapshots without a hold in
+the current folder and the folders of those holds (`roots`). It gives one next
+step and exits as described below. `limits` in its output lists what it does not
+check yet: the virtual headset's own play area, driver registrations without a
+receipt and temporary files. A held change older than a snapshot without a hold
+gives review. If the held change is newer, its undo command stays and the status
+is blocked, because newest first is the right order. A sleep trial points to
+`sergulath sleep status` instead of a restore command.
+
+A hold is written before its snapshot is saved, and the change comes after that.
+If only the temporary file of the snapshot is there, the state is `not_started`
+and there is nothing to undo.
+
+Each changed setting is compared with the settings now, and `keys` maps its name
+to `before`, `after`, `both` or `neither`. It is null when they cannot be
+compared. The comparison does not change the status yet. SteamVR rewrites its
+settings file while it runs, and nobody has recorded what it does to these
+values, so a mismatch alone cannot prove a later change. For `chaperone apply`
+the whole file is compared the way `chaperone restore` does it, without time
+stamps. Its snapshot does not keep what was set, so `keys` maps the file name to
+`before` or `differs`.
+
+A snapshot that the undo command could not read gives review without a command.
+That includes the play area snapshot that `hmd off` needs.
+
+If `hmd off` stopped with the settings back but not the virtual headset's play
+area, the state of its hold is `partly_restored` and `sergulath hmd off` is the
+next step. The next command in that folder drops such a hold. The play area
+snapshot is then one without a hold and gives review, and the text says that
+`sergulath hmd off` takes the area out. It leaves that out while a `chaperone apply`
+is pending. That one must be undone first, because its snapshot can contain the
+virtual play area.
+
+Every registration receipt in the state directory is read, and the ones whose
+driver is still registered are reported with `receipt`, `driver` and `owner`. A
+receipt handed over to a pending `hmd on` keeps `sergulath hmd off` as the next
+step. Any other gives review without a command and points to
+`sergulath driver status`, because an undo that starts SteamVR would load the
+driver. A receipt for another OpenVR registry cannot be checked and is skipped.
+A driver that `driver register` added is not reported.
+
+`steamvr_running` says whether SteamVR's server is in the list of processes, or
+is null when that cannot be read. On Windows the list comes from `tasklist`, the
+one program the diagnosis runs. It does not change the status. The text names
+`sergulath steamvr start` only when nothing must be undone or checked first,
+because SteamVR may have been stopped on purpose.
+
+The JSON object leaves out the `target` and `comparison` of a finding, the
+`owner` of a snapshot and the `reason` of a process. The rest of this page is
+still the plan.
+
 ## What the next operator sees
 
 A week after the [December 12 VR View session](checks/astarot-090.md),
@@ -107,10 +161,11 @@ report cannot reserve the machine.
    including the lease generation or a digest for legacy records. Retry the
    entire scan once on change. Never combine generations. No lock acquisition,
    writes, directory creation, marker cleanup or waiting on a guard. Avoid
-   `lock.read()` (it collapses read errors into absence) and `live()` (it drops
+   `lock.read()` (it accepts any JSON object as a lease) and `live()` (it drops
    missing holds and may open a marker with `r+b` and attempt an exclusive lock).
    Use OS process queries only. Never initialize OpenVR, send UDP, invoke
-   vrpathreg, launch children, contact the Frame or start or stop SteamVR.
+   vrpathreg, launch children other than `tasklist`, contact the Frame or start
+   or stop SteamVR.
 
 ### Claims and interrupted writes
 
@@ -158,11 +213,14 @@ relevant siblings for incomplete follow-up. Never replay history by default.
 | [HMD](../sergulath/commands/hmd.py) hold `hmd` or `<token>-hmd`, `*-hmd.json` | Inspect `steamvr.forcedDriver`, `driver_null.enable` and `driver_null.windowX`, `windowY`, `windowWidth` and `windowHeight` in the same section. Pair with universe and registration below. `sergulath hmd off` stops SteamVR, restores the latest HMD settings and pending HMD universes, handles registration and starts SteamVR if permitted. A generic settings restore misses the other steps. |
 | Virtual configuration without a matching session, or virtual values already in saved keys | Flag forced driver string `null` or `asvr` and enabled null driver independently. Inspect `sergulath settings show steamvr.forcedDriver driver_null.enable`. Recompute virtual-before from changes. Locate the original session and trusted baseline. Never suggest an override or infer ownership from window values. |
 | [Universe](../sergulath/core/chaperone.py) `records/chaperone/universe/*-hmd.json`, no separate hold | Check universe 2, `before`, `added`, `file_existed` and the actual entry. An existing area stays. Undo removes an added entry and may remove a newly created empty file. `hmd off` processes **all** pending HMD universes in reverse order, even after settings-only restore. Require attribution for every one. A bare universe 2 is insufficient evidence to remove it. |
-| [Chaperone](../sergulath/commands/chaperone.py) hold `chaperone`, `records/chaperone/*.json` | A whole-file snapshot with content or absence, state and live export precedes the hold and API commit. Area, walls and standing/seated origins can change. After the owner confirms no intervening edits, `sergulath chaperone restore` writes back or deletes the file and restarts. Check `matches_snapshot`. A mismatch exits 1 **after** marking restored. Preserve evidence and stop. |
+| [Chaperone](../sergulath/commands/chaperone.py) hold `chaperone`, `records/chaperone/*.json` | The hold, then a whole-file snapshot with content or absence, state and live export precede the API commit. Area, walls and standing/seated origins can change. After the owner confirms no intervening edits, `sergulath chaperone restore` writes back or deletes the file and restarts. Check `matches_snapshot`. A mismatch exits 1 **after** marking restored. Preserve evidence and stop. |
 
 For multiple changes, list every dependency. Undo a proven inner boundary
 change before removing the HMD universe it captured, or whole-file recovery
-can recreate the virtual area. For overlapping keys require a verified chain
+can recreate the virtual area. If `hmd off` ran first, it notes the pending
+whole-file snapshots, and `chaperone restore` leaves the area out of them.
+
+For overlapping keys require a verified chain
 of changes and undo newest first. Never rely on filenames alone. If chronology,
 ownership, the implicit latest selection or restart safety is unclear, suppress
 the mutation and show the conflict. Recompute after each step.

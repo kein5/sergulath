@@ -27,7 +27,9 @@ sergulath watch --profile ./myapp.toml --overlay MYAPP0 --count 10 --interval 1
 
 対象のキーが 0 件なら観測を始めずに終了コード 1 を返します。対象のオーバーレイが SteamVR で見つからない場合も観測結果に残ります（JSON では `found: false`）。CSV に記録するのはデバイスだけです。`--csv` にはプロファイルと別のファイルを指定してください。同じファイルを指す場合、上書きを防ぐため終了コード 2 を返します。
 
-`--profile` の値が実在するファイルを指していればそのファイルを読み、そうでなければ同梱プロファイルの名前として探します。`sergulath profiles` に出るのは同梱分だけです。一覧どおりの表記（例 `astarot`）を使ってください。`ASTAROT` など大文字・小文字が異なる名前は、同梱先がその表記でもファイルを見つけられる場合にのみ使えます。
+`--profile` の値が実在するファイルを指していればそのファイルを読み、そうでなければ同梱プロファイルの名前として探します。例外は、同梱プロファイルと同じ名前のプログラムです。たとえば Linux 版 ASTAROT を展開したフォルダーには実行ファイル `astarot` がありますが、そこでも `astarot` は同梱プロファイルを指します。`sergulath profiles` に出るのは同梱分だけです。一覧どおりの表記（例 `astarot`）を使ってください。`ASTAROT` など大文字・小文字が異なる名前は、同梱先がその表記でもファイルを見つけられる場合にのみ使えます。
+
+どちらにも当てはまらない値や、UTF-8 の正しい TOML ではないファイルを渡すと、プロファイルを使うコマンドはその名前と理由を表示し、SteamVR への接続、アプリの起動や終了、ボタン操作の前に終了コード 2 で止まります。
 
 ## 使うコマンドの要件を事前に確認する
 
@@ -35,15 +37,21 @@ sergulath watch --profile ./myapp.toml --overlay MYAPP0 --count 10 --interval 1
 
 ```sh
 sergulath profiles check --profile ./myapp.toml --for overlay
+sergulath profiles check --profile ./myapp.toml --for overlay-press
 sergulath profiles check --profile astarot --for app-status --format json
 sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en --line one
 ```
 
 - `overlay` は通常の一覧用に、キーと説明（文字列）が1組以上ある `[overlays]` を確認します。
+- `overlay-press` は `overlay press --button` が読む項目を確認します。ボタンが1つ以上あり、座標がすべて 0 から 1 の `[u, v]` で、矩形がすべて同じ名前のボタンの座標を囲んでいる必要があります。対応するボタンのない矩形は実行時に無視されるため、ボタンの欠落として表示します。`laser.pitch_up_deg` は書く場合は有限の数値、`[holders]` の値は `left` か `right` です。`overlay press --at` にはボタンの記載は要りません。`overlay press` も、指定したオーバーレイとボタンに同じ規則を当てます。不正な値があれば、仮想の手を動かす前に終了コード 2 で止まります。
 - `app-status` は `app.process` と、環境変数 `SERGULATH_APP_EXE` で指定していない場合は `app.exe` を確認します。
 - `caption-sample` は `app.process`、`app.main_window_title` と、指定言語の開始・停止両方の名前を確認します。既定は `--lang ja --line one` です。`tab_one` と `tab_multi` は選んだ方だけが必要です。`back` は必須、`close_settings` は任意です。`[captions]` は不要です。メイン画面が隠れていると、再表示には開始時に `SERGULATH_APP_EXE`、停止時に同変数か `app.exe` が必要です。
 
-出力には対象 OS、項目パス、欠落・型不正などの結果と集計が含まれます。終了コードは適合で 0、要件不足で 1、不明な指定や TOML 構文エラーで 2、読み取り失敗で 4 です。実際の UI 名の一致、実行ファイルの存在、設定の分離は検査しません。
+`app status`、`app stop`、`app press`、`app type`、`app home`、`--pid` を省いた `soak`、`caption sample` も、自分が読む項目に同じ規則を当てます。不正や不足があれば、アプリの終了、起動、ボタン操作の前に終了コード 2 で止まります。読まない項目の間違いでは止まりません。メイン画面が隠れていて `app.exe` がない場合だけは、画面を出そうとした時点で終了コード 4 になります。
+
+どの `--for` を選んでも、書式にないキーは `unknown` と表示し、そこに書けるキーを添えます。コマンドは知らないキーを無視するので、`[overlay_pixels]` や `legacy_process` を書き間違えると、その部分は何の表示もなく抜けてしまいます。オーバーレイ、ボタン、ウィンドウの役割、アプリの設定名など、自分で決める名前は対象外です。もう一方の OS 用の表の中の書き間違いは、その OS で実行したときだけ表示します。
+
+出力には対象 OS、項目パス、欠落・型不正・書式にないキーなどの結果と集計が含まれます。終了コードは適合で 0、要件不足か書式にないキーがあれば 1、不明な指定や TOML 構文エラーで 2、読み取り失敗で 4 です。実際の UI 名の一致、実行ファイルの存在、設定の分離は検査しません。
 
 ### ボタンの位置を測ったアプリの版を記録する
 
@@ -90,11 +98,11 @@ MYAPP1 = "secondary overlay"
 
 | キー | 型 | 必要なコマンド | 意味 |
 |---|---|---|---|
-| `process` | 文字列 | `app`、`soak`、`upgrade`、`caption sample` | 現在のプロセス名。 |
+| `process` | 文字列 | `app`、`--pid` を省いた `soak`、`upgrade`、`caption sample` | 現在のプロセス名。 |
 | `legacy_process` | 文字列のリスト | 同上 | 改名後の旧プロセス名。 |
-| `exe` | 文字列 | `app status`、`app start`、`app press`、`app type`、`app home`、`caption sample stop`、`upgrade` | 実行ファイルのインストール先。 |
+| `exe` | 文字列 | `app status`、`app start`、`app press`、`app type`、`app home`、`caption sample stop` | 実行ファイルのインストール先。 |
 | `legacy_exe` | 文字列のリスト | 同上 | 旧版のインストール先。`exe` が無ければ順に試す。 |
-| `main_window_title` | 文字列 | `app press`、`app type`、`app home`、`caption sample` | メイン画面のタイトル。 |
+| `main_window_title` | 文字列 | `app press`、`app type`、`app home`、`upgrade`、`caption sample` | メイン画面のタイトル。 |
 | `log` | 文字列 | `logs` | アプリのログファイル。 |
 | `legacy_log` | 文字列のリスト | `logs` | 旧版のログの場所。 |
 | `other_windows` | 文字列またはリストの表 | `app press`、`app type`、`app home`、`caption sample` | ボタンを探す対象の、メイン画面以外のトップレベル画面。役割ごと：`settings = ["Settings", "設定"]`（UI言語ごとのタイトル）。 |
@@ -114,9 +122,9 @@ MYAPP1 = "secondary overlay"
 | `[overlay_pixels]` | `overlay --save` | `bgra = ["KEY", ...]`：SteamVR が画素を BGRA で返すオーバーレイ。生の画素で設定されたオーバーレイは RGBA で、記載は要らない。 |
 | `[laser]` | `overlay press` | `pitch_up_deg`：アプリのレーザーがコントローラーの先端から何度上を向くか。 |
 | `[buttons.<キー>]` | `overlay press --button` | ボタン名＝`[u, v]`。そのオーバーレイ上の位置を、左と上から 0..1 で。 |
-| `[button_bounds.<キー>]` | `overlay press --button` | ボタン内の矩形を座標と同じ単位で`[左, 上, 右, 下]`の順に指定します。 |
+| `[button_bounds.<キー>]` | `overlay press --button` | 省略可。ボタン内の矩形を座標と同じ単位で`[左, 上, 右, 下]`の順に指定します。矩形がない場合と`--at`を使う場合は、上下左右とも 0.01 までのずれを許容します。 |
 | `[target_versions.<キー>]` | `profiles check` | 座標があれば`buttons`、矩形があれば`button_bounds`にアプリの版を文字列で指定します。 |
-| `[holders]` | `overlay press` | オーバーレイを取り付ける仮想の手を指定します。例は`ASTAROT3 = "left"`です。 |
+| `[holders]` | `overlay press` | 省略可。オーバーレイを取り付ける仮想の手を指定します。例は`ASTAROT3 = "left"`です。 |
 | `[upgrade]` | `upgrade` | 更新チャネルと配布物の情報。**実質 ASTAROT 専用**（実装が ASTAROT の配布形式を前提にしている。下記参照）。 |
 
 ## 設定の保存先を分けて起動する
@@ -150,6 +158,6 @@ WEBVIEW2_USER_DATA_FOLDER = "webview"
 
 ## まだ ASTAROT 固有な部分
 
-- `sergulath upgrade` は `[upgrade]`（`repository`、`package_asset`、`legacy_package_assets`、`installer_asset`、`stable_manifest`、`beta_manifest`、`models_dir`、`registry_keys`、`base_version`、`sentinel_settings`）を読むものの、確認自体が ASTAROT の NSIS インストーラーの配置（`.upd/new`、`.upd/old`）をなぞり、Linux の版を `build-manifest.json` から読み、プロファイルに無い項目は ASTAROT の既定値（`kein5/astarot`、`ASTAROT.zip`、基準版 `0.6.0`）に落ちます。`upgrade` は ASTAROT 用のコマンドとして扱ってください。
+- `sergulath upgrade` は `[upgrade]`（`repository`、`package_asset`、`legacy_package_assets`、`stable_manifest`、`beta_manifest`、`models_dir`、`registry_keys`、`base_version`、`sentinel_settings`）を読むものの、確認自体が ASTAROT の NSIS インストーラーの配置（`.upd/new`、`.upd/old`）をなぞり、Linux の版を `build-manifest.json` から読み、プロファイルに無い項目は ASTAROT の既定値（`kein5/astarot`、`ASTAROT.zip`、基準版 `0.6.0`）に落ちます。`upgrade` は ASTAROT 用のコマンドとして扱ってください。
 
 それ以外（`overlay`、`watch`、`view`、`steamvr`、`settings`、`chaperone`、`driver`、`controller`、`hmd`、`asr`、`tts`、`audio`）は、プロファイル自体が不要か、上記の節だけを読みます。

@@ -3,13 +3,16 @@
 import contextlib
 import io
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
-from sergulath import cli, output
-from sergulath.core import steamvr
+from sergulath import cli, output, profiles
+from sergulath.core import steamvr, watch
+from sergulath.profiles import check
 
 
 class _OverlayError(Exception):
@@ -192,6 +195,20 @@ class WatchFrameTest(unittest.TestCase):
         self.assertEqual(code, output.OK)
         self.assertIn("frame: unreachable (ssh failed)", out)
 
+    def test_a_screen_that_was_not_read_is_not_called_hidden(self):
+        stopped = {"error": "exit 255", "unread": ["system.systemui"]}
+        camera = {"key": "XRService-CameraOverlay", "found": True}
+        for states, text in [
+            ([{**camera, "visible": True}, stopped], "frame: XRService-CameraOverlay shown, system.systemui not read (exit 255)"),
+            ([{**camera, "visible": False}, stopped], "frame: system.systemui not read (exit 255)"),
+            ([{"init_error": 121}], "frame: not read (init_error 121)"),
+            ([{**camera, "visible": False}], "frame: no system screen shown"),
+        ]:
+            with self.subTest(text=text):
+                code, out, _ = self._run_watch(lambda target, keys, save: states)
+                self.assertEqual(code, output.OK)
+                self.assertTrue(out.strip().endswith(text), out)
+
 
 class WatchOverlayTest(unittest.TestCase):
     def test_platform_names_can_be_overlay_keys_alongside_os_overrides(self):
@@ -231,7 +248,8 @@ class WatchOverlayTest(unittest.TestCase):
                 f"{keys[0]!r} visible=False alpha=0.00 ?", f"{keys[1]!r} not found", r"'A not found\x3b B' not found"])
             code, out, err = _run([*argv, "--format", "json"])
             self.assertEqual(code, output.OK, err)
-            self.assertEqual([json.loads(line)["key"] for line in out.splitlines()], keys)
+            rows = [json.loads(line) for line in out.splitlines()]
+            self.assertEqual([row["key"] for row in rows if row["source"] == "overlay"], keys)
 
     def test_profile_order_missing_overlays_and_device_only_csv(self):
         from sergulath import profiles
@@ -461,6 +479,14 @@ class SteamVRStatusCommandTest(unittest.TestCase):
         self.assertNotIn("devices", record)
 
 
+class _OpenVRError(Exception):
+    pass
+
+
+class InitError_Init_NoServerForBackgroundApp(_OpenVRError):  # the real one has an empty message too
+    pass
+
+
 class SteamVRWaitCommandTest(unittest.TestCase):
     def test_rejects_invalid_timeout_before_polling(self):
         for timeout in ("-1", "nan", "inf", "-inf", "1e999"):
@@ -475,6 +501,82 @@ class SteamVRWaitCommandTest(unittest.TestCase):
             code, out, _ = _run(["steamvr", "wait", "--timeout=0", "--format", "json"])
         self.assertEqual(code, output.NOT_MET)
         self.assertFalse(json.loads(out)["ready"])
+
+    def wait(self, *looks, fmt="json", load=None):
+        """Run `steamvr wait` on a clock that only `sleep` moves. Each look is what SteamVR is like then, and the last one
+        stays: "stopped", "starting" (its processes run, but openvr.init raises), or a headset, connected or not."""
+        state = {"now": 0.0, "looks": list(looks)}
+        look = lambda: state["looks"][0]
+
+        def sleep(seconds):
+            state["now"] += seconds
+            if len(state["looks"]) > 1:
+                state["looks"].pop(0)
+
+        def init(kind):
+            if look() == "starting":
+                raise InitError_Init_NoServerForBackgroundApp
+
+        headset = lambda vr, sample: [watch.DeviceSample("t", 0, 0, "hmd", "hmd", look() == "connected", False, "running_ok", "idle")]
+        client = SimpleNamespace(init=init, shutdown=mock.Mock(), VRApplication_Background=3, OpenVRError=_OpenVRError)
+        with mock.patch.object(steamvr, "running_processes", lambda: set() if look() == "stopped" else set(steamvr.REQUIRED_PROCESSES)), \
+                mock.patch.object(steamvr, "import_openvr", load or (lambda: client)), \
+                mock.patch.object(watch, "sample_devices", headset), \
+                mock.patch("sergulath.commands.steamvr.time", SimpleNamespace(monotonic=lambda: state["now"], sleep=sleep)):
+            code, out, err = _run(["steamvr", "wait", "--timeout", "60", "--format", fmt])
+        return code, json.loads(out) if out and fmt == "json" else out, err
+
+    def test_looks_until_the_timeout_and_not_longer(self):
+        """The headset can be ready after the last full pause, and a timeout of 0 asks about now."""
+        for timeout, ready, code in ((0, 0, output.OK), (1, 0.9, output.OK), (60, 4.5, output.OK), (5, 4.5, output.OK), (60, 60, output.OK),
+                                     (0, 1, output.NOT_MET), (5, 5.5, output.NOT_MET)):
+            with self.subTest(timeout=timeout, ready=ready):
+                now = [0.0]
+
+                def sleep(seconds):
+                    now[0] += seconds
+
+                headset = lambda vr, sample: [watch.DeviceSample("t", 0, 0, "hmd", "-", now[0] >= ready, False, "running_ok", "idle")]
+                with mock.patch.object(steamvr, "background_client", return_value=contextlib.nullcontext()), \
+                        mock.patch.object(watch, "sample_devices", headset), \
+                        mock.patch("sergulath.commands.steamvr.time", SimpleNamespace(monotonic=lambda: now[0], sleep=sleep)):
+                    self.assertEqual(_run(["steamvr", "wait", "--timeout", str(timeout)])[0], code)
+                self.assertLessEqual(now[0], min(timeout, ready + 2))
+
+    def test_goes_on_waiting_while_steamvr_starts(self):
+        for looks in (["stopped", "starting", "starting", "off", "connected"], ["starting", "connected"],
+                      ["connected"], ["starting", "stopped", "connected"]):
+            with self.subTest(looks=looks):
+                code, record, err = self.wait(*looks)
+                self.assertEqual((code, err), (output.OK, ""))
+                self.assertTrue(record["ready"])
+
+    def test_a_timeout_says_what_was_missing_at_the_end(self):
+        for first, last, reason in (("off", "starting", "InitError_Init_NoServerForBackgroundApp"),
+                                    ("off", "stopped", "SteamVR is not running"), ("starting", "off", None)):
+            with self.subTest(last=last):
+                self.assertIn(reason or "connected=False", self.wait(first, last, fmt="text")[1])
+                code, record, err = self.wait(first, last)
+                self.assertEqual((code, err, record["ready"]), (output.NOT_MET, "", False))
+                if reason:
+                    self.assertIn(reason, record["reason"])
+                    self.assertIsNone(record["headset"], "the headset was seen before SteamVR went away")
+                else:
+                    self.assertIsNone(record["reason"])
+                    self.assertFalse(record["headset"]["connected"])
+
+    def test_a_library_that_does_not_load_is_not_waited_for(self):
+        code, record, err = self.wait("connected", load=mock.Mock(side_effect=OSError("no libopenvr_api.so")))
+        self.assertEqual((code, record), (output.FAILED, ""))
+        self.assertIn("no libopenvr_api.so", err)
+
+    def test_other_commands_say_that_steamvr_may_still_be_starting(self):
+        client = SimpleNamespace(init=mock.Mock(side_effect=InitError_Init_NoServerForBackgroundApp), VRApplication_Background=3,
+                                 OpenVRError=_OpenVRError)
+        with mock.patch.object(steamvr, "missing_processes", lambda *a: []), mock.patch.object(steamvr, "import_openvr", lambda: client):
+            code, out, err = _run(["overlay"])
+        self.assertEqual((code, out), (output.FAILED, ""))
+        self.assertIn("may still be starting", err)
 
 
 class ProfilesCommandTest(unittest.TestCase):
@@ -520,7 +622,60 @@ class ProfilesCommandTest(unittest.TestCase):
                 stream.write('[target_versions.A]\nbuttons = "1.0"\nbutton_bounds = "1.1"\n')
             code, out, _ = _run([*argv, "--format", "json"])
             self.assertEqual(code, output.OK)
-            self.assertEqual(json.loads(out)["summary"], {"ok": 3, "missing": 0, "invalid": 0})
+            self.assertEqual(json.loads(out)["summary"], {"ok": 3, "missing": 0, "invalid": 0, "unknown": 0})
+
+    @mock.patch.dict("os.environ", SERGULATH_APP_EXE="")
+    def test_check_names_a_misspelled_key_for_every_command(self):
+        """Commands ignore a key they do not know, so an optional part would be missing without a word."""
+        good = Path("examples/myapp-profile.toml").read_text(encoding="utf-8")
+        good = re.sub(r"(?m)^# (?=\[[\w.]+\]|\w+ = )", "", good)  # with its optional sections
+        good += ('[app.isolation]\nformat = "env-only"\n[app.isolation.env]\nANY = "data"\n[app.check_settings]\nANY = 1\n'
+                 '[app.other_windows]\nany = ["w"]\n[holders]\nMYAPP0 = "left"\n[legacy_overlays]\nANY = "old"\n'
+                 '[upgrade]\nbase_version = "1"\n[upgrade.sentinel_settings]\nANY = 1\n')
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "profile.toml"
+            for old, new, unknown, known in (
+                    ("", "", None, None),
+                    ("[overlay_pixels]", "[overlay_pixel]", "overlay_pixel", "one of name, app, overlays, "),
+                    ("\n[app.linux]\n", "\n[app.linus]\n", "app.linus", "one of process, "),
+                    ('back = "Back"', 'bakc = "Back"', "ui.en.bakc", "one of open_settings, "),
+                    ("multi = ", "multy = ", "captions.multy", "one of one, multi"),
+                    ('button_bounds = "1.2.0"', 'bounds = "1.2.0"', "target_versions.MYAPP0.bounds", "one of buttons, button_bounds"),
+                    ("format = ", "formt = ", "app.isolation.formt", "one of format, env"),
+                    ("bgra = ", "brga = ", "overlay_pixels.brga", "one of bgra"),
+                    ("pitch_up_deg", "pitch", "laser.pitch", "one of pitch_up_deg"),
+                    ("base_version", "version", "upgrade.version", "one of repository, ")):
+                self.assertIn(old, good)
+                path.write_text(good.replace(old, new, 1), encoding="utf-8")
+                for target in ("overlay", "overlay-press", "app-status", "caption-sample"):
+                    argv = ["profiles", "check", "--profile", str(path), "--for", target, "--lang", "en"]
+                    with self.subTest(new=new, target=target):
+                        code, out, _ = _run([*argv, "--format", "json"])
+                        record = json.loads(out)
+                        found = [item for item in record["items"] if item["status"] == "unknown"]
+                        self.assertEqual([item["path"] for item in found], [unknown] if unknown else [])
+                        self.assertEqual(record["summary"]["unknown"], len(found))
+                        self.assertEqual(code, output.NOT_MET if unknown else output.OK, out)
+                        if unknown:
+                            self.assertTrue(found[0]["expected"].startswith(known), found)
+                            self.assertRegex(_run(argv)[1], rf"(?s)  unknown: {re.escape(unknown)} \(one of .*, 1 unknown\n$")
+
+    def test_a_key_that_check_calls_unknown_stops_no_command(self):
+        self.assertEqual(check.unusable({"app": {"process": "a", "exe": "b", "proces": "c"}}, "app-status", "app"), [])
+
+    def test_every_known_profile_key_is_documented_and_the_bundled_profiles_use_no_other(self):
+        def keys(schema):
+            for key, inner in schema.items():
+                yield from (() if key == "*" else (key,))
+                yield from keys(inner or {})
+
+        for doc in ("docs/profiles.md", "docs/profiles.ja.md"):
+            text = Path(doc).read_text(encoding="utf-8")
+            for key in keys(check.SCHEMA):
+                with self.subTest(doc=doc, key=key):
+                    self.assertRegex(text, rf"\b{key}\b")
+        for name in profiles.names():
+            self.assertEqual(check.unknown_keys(profiles.load_bundled(name)), [])
 
     def test_check_missing_caption_language(self):
         code, out, _ = _run(["profiles", "check", "--profile", "astarot", "--for", "caption-sample",
@@ -606,6 +761,38 @@ class ProfilesCommandTest(unittest.TestCase):
         record = json.loads(out.splitlines()[0])
         self.assertEqual(record["profile"], "astarot")
         self.assertEqual(record["overlays"][0], "ASTAROT0")
+
+
+class ProfileThatCannotBeLoadedTest(unittest.TestCase):
+    COMMANDS = {
+        "app status": lambda p: ["app", "--profile", p, "status"],
+        "app start": lambda p: ["app", "start", "--profile", p],
+        "caption check": lambda p: ["caption", "--profile", p, "check"],
+        "logs": lambda p: ["logs", "--profile", p, "--source", "app"],
+        "overlay": lambda p: ["overlay", "--profile", p],
+        "overlay press": lambda p: ["overlay", "press", "--profile", p, "--overlay", "KEY", "--button", "x"],
+        "profiles check": lambda p: ["profiles", "check", "--profile", p, "--for", "overlay"],
+        "soak": lambda p: ["soak", "--profile", p, "--duration", "0"],
+        "upgrade channel": lambda p: ["upgrade", "--profile", p, "channel"],
+        "watch": lambda p: ["watch", "--profile", p, "--count", "1"],
+    }
+
+    def test_every_command_names_the_file_and_exits_2_before_it_connects(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(steamvr, "background_client") as client:
+            typo, not_utf8 = Path(root) / "typo.toml", Path(root) / "sjis.toml"
+            typo.write_text('[app]\nprocess = "myapp.exe\n', encoding="utf-8")
+            not_utf8.write_bytes('name = "テスト"'.encode("cp932"))
+            missing = Path(root) / "missing.toml"
+            for path, start, reason in ((typo, f"{str(typo)!r}: ", "line 2"), (not_utf8, f"{str(not_utf8)!r}: ", "utf-8"),
+                                        (missing, "unknown profile or file: ", repr(str(missing)))):
+                for name, argv in self.COMMANDS.items():
+                    with self.subTest(command=name, profile=path.name):
+                        code, out, err = _run(argv(str(path)))
+                        self.assertEqual((code, out), (output.USAGE, ""), err)
+                        self.assertEqual(len(err.splitlines()), 1, err)
+                        self.assertTrue(err.startswith(f"sergulath: {start}"), err)
+                        self.assertIn(reason, err)
+            client.assert_not_called()
 
 
 class ExitCodeTest(unittest.TestCase):

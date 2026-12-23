@@ -445,6 +445,46 @@ class CommandsTest(unittest.TestCase):
                 client.assert_not_called()
 
     @mock.patch.object(host, "WINDOWS", True)
+    def test_press_rejects_malformed_profile_fields_before_steamvr(self):
+        for field, text in (
+            ("holders.TEST", '[holders]\nTEST = "Left"'),
+            ("holders.TEST", '[holders]\nTEST = ""'),
+            ("holders", "holders = 3"),
+            ("laser.pitch_up_deg", "[laser]\npitch_up_deg = nan"),
+            ("laser.pitch_up_deg", '[laser]\npitch_up_deg = "up"'),
+            ("laser", "laser = 3"),
+            ("button_bounds.TEST.spot", "[button_bounds.TEST]\nspot = [0.4, 0.6]"),
+            ("button_bounds.TEST.spot", "[button_bounds.TEST]\nspot = [0.1, 0.1, 0.2, 0.2]"),
+        ):
+            for extra in ([], ["--dry-run"]):
+                with self.subTest(text=text, extra=extra), tempfile.TemporaryDirectory() as d, \
+                        mock.patch.object(steamvr, "background_client",
+                                          side_effect=RuntimeError("SteamVR reached")) as client:
+                    profile = Path(d) / "app.toml"
+                    profile.write_text(f"{text}\n[buttons.TEST]\nspot = [0.5, 0.5]\n", encoding="utf-8")
+                    code, out, err = _run(["overlay", "press", "--profile", str(profile), "--overlay", "TEST",
+                                           "--button", "spot", *extra])
+                    self.assertEqual((code, out), (output.USAGE, ""), err)
+                    self.assertIn(field, err)
+                    client.assert_not_called()
+
+    @mock.patch.object(host, "WINDOWS", True)
+    def test_press_ignores_mistakes_in_fields_it_does_not_read(self):
+        from sergulath.core import press
+
+        result = press.PressResult("TEST", "right", [0.5, 0.5], hit=True)
+        text = ('[holders]\nOTHER = "Left"\n[buttons.OTHER]\nspot = 3\n[buttons.TEST]\nspot = [0.5, 0.5]\nbad = [2, 0]\n'
+                "[button_bounds.TEST]\nbad = 3\nunknown = [0, 0, 1, 1]\n")
+        for spot in (["--button", "spot"], ["--at", "0.5", "0.5"]):
+            with self.subTest(spot=spot), tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(steamvr, "background_client", return_value=contextlib.nullcontext(object())), \
+                    mock.patch.object(press, "press", return_value=result):
+                profile = Path(d) / "app.toml"
+                profile.write_text(text, encoding="utf-8")
+                code, _, err = _run(["overlay", "press", "--profile", str(profile), "--overlay", "TEST", *spot, "--dry-run"])
+                self.assertEqual(code, output.OK, err)
+
+    @mock.patch.object(host, "WINDOWS", True)
     def test_press_accepts_button_coordinates_up_to_the_edges(self):
         from sergulath.core import press
 

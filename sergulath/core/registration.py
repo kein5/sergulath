@@ -66,12 +66,21 @@ def _read() -> dict | None:
     return record if isinstance(record, dict) else None
 
 
+def settled(record: dict) -> bool:
+    """Nothing is left to undo: it was removed, or someone registered the driver on purpose since."""
+    return record.get("removed") is True or (record.get("manual") is True and record.get("spent") is not True)
+
+
+def removable(record: dict, *, deferred: bool) -> bool:
+    """Whether the session confirmed that it added the driver, and nobody tried to remove it yet."""
+    return (record.get("spent") is False and record.get("present_before") is False and record.get("added") is True
+            and record.get("deferred") is deferred)
+
+
 def check_restart(snapshot: Path | None) -> None:
     """An incomplete temporary registration can block startup even without an HMD session."""
     record = _read()
-    if not record or record.get("removed") is True:
-        return
-    if record.get("manual") is True and record.get("spent") is not True:
+    if not record or settled(record):
         return
     if driver.is_registered():
         if snapshot and record.get("parent_hmd") == str(snapshot.resolve()):
@@ -105,8 +114,7 @@ def claim(session: str, *, deferred: bool = False) -> dict | None:
         return None
     if record.get("manual") is True and deferred:
         return None
-    if (record.get("spent") is not False or record.get("present_before") is not False or record.get("added") is not True
-            or record.get("deferred") is not deferred):
+    if not removable(record, deferred=deferred):
         raise RuntimeError("driver registration unconfirmed; check `sergulath driver status`")
     # Consume before touching vrpathreg. An interrupted remove must never be
     # replayed against a later registration of the same folder.

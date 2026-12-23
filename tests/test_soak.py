@@ -2,6 +2,7 @@
 
 import contextlib
 import csv
+import ctypes
 import io
 import json
 import tempfile
@@ -11,7 +12,7 @@ from unittest import mock
 
 from sergulath import cli, output
 from sergulath.core import app as app_core
-from sergulath.core import host, soak, steamvr
+from sergulath.core import host, overlay, soak, steamvr
 
 
 def _run(argv):
@@ -73,8 +74,27 @@ class MemoryEvaluationTest(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertIn("grew by 120.00 MiB", report.reason)
 
+    def test_one_sample_after_warmup_is_judged_with_the_warmup(self):
+        """Compared with itself, a single sample never grows, whatever leaked."""
+        for warmup, judged, left_out in ((60.0, 2, 1), (61.0, 3, 0), (120.0, 3, 0), (121.0, 3, 0)):
+            with self.subTest(warmup=warmup):
+                samples = [_sample(i, i * 60.0, 200.0 + i * 500.0) for i in range(3)]
+                report = soak.evaluate_memory(samples, warmup_s=warmup, max_growth_mb=100.0)
+                self.assertFalse(report.ok)
+                self.assertEqual((report.evaluated_samples, report.warmup_samples), (judged, left_out))
+                self.assertEqual(report.growth_mb, 500.0 * (judged - 1))
+
 
 class SoakLoopTest(unittest.TestCase):
+    def test_samples_cover_the_whole_duration(self):
+        for duration, interval, samples in (
+                (0.0, 60.0, 1), (1e-9, 60.0, 2), (50.0, 60.0, 2), (60.0, 60.0, 2), (61.0, 60.0, 3),
+                (110.0, 60.0, 3), (120.0, 60.0, 3), (1790.0, 60.0, 31), (1800.0, 60.0, 31),
+                # Divided as floats these are just below or just above a whole number.
+                (0.3, 0.1, 4), (1.0, 0.1, 11), (2.7, 0.3, 10)):
+            with self.subTest(duration=duration, interval=interval):
+                self.assertEqual(soak.planned_samples(duration, interval), samples)
+
     def test_process_exit_stops_early_and_fails(self):
         ticks = [0.0]
         responses = [
@@ -109,7 +129,8 @@ class SoakLoopTest(unittest.TestCase):
         def read_ov(keys, min_alpha):
             a = alphas[idx[0]]
             idx[0] += 1
-            return [{"key": "ASTAROT0", "found": True, "visible": True, "alpha": a, "error": ""}], a >= min_alpha
+            problem = "" if a >= min_alpha else "below --min-alpha"
+            return [{"key": "ASTAROT0", "found": True, "visible": True, "alpha": a, "error": "", "problem": problem}], not problem
 
         _, summary = soak.run_soak(
             pid=99, duration_s=120.0, interval_s=60.0, warmup_s=0.0,
@@ -126,7 +147,82 @@ class SoakLoopTest(unittest.TestCase):
         self.assertEqual(summary.overlay_failures, 1)
 
 
+class OverlayAlphaTest(unittest.TestCase):
+    """The command with a stand-in for OpenVR, which hands out alpha as a 32-bit float."""
+
+    def soak(self, *states, min_alpha="0"):
+        """One sample per (found, visible, alpha) of the overlay KEY."""
+        now = iter(states)
+
+        def states_now(openvr, keys, **options):
+            found, visible, alpha = next(now)
+            return [overlay.OverlayState("KEY", found, visible, ctypes.c_float(alpha).value)]
+
+        mem = soak.ProcessMemory(42, True, 3, 120.0, 130.0, 250.0, 260.0)
+        with mock.patch.object(soak, "sample_process_tree", lambda pid: mem), \
+                mock.patch.object(steamvr, "background_client", contextlib.nullcontext), \
+                mock.patch.object(overlay, "capture", states_now), mock.patch.object(soak.time, "sleep"):
+            code, out, err = _run(["soak", "--pid", "42", "--duration", str(len(states) - 1), "--interval", "1",
+                                   "--overlay", "KEY", "--min-alpha", min_alpha])
+        *lines, summary = out.splitlines()
+        self.assertEqual(len(lines), len(states), err)
+        return code, [line.split("; ")[-1] for line in lines], summary
+
+    def test_an_overlay_at_exactly_the_wanted_alpha_passes(self):
+        for hundredth in range(101):
+            wanted = f"{hundredth / 100}"
+            with self.subTest(alpha=wanted):
+                code, lines, _ = self.soak((True, True, hundredth / 100), min_alpha=wanted)
+                self.assertEqual((code, lines), (output.OK, [f"KEY:ok(a={hundredth / 100:.3f})"]))
+
+    def test_each_line_and_the_summary_say_why_an_overlay_failed(self):
+        code, lines, summary = self.soak((True, True, 1.0), (True, True, 0.899), (True, False, 1.0), (False, False, 0.0),
+                                         (True, True, 0.5), min_alpha="0.9")
+        self.assertEqual(code, output.NOT_MET)
+        self.assertEqual(lines, ["KEY:ok(a=1.000)", "KEY:below --min-alpha(a=0.899)", "KEY:hidden(a=1.000)",
+                                 "KEY:not found(a=0.000)", "KEY:below --min-alpha(a=0.500)"])
+        self.assertIn("overlay check failed in 4 of 5 samples "
+                      "(KEY below --min-alpha in 2, KEY hidden in 1, KEY not found in 1)", summary)
+
+
 class SoakCommandTest(unittest.TestCase):
+    def test_a_failure_in_the_last_part_of_an_interval_is_seen(self):
+        """`--duration 110` with a minute between samples stopped looking after 60 s."""
+        def exited(now):
+            return None if now >= 90 else soak.ProcessMemory(42, True, 1, 1.0, 1.0, 200.0, 1.0)
+
+        def leaked(now):
+            return soak.ProcessMemory(42, True, 1, 1.0, 1.0, 700.0 if now >= 90 else 200.0, 1.0)
+
+        for name, read, alive, memory_ok in (("exit", exited, False, True), ("leak", leaked, True, False)):
+            with self.subTest(name):
+                ticks, slept = [0.0], []
+                with mock.patch.object(soak, "sample_process_tree", lambda pid: read(ticks[0])), \
+                        mock.patch.object(soak.time, "monotonic", lambda: ticks[0]), \
+                        mock.patch.object(soak.time, "sleep",
+                                          lambda s: (slept.append(s), ticks.__setitem__(0, ticks[0] + s))):
+                    code, out, _ = _run(["soak", "--pid", "42", "--duration", "110", "--format", "json"])
+                record = json.loads(out.splitlines()[-1])
+                self.assertEqual((code, record["alive"], record["memory_ok"]), (output.NOT_MET, alive, memory_ok))
+                self.assertEqual((record["elapsed_s"], slept), (120.0, [60.0, 60.0]))
+
+    def test_a_leak_in_a_run_as_long_as_the_default_warmup_fails(self):
+        ticks, leak = [0.0], iter(range(200, 9000, 500))
+        with mock.patch.object(app_core, "running_pid", lambda name: 42), \
+                mock.patch.object(soak, "sample_process_tree",
+                                  lambda pid: soak.ProcessMemory(pid, True, 1, 1.0, 1.0, float(next(leak)), 1.0)), \
+                mock.patch.object(soak.time, "monotonic", lambda: ticks[0]), \
+                mock.patch.object(soak.time, "sleep", lambda s: ticks.__setitem__(0, ticks[0] + s)):
+            for options, judged, left_out in (((), 3, 0), (("--warmup", "60"), 2, 1)):
+                with self.subTest(options=options):
+                    code, out, _ = _run(["soak", "--duration", "120", *options, "--format", "json"])
+                    record = json.loads(out.splitlines()[-1])
+                    self.assertEqual((code, record["memory_ok"]), (output.NOT_MET, False))
+                    self.assertEqual((record["evaluated_samples"], record["warmup_samples"]), (judged, left_out))
+                    code, out, _ = _run(["soak", "--duration", "120", *options])
+                    self.assertEqual(code, output.NOT_MET)
+                    self.assertIn(f"memory judged on {judged} of 3 samples", out)
+
     def test_cli_json_and_csv_pass(self):
         with tempfile.TemporaryDirectory() as root:
             csv_path = Path(root) / "soak.csv"
@@ -201,7 +297,7 @@ class SoakCommandTest(unittest.TestCase):
         mem = soak.ProcessMemory(42, True, 3, 120.0, 130.0, 250.0, 260.0)
 
         def sample_overlays(openvr, keys, min_alpha):
-            return [{"key": key, "found": True, "visible": True, "alpha": 1.0, "error": ""} for key in keys], True
+            return [{"key": key, "found": True, "visible": True, "alpha": 1.0, "error": "", "problem": ""} for key in keys], True
 
         with mock.patch.object(soak, "sample_process_tree", lambda pid: mem), \
                 mock.patch.object(steamvr, "background_client", contextlib.nullcontext), \

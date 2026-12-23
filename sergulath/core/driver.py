@@ -122,20 +122,18 @@ def set_pose(openvr, hand: str, standing) -> list[float]:
 
 
 def read_pose(openvr, hand: str, *, expected_index: int | None = None):
-    """The controller's pose as apps see it (standing), or None without a valid pose."""
+    """The virtual controller's pose as apps see it (standing), or None without a valid pose. A real
+    controller that has the hand's role is not taken for it."""
     from .placement import to_rows
 
     system = openvr.VRSystem()
     role = openvr.TrackedControllerRole_LeftHand if hand == "left" else openvr.TrackedControllerRole_RightHand
     index = system.getTrackedDeviceIndexForControllerRole(role)
-    if index >= openvr.k_unMaxTrackedDeviceCount:
+    if (index >= openvr.k_unMaxTrackedDeviceCount or expected_index not in (None, index)
+            or not system.isTrackedDeviceConnected(index)):
         return None
-    if expected_index is not None:
-        if index != expected_index or not system.isTrackedDeviceConnected(index):
-            return None
-        serial = system.getStringTrackedDeviceProperty(index, openvr.Prop_SerialNumber_String)
-        if serial != f"SERGULATH-{hand.upper()}":
-            return None
+    if system.getStringTrackedDeviceProperty(index, openvr.Prop_SerialNumber_String) != f"SERGULATH-{hand.upper()}":
+        return None
     pose = system.getDeviceToAbsoluteTrackingPose(openvr.TrackingUniverseStanding, 0, openvr.k_unMaxTrackedDeviceCount)[index]
     return to_rows(pose.mDeviceToAbsoluteTracking) if pose.bPoseIsValid else None
 

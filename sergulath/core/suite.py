@@ -32,7 +32,8 @@ A step passes when its exit code is in `exit` (default [0]) and, with `json`, so
 its output has every given key at the given value ("a.b" reaches into objects). `sergulath` at
 the start of a command runs this package with the same Python. `wait` (seconds) pauses before a
 step. A case with `unsupported` (no means yet) or `manual` (needs a person) is not run and is
-counted apart from failures, with its reason.
+counted apart from failures, with its reason. A key that is not part of the format makes the
+whole file bad (exit 2), so a misspelled `teardown` or `manual` is found before anything runs.
 """
 
 from __future__ import annotations
@@ -47,7 +48,7 @@ import time
 import tomllib
 import uuid
 from contextlib import suppress
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from . import chaperone, driver, host, settings
@@ -131,11 +132,20 @@ class CaseFileError(ValueError):
     pass
 
 
+def _refuse_unknown(table: dict, where: str, known: tuple[str, ...]) -> None:
+    """Left out, a misspelled `teardown` would not run and a misspelled `manual` would start the case."""
+    for key in table:
+        if key not in known:
+            raise CaseFileError(f"{where} has an unknown key {key!r} (known: {', '.join(known)})")
+
+
 def load(path: Path) -> Suite:
     data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+    _refuse_unknown(data, "the file", ("suite", "phase", "case"))
     head = data.get("suite", {})
     if not isinstance(head, dict):
         raise CaseFileError("[suite] must be a table")
+    _refuse_unknown(head, "[suite]", ("name", "setup", "teardown", "reset"))
     cases = []
     seen = set()
     raw_cases = data.get("case", [])
@@ -150,6 +160,7 @@ def load(path: Path) -> Suite:
             raise CaseFileError(f"case {raw['id']} needs a string for group")
         if raw["id"] in seen:
             raise CaseFileError(f"case id {raw['id']} appears twice")
+        _refuse_unknown(raw, f"case {raw['id']}", tuple(f.name for f in fields(Case)))
         if not isinstance(raw["title"], str):
             raise CaseFileError(f"case {raw['id']} needs a string title")
         raw_steps = raw.get("steps", [])
@@ -189,6 +200,8 @@ def load(path: Path) -> Suite:
     table = data.get("phase", {})
     if not isinstance(table, dict) or not all(isinstance(p, dict) for p in table.values()):
         raise CaseFileError("expected a table of named phase tables")
+    for name, p in table.items():
+        _refuse_unknown(p, f"[phase.{name}]", ("setup", "teardown"))
     phases = {name: Phase(setup=p.get("setup", []), teardown=p.get("teardown", []))
               for name, p in table.items()}
     if any(not isinstance(step.unsupported_when, dict) for case in cases for step in case.steps):
@@ -307,19 +320,45 @@ def _invalid_constant(value: str):
     raise ValueError(f"invalid JSON constant {value}")
 
 
-def json_find(stdout: str, wanted: dict) -> dict | None:
+def json_records(stdout: str):
+    """The JSON objects among the output's lines, in order."""
     for line in stdout.split("\n"):
         try:
             record = json.loads(line, object_pairs_hook=_unique_keys, parse_constant=_invalid_constant)
         except (ValueError, RecursionError):
             continue
-        if isinstance(record, dict) and all(matches(lookup(record, k), v) for k, v in wanted.items()):
-            return record
-    return None
+        if isinstance(record, dict):
+            yield record
+
+
+def json_find(stdout: str, wanted: dict) -> dict | None:
+    return next((r for r in json_records(stdout) if all(matches(lookup(r, k), v) for k, v in wanted.items())), None)
 
 
 def json_matches(stdout: str, wanted: dict) -> bool:
     return json_find(stdout, wanted) is not None
+
+
+def json_gap(stdout: str, wanted: dict) -> str:
+    """What the output holds instead of `wanted`, from the line that comes closest: the one that
+    agrees on the first keys, which say which record is meant, and the last of several."""
+    def differs(record: dict) -> list[bool]:
+        return [not matches(lookup(record, key), want) for key, want in wanted.items()]
+
+    closest = min(reversed(list(json_records(stdout))), key=differs, default=None)
+    if closest is None:
+        return "the output has no JSON line (sergulath prints JSON with --format json)"
+    found = []
+    for key, differ in zip(wanted, differs(closest)):
+        if not differ:
+            continue
+        value = lookup(closest, key)
+        if value is KeyError:
+            found.append(f"no {key}")
+            continue
+        text = json.dumps(value, ensure_ascii=False)
+        found.append(f"{key} = {text if len(text) <= 80 else text[:77] + '...'}")
+    return "the closest line has " + ", ".join(found)
 
 
 def run_step(step: Step, log=None) -> StepResult:
@@ -361,7 +400,8 @@ def run_step(step: Step, log=None) -> StepResult:
         last = (done.stderr.strip().splitlines() or done.stdout.strip().splitlines() or [""])[-1]
         return StepResult(step.run, done.returncode, False, f"exit {done.returncode}, wanted {step.exit}: {last}", seconds)
     if step.json and not json_matches(done.stdout, step.json):
-        return StepResult(step.run, done.returncode, False, f"no output line with {step.json}", seconds)
+        why = f"no output line with {step.json}; {json_gap(done.stdout, step.json)}"
+        return StepResult(step.run, done.returncode, False, why, seconds)
     return StepResult(step.run, done.returncode, True, "", seconds)
 
 

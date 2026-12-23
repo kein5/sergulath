@@ -8,7 +8,8 @@ each named OpenVR overlay (found, visible, alpha) at a fixed interval.
 Pass criteria:
 - The initial PID stays alive across every sample (no crash or restart).
 - Post-warmup process-tree private memory growth stays within --max-growth-mb, and its linear
-  trend stays within --max-slope-mb-per-hour (when net growth is at least 16 MiB).
+  trend stays within --max-slope-mb-per-hour (when net growth is at least 16 MiB). A run that
+  leaves fewer than two samples after --warmup is judged on all of them.
 - Every --overlay key stays found, visible, and at alpha >= --min-alpha in every sample.
 
 Exit codes: 0 passed, 1 app not running or a check failed, 2 usage error, 3 SteamVR is not
@@ -25,6 +26,7 @@ from .. import output, profiles
 from ..core import app as app_core
 from ..core import soak as soak_core
 from ..core import host, steamvr
+from ..profiles import check
 
 NAME = "soak"
 HELP = "check a running app over time: process stays alive, memory stays bounded, overlays stay shown"
@@ -33,10 +35,11 @@ HELP = "check a running app over time: process stays alive, memory stays bounded
 def add_arguments(parser) -> None:
     parser.add_argument("--profile", default="astarot", help="app profile: a bundled name or a TOML file path (default astarot; see docs/profiles.md)")
     parser.add_argument("--pid", type=int, help="process id to watch, 1 or more, instead of looking up the profile's process")
-    parser.add_argument("--duration", type=float, default=1800.0, help="total seconds to run (default 1800: 30 minutes)")
+    parser.add_argument("--duration", type=float, default=1800.0,
+                        help="seconds to cover (default 1800: 30 minutes), rounded up to a whole number of intervals")
     parser.add_argument("--interval", type=float, default=60.0, help="seconds between samples (default 60)")
     parser.add_argument("--warmup", type=float, default=120.0,
-                        help="seconds before the memory baseline (default 120)")
+                        help="seconds before the memory baseline (default 120); ignored if fewer than two samples follow")
     parser.add_argument("--max-growth-mb", type=float, default=100.0,
                         help="maximum allowed post-warmup private memory growth in MiB (default 100)")
     parser.add_argument("--max-slope-mb-per-hour", type=float, default=120.0,
@@ -58,9 +61,7 @@ def _format_sample(sample: soak_core.SoakSample) -> str:
         f"(main {sample.main_private_mb:.1f} MiB) ws={sample.tree_working_set_mb:.1f} MiB"
     )
     if sample.overlays is not None:
-        parts = [f"{o['key']}:{'ok' if (o['found'] and o['visible']) else 'missing'}(a={o['alpha']:.2f})"
-                 for o in sample.overlays]
-        line += "; " + ", ".join(parts)
+        line += "; " + ", ".join(f"{o['key']}:{o['problem'] or 'ok'}(a={o['alpha']:.3f})" for o in sample.overlays)
     return line
 
 
@@ -69,7 +70,8 @@ def _format_summary(summary: soak_core.SoakSummary) -> str:
     text = (
         f"soak {verdict}: pid={summary.pid} samples={summary.samples} elapsed={summary.elapsed_s:.0f}s "
         f"alive={summary.alive} private={summary.baseline_mb:.1f}->{summary.final_mb:.1f} MiB "
-        f"(growth {summary.growth_mb:+.1f} MiB, slope {summary.slope_mb_per_hour:+.1f} MiB/h, peak {summary.peak_mb:.1f} MiB) "
+        f"(growth {summary.growth_mb:+.1f} MiB, slope {summary.slope_mb_per_hour:+.1f} MiB/h, peak {summary.peak_mb:.1f} MiB; "
+        f"memory judged on {summary.evaluated_samples} of {summary.samples} samples) "
         f"overlay_ok={summary.overlay_ok}"
     )
     if summary.reason:
@@ -109,6 +111,10 @@ def run(args) -> int:
     profile = profiles.load(args.profile)
     pid = args.pid
     if pid is None:
+        problems = check.unusable(profile, "caption-sample", *check.PROCESS_FIELDS)
+        if problems:
+            output.note(f"soak without --pid cannot use profile {args.profile}: " + "; ".join(problems))
+            return output.USAGE
         app_info = profile["app"]
         pid = app_core.running_pid_for(app_info)
         if pid is None:

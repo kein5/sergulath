@@ -100,6 +100,7 @@ def _open(args) -> int:
     if settings.latest_snapshot(label=LABEL):
         output.note("a `view open` snapshot is still pending but the window is not open; run `sergulath view close` first")
         return output.FAILED
+    settings.read()  # before SteamVR stops
     if "vrserver.exe" in steamvr.running_processes():
         driver.quit_steamvr()
     done, snapshot = settings.apply({KEY: True}, settings.settings_file(), label=LABEL, reserve=True)
@@ -118,6 +119,7 @@ def _close(args) -> int:
     if not snapshot:
         output.note("no `view open` snapshot is pending: nothing to undo (a VR View opened by hand stays open)")
         return output.NOT_MET
+    settings.check_restorable(snapshot)  # before SteamVR stops
     if "vrserver.exe" in steamvr.running_processes():
         driver.quit_steamvr()
     undone = settings.restore(snapshot)
@@ -171,7 +173,7 @@ def _save_overlay(args, window) -> int:
         return output.NOT_MET
     cw, ch, part = headset_view.cut(width, rgba, crop.box)
     png.write_rgba(out, cw, ch, part)
-    blank = window_capture.is_blank(part)
+    blank = window_capture.is_blank(part, every_pixel=True)
     record.update({"file": str(out), "box": crop.box, "inside": crop.inside, "blank": blank,
                    "width": cw, "height": ch})
     text = (f"{out}: {args.overlay} in the {args.eye} eye, {cw}x{ch} px at {crop.box[:2]}"
@@ -194,7 +196,8 @@ def _save(args) -> int:
         output.note("the VR View window is not open; run `sergulath view open`")
         return output.NOT_MET
     if window.minimized:
-        output.note("the VR View window is minimized; restore it first")
+        name = "the virtual headset's window" if args.headset else "the VR View window"
+        output.note(f"{name} is minimized; restore it first")
         return output.NOT_MET
     if args.overlay:
         return _save_overlay(args, window)
@@ -212,12 +215,12 @@ def _save(args) -> int:
 def _screenshot(args) -> int:
     folder = Path(args.dir).resolve()  # the compositor writes from its own process: an absolute path
     with steamvr.background_client() as openvr:
-        files = screenshots.take_stereo(openvr, folder, args.name)
+        files, missing = screenshots.take_stereo(openvr, folder, args.name)
     for f in files:
         output.emit({"file": str(f)}, str(f), args.format)
-    if not files:
-        output.note(screenshots.nothing_written(folder))
-    return output.OK if files else output.NOT_MET
+    if missing:
+        output.note(screenshots.not_written(folder, missing))
+    return output.NOT_MET if missing else output.OK
 
 
 def run(args) -> int:

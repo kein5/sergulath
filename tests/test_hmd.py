@@ -41,6 +41,7 @@ def _run(argv):
 class HmdCommandTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(mock.patch.object(driver, "is_registered", return_value=False))
+        self.enterContext(mock.patch.object(chaperone, "chaperone_file", return_value=Path("no-play-area")))
 
     def test_invalid_window_size_does_not_stop_steamvr(self):
         for action, command in (("on", []), ("run", ["--", "unused"])):

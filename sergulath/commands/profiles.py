@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import tomllib
 
 from .. import output, profiles
 from ..profiles import check
@@ -31,18 +30,15 @@ def _display(value: str) -> str:
 def _check(args) -> int:
     try:
         profile = profiles.load(args.profile)
-    except profiles.UnknownProfile:
-        output.note(f"unknown profile or file: {_display(args.profile)}")
-        return output.USAGE
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
-        output.note(f"{_display(args.profile)}: {_display(str(e))}")
-        return output.USAGE
+    except profiles.UnknownProfile:  # an OSError too, but a wrong name rather than a failed read
+        raise
     except OSError as e:
         output.note(f"cannot read {_display(args.profile)}: {_display(str(e))}")
         return output.FAILED
 
-    items = check.requirements(profile, args.target, args.lang, args.line)
-    counts = {status: sum(item["status"] == status for item in items) for status in ("ok", "missing", "invalid")}
+    items = check.requirements(profile, args.target, args.lang, args.line) + check.unknown_keys(profile)
+    counts = {status: sum(item["status"] == status for item in items)
+              for status in ("ok", "missing", "invalid", "unknown")}
     system = profiles.platform()
     record = {"profile": args.profile, "platform": system, "target": args.target, "items": items, "summary": counts}
     title = f"{_display(args.profile)} ({system}) for {args.target}"
@@ -54,7 +50,7 @@ def _check(args) -> int:
         lines.append(f"  {item['status']}: {_display(item['path'])} ({item['expected']})")
     lines.append(", ".join(f"{count} {status}" for status, count in counts.items()))
     output.emit(record, "\n".join(lines), args.format)
-    return output.NOT_MET if counts["missing"] or counts["invalid"] else output.OK
+    return output.OK if counts["ok"] == len(items) else output.NOT_MET
 
 
 def run(args) -> int:

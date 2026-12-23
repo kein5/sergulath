@@ -66,7 +66,8 @@ def add_arguments(parser) -> None:
     ck.add_argument("--cache-dir", metavar="DIR", help="folder for caching downloaded release packages")
     ck.add_argument("--expect-version", metavar="VER", help="require the updated executable to report this version")
     ck.add_argument("--allow-same-version", action="store_true",
-                    help="do not fail when the updated executable has the same version string as the old one")
+                    help="do not fail when the updated executable has the same version string as the old one, or, "
+                         "without an expected version, none that can be read")
     ck.add_argument("--boot-wait", type=float, default=10.0,
                     help="seconds to keep the app running after launch (finite, >= 0, default 10)")
     ck.add_argument("--boot-timeout", type=float, default=30.0,

@@ -27,7 +27,9 @@ With `watch --profile`, each sample reads the current `[overlays]` keys in profi
 
 An empty selection exits with 1 before sampling. A selected overlay that SteamVR cannot find still gets a record (`found: false` in JSON). The CSV contains device rows only. Point `--csv` at a different file from the profile. If both refer to the same file, `watch` exits with 2 to protect the profile.
 
-A `--profile` value that names an existing file is read as that file; anything else is looked up as a bundled profile name. `sergulath profiles` lists only the bundled profiles. Use the spelling shown there (for example `astarot`). A case variant such as `ASTAROT` only works if the bundled resource store resolves it.
+A `--profile` value that names an existing file is read as that file; anything else is looked up as a bundled profile name. The exception is a program with the name of a bundled profile, such as the executable `astarot` in the folder of an unpacked Linux ASTAROT: there, `astarot` still means the bundled profile. `sergulath profiles` lists only the bundled profiles. Use the spelling shown there (for example `astarot`). A case variant such as `ASTAROT` only works if the bundled resource store resolves it.
+
+If the value matches neither, or the file is not valid TOML in UTF-8, a command that uses the profile names it, says what is wrong and exits with 2 before it connects to SteamVR or starts, stops or presses anything.
 
 ## Check a profile before use
 
@@ -35,15 +37,21 @@ A `--profile` value that names an existing file is read as that file; anything e
 
 ```sh
 sergulath profiles check --profile ./myapp.toml --for overlay
+sergulath profiles check --profile ./myapp.toml --for overlay-press
 sergulath profiles check --profile astarot --for app-status --format json
 sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en --line one
 ```
 
 - `overlay` checks for at least one key and string description in `[overlays]` for the default listing.
+- `overlay-press` checks the fields behind `overlay press --button`. It needs at least one button, every point as `[u, v]` from 0 to 1, and every rectangle around the point of the same name. A rectangle without a matching button shows up as a missing button, because the press would ignore it. If present, `laser.pitch_up_deg` must be a finite number and each `[holders]` value must be `left` or `right`. `overlay press --at` needs no buttons. `overlay press` applies the same rules to the overlay and button you name, and exits with 2 before it moves the hand if a value is invalid.
 - `app-status` checks `app.process` and, unless `SERGULATH_APP_EXE` overrides it, `app.exe`.
 - `caption-sample` checks `app.process`, `app.main_window_title` and the selected language's labels for both start and stop. Defaults are `--lang ja --line one`. Only the selected tab (`tab_one` or `tab_multi`) is required. Stop needs `back`, while `close_settings` is optional. You can omit `[captions]`. If the main window is hidden, bringing it back requires `SERGULATH_APP_EXE` on start and either that variable or `app.exe` on stop.
 
-Output includes the OS, field paths, missing or invalid values (including type errors) and totals. Exit codes are 0 for a match, 1 for unmet requirements, 2 for an unknown selection or malformed TOML and 4 for a read failure. This cannot verify actual UI names, executable existence or settings isolation.
+`app status`, `app stop`, `app press`, `app type`, `app home`, `soak` without `--pid` and `caption sample` apply these rules to the fields they read, and exit with 2 before they end, start or press anything. Fields they do not read cannot stop them. If the main window is hidden and `app.exe` is missing, the window commands still fail with 4 when they try to show it.
+
+For every `--for` target, a key that is not part of the [schema](#schema) is reported as `unknown`, together with the keys that are known there. Commands ignore such a key, so a misspelled `[overlay_pixels]` or `legacy_process` would otherwise be missing without a word. Names you choose yourself, such as overlays, buttons, window roles and the app's own settings, are not checked. A misspelling inside the other OS's subtable only shows up on that OS.
+
+Output includes the OS, field paths, missing or invalid values (including type errors), unknown keys and totals. Exit codes are 0 for a match, 1 for unmet requirements or unknown keys, 2 for an unknown selection or malformed TOML and 4 for a read failure. This cannot verify actual UI names, executable existence or settings isolation.
 
 ### Record the app version behind each measurement
 
@@ -92,9 +100,9 @@ Top level:
 |---|---|---|---|
 | `process` | string | `app`, `soak` without `--pid`, `upgrade`, `caption sample` | Current process name. |
 | `legacy_process` | list of string | the same | Older process names (after a rename). |
-| `exe` | string | `app status`, `app start`, `app press`, `app type`, `app home`, `caption sample stop`, `upgrade` | Install path of the executable. |
+| `exe` | string | `app status`, `app start`, `app press`, `app type`, `app home`, `caption sample stop` | Install path of the executable. |
 | `legacy_exe` | list of string | the same | Older install paths, tried in order when `exe` does not exist. |
-| `main_window_title` | string | `app press`, `app type`, `app home`, `caption sample` | The main window's title. |
+| `main_window_title` | string | `app press`, `app type`, `app home`, `upgrade`, `caption sample` | The main window's title. |
 | `log` | string | `logs` | The app's log file. |
 | `legacy_log` | list of string | `logs` | Older log paths. |
 | `other_windows` | table of strings or lists | `app press`, `app type`, `app home`, `caption sample` | Other top-level windows to search for buttons, by role: `settings = ["Settings", "設定"]` (titles in any UI language). |
@@ -186,6 +194,6 @@ Within the optional `[app.isolation]` declaration, the required `[app.isolation.
 
 ## What is still ASTAROT-specific
 
-- `sergulath upgrade` reads `[upgrade]` (`repository`, `package_asset`, `legacy_package_assets`, `installer_asset`, `stable_manifest`, `beta_manifest`, `models_dir`, `registry_keys`, `base_version`, `sentinel_settings`), but the check itself mirrors ASTAROT's NSIS installer staging (`.upd/new`, `.upd/old`), reads the Linux version from `build-manifest.json`, and falls back to ASTAROT defaults (`kein5/astarot`, `ASTAROT.zip`, base version `0.6.0`) when the profile omits them. Treat `upgrade` as an ASTAROT command.
+- `sergulath upgrade` reads `[upgrade]` (`repository`, `package_asset`, `legacy_package_assets`, `stable_manifest`, `beta_manifest`, `models_dir`, `registry_keys`, `base_version`, `sentinel_settings`), but the check itself mirrors ASTAROT's NSIS installer staging (`.upd/new`, `.upd/old`), reads the Linux version from `build-manifest.json`, and falls back to ASTAROT defaults (`kein5/astarot`, `ASTAROT.zip`, base version `0.6.0`) when the profile omits them. Treat `upgrade` as an ASTAROT command.
 
 Everything else — `overlay`, `watch`, `view`, `steamvr`, `settings`, `chaperone`, `driver`, `controller`, `hmd`, `asr`, `tts`, `audio` — either needs no profile at all or reads only the sections above.

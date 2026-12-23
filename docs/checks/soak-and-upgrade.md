@@ -23,6 +23,10 @@ sergulath caption sample stop
 sergulath suite run --cases suites/astarot-e2e.toml --only E25 --slow --record records/suite/e25
 ```
 
+The samples are always `--interval` apart and cover at least `--duration`. If that is not a whole
+number of intervals, the run goes on to the end of the last one: `--duration 110 --interval 60`
+takes 120 s.
+
 What it checks:
 
 1. **Process liveness (`alive`)**: the initial PID stays alive across every sample (a crash or
@@ -31,10 +35,14 @@ What it checks:
    set (`WorkingSetSize`) via Windows `K32GetProcessMemoryInfo`. Samples before `--warmup`
    (default 120 s) are excluded from the baseline. Fails if post-warmup net growth exceeds
    `--max-growth-mb` (default 100 MiB), or if the linear trend exceeds `--max-slope-mb-per-hour`
-   (default 120 MiB/h) alongside at least 16 MiB of net growth.
+   (default 120 MiB/h) alongside at least 16 MiB of net growth. If fewer than two samples are
+   left after the warmup, all samples are judged, because one sample cannot show growth. The
+   summary's `evaluated_samples` says how many were used.
 3. **Caption overlay continuity (`overlay_ok`)**: every `--overlay` key stays `found = true`,
    `visible = true`, and `alpha >= --min-alpha` in every sample. Pixel reads are omitted so the
-   check works both on GPU-texture builds and while a real headset sits in standby.
+   check works both on GPU-texture builds and while a real headset sits in standby. Each sample's line
+   says `ok`, `not found`, `hidden` or `below --min-alpha` per overlay (`problem` in JSON, empty when
+   it is fine), and the summary's reason counts them.
 
 Exit codes follow SERGULATH's convention: `0` passed, `1` app not running or check failed, `2`
 usage error, `3` SteamVR not running (when `--overlay` is used), `4` failed.
@@ -76,6 +84,8 @@ What `upgrade check` does:
    ASTAROT 0.7.0 renamed the executable (`vrct-vox.exe` to `astarot.exe`) and the assets
    (`ASTAROT.zip`, `ASTAROT_setup.exe`); the profile lists the new names first and the old ones as
    `legacy_*`, so an update across the rename finds the right file on both sides.
+   `<work-dir>/install` is cleared first, so a `--from` or `--to` package inside it is refused. A
+   package folder that holds `<work-dir>` is refused too, because it would be copied into itself.
 3. **Seed state**: writes `config.json` from the profile's `[app.check_settings]` plus non-default
    sentinel values (`SELECTED_RELEASE_CHANNEL = "beta"`, `RELEASE_CHANNEL_CHOSEN = true`,
    `TRANSPARENCY = 87`, `MIC_THRESHOLD = 456`) and creates synthetic sentinel model files under
@@ -91,10 +101,13 @@ What `upgrade check` does:
      `setup.exe /S /UPDATE /NS /D=<sandbox>` (silent, no shortcuts, no extra offers), aborts if
      UAC elevation is required, and always restores the HKCU registry keys in `finally` (ground
      rule 2).
-5. **Verify**: confirms the executable's PE version updated, all sentinel settings and synthetic
-   model SHA-256 hashes survived before launch, launches the updated app normally (checking
-   liveness, main window, and `--check-overlay ASTAROT0`), stops it, and re-verifies settings and
-   models after launch.
+5. **Verify**: confirms the executable's PE version updated (on Linux, the version in
+   `build-manifest.json`), all sentinel settings and synthetic model SHA-256 hashes survived before
+   launch, launches the updated app normally (checking liveness, main window, and
+   `--check-overlay ASTAROT0`), stops it, and re-verifies settings and models after launch. An
+   updated version that cannot be read fails the check and leaves `to_version` empty. For a local
+   package without version information, `--allow-same-version` without `--expect-version` skips the
+   version part.
 
 ### Note on in-app updater UI vs sandboxed update
 

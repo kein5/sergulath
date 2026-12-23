@@ -26,7 +26,9 @@ microphone use, the same way as the cable's input on Windows. The source is a re
 is refused without `--allow-input`, as on Windows. A route made by a later ASTAROT carries
 ASTAROT's names; pick the TTS input sink from `audio devices`. Measured on 2026-11-29 with a
 temporary null sink and a 2-second tone (2020 ms of sound); the whole check with ASTAROT speaking
-has not been run on Linux yet.
+has not been run on Linux yet. Steps 4 and 5 are not expected to work there as written: they
+send the message with `app type`, and WebKitGTK 2.54.5 gives a web page's fields no way to set
+their text (measured on a test page, not in ASTAROT).
 
 ## What it needs
 
@@ -60,13 +62,16 @@ has not been run on Linux yet.
    ```
 
 4. Listen while a message is sent and read aloud (the command after `--` runs once listening has
-   begun):
+   begun, and the 8 seconds count from its end, so a slow `app type` leaves as much time to hear
+   the voice):
 
    ```sh
    sergulath audio check --device "CABLE Input" --seconds 8 --save records/tts-check/heard.wav -- sergulath app type --field "メッセージ" --text "読み上げの確認です" --then "メッセージを送信"
    ```
 
    Exit 0 means sound reached the cable: at least 300 ms of 20 ms frames above -50 dBFS.
+   Exit 4 with `the command after -- exited` means the message could not be sent, so nothing was
+   checked. Step 5 fails the same way.
 
 5. Mute ASTAROT, send again, and check nothing reaches the cable; then unmute:
 

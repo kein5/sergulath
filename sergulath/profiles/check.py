@@ -2,9 +2,46 @@
 
 from __future__ import annotations
 
+import math
+
 from ..core import app
 
-TARGETS = ("overlay", "app-status", "caption-sample")
+TARGETS = ("overlay", "overlay-press", "app-status", "caption-sample")
+# What commands read from [app] to find the app's process, and to work in its windows.
+PROCESS_FIELDS = ("app.process", "app.legacy_process")
+WINDOW_FIELDS = (*PROCESS_FIELDS, "app.main_window_title", "app.other_windows", "app.exe", "app.legacy_exe")
+# The keys of the format (docs/profiles.md): a table of known keys, or None where the value is not a table or
+# the profile makes up the keys, such as overlays and buttons. "*" is any key: a language or an overlay.
+SCHEMA = {
+    "name": None,
+    "app": {**dict.fromkeys(("process", "legacy_process", "exe", "legacy_exe", "main_window_title", "log", "legacy_log",
+                             "other_windows", "check_settings")), "isolation": dict.fromkeys(("format", "env"))},
+    "overlays": None,
+    "legacy_overlays": None,
+    "captions": dict.fromkeys(("one", "multi")),
+    "ui": {"*": dict.fromkeys(("open_settings", "page", "details_prefix", "tab_one", "tab_multi", "sample_start",
+                               "sample_stop", "back", "close_settings"))},
+    "overlay_pixels": {"bgra": None},
+    "laser": {"pitch_up_deg": None},
+    "buttons": None,
+    "button_bounds": None,
+    "target_versions": {"*": dict.fromkeys(("buttons", "button_bounds"))},
+    "holders": None,
+    "upgrade": dict.fromkeys(("repository", "package_asset", "legacy_package_assets", "stable_manifest", "beta_manifest",
+                              "models_dir", "registry_keys", "base_version", "sentinel_settings")),
+}
+
+
+def _is_point(value) -> bool:
+    """A spot on an overlay, as `overlay press --button` takes it."""
+    return isinstance(value, list) and len(value) == 2 and all(type(x) in (int, float) and 0 <= x <= 1 for x in value)
+
+
+def _surrounds(value, point) -> bool:
+    if not (isinstance(value, list) and _is_point(value[:2]) and _is_point(value[2:])):
+        return False
+    left, top, right, bottom = value
+    return left <= point[0] <= right and top <= point[1] <= bottom
 
 
 def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one") -> list[dict]:
@@ -41,10 +78,13 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
 
     # A profile can mix releases across overlays and between points and bounds.
     measured = {}
+    spots = {}  # section -> overlay -> its table, None where malformed
     for section in ("buttons", "button_bounds"):
         overlays = table(profile, section, section, optional=True)
-        for key in overlays or {}:
-            if table(overlays, key, f"{section}.{key}"):
+        spots[section] = None if overlays is None else {
+            key: table(overlays, key, f"{section}.{key}") for key in overlays}
+        for key, values in (spots[section] or {}).items():
+            if values:
                 measured.setdefault(key, []).append(section)
     if measured:
         versions = table(profile, "target_versions", "target_versions", optional=True)
@@ -67,6 +107,33 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
                     string(overlays, key, "overlays")
                 else:
                     record(f"overlays.{key!r}", "non-empty overlay key", "invalid")
+        return items
+
+    if target == "overlay-press":
+        points = spots["buttons"]
+        if points is not None and not any(names is None or names for names in points.values()):
+            record("buttons", "at least one button", "missing")
+        for key, names in (points or {}).items():
+            for name, point in (names or {}).items():
+                record(f"buttons.{key}.{name}", "[u, v] from 0 to 1", "ok" if _is_point(point) else "invalid")
+        for key, names in (spots["button_bounds"] or {}).items():
+            known = None if points is None else points.get(key, {})
+            if known is None:
+                continue
+            for name, rectangle in (names or {}).items():
+                path = f"{key}.{name}"
+                if name not in known:  # `overlay press` would ignore the rectangle
+                    record(f"buttons.{path}", f"[u, v] inside button_bounds.{path}", "missing")
+                elif _is_point(known[name]):
+                    record(f"button_bounds.{path}", "[left, top, right, bottom] from 0 to 1 around the point",
+                           "ok" if _surrounds(rectangle, known[name]) else "invalid")
+        laser = table(profile, "laser", "laser", optional=True)
+        if laser and "pitch_up_deg" in laser:
+            pitch = laser["pitch_up_deg"]
+            record("laser.pitch_up_deg", "finite number",
+                   "ok" if type(pitch) in (int, float) and math.isfinite(pitch) else "invalid")
+        for key, hand in (table(profile, "holders", "holders", optional=True) or {}).items():
+            record(f"holders.{key}", "left or right", "ok" if hand in ("left", "right") else "invalid")
         return items
 
     if target not in TARGETS:
@@ -100,3 +167,29 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
                 string(labels, key, prefix)
             string(labels, "close_settings", prefix, optional=True)
     return items
+
+
+def unknown_keys(profile: dict) -> list[dict]:
+    """Keys that are not part of the format. Commands ignore them, so a misspelled optional key goes unnoticed."""
+    found = []
+
+    def visit(table, schema, prefix):
+        for key, value in table.items():
+            if key not in schema and "*" not in schema:
+                found.append({"path": prefix + key, "expected": f"one of {', '.join(schema)}", "status": "unknown"})
+            elif isinstance(value, dict) and (inner := schema.get(key, schema.get("*"))):
+                visit(value, inner, f"{prefix}{key}.")
+
+    visit(profile, SCHEMA, "")
+    return found
+
+
+def unusable(profile: dict, target: str, *fields: str, lang: str = "ja", line: str = "one") -> list[str]:
+    """What stops a command from reading these fields, under the rules of `target`.
+
+    A problem counts when it is at a field, inside it, or in a table around it."""
+    def concerns(path):
+        return any(f"{path}.".startswith(f"{field}.") or f"{field}.".startswith(f"{path}.") for field in fields)
+
+    return [f"{item['path']}: expected {item['expected']}" for item in requirements(profile, target, lang, line)
+            if item["status"] != "ok" and concerns(item["path"])]

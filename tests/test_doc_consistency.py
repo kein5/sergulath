@@ -174,10 +174,11 @@ class SteamVRLaunchTest(unittest.TestCase):
         self.assertCountEqual(cli.STEAMVR_STARTS, [
             "steamvr start", "hmd on", "hmd off", "hmd run", "view open", "view close", "chaperone restore",
         ])
-        self.snapshot.read_text.return_value = '{"content": null}'
+        self.snapshot.read_text.return_value = '{"file": "area", "content": null}'
         self.enterContext(mock.patch.object(settings, "read", return_value={}))
         headset = {"headset": "null", "universe": None, "calibration": None}
         self.enterContext(mock.patch.object(hmd, "_headset", return_value=headset))
+        self.enterContext(mock.patch.object(chaperone, "read_file"))
         self.enterContext(mock.patch.object(chaperone, "ensure_universe"))
         self.enterContext(mock.patch.object(chaperone, "universe_pending", return_value=[]))
         self.enterContext(mock.patch.object(driver, "is_registered", return_value=False))

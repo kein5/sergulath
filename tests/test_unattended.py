@@ -5,7 +5,7 @@ import json
 import tempfile
 import unittest
 from contextlib import nullcontext
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -42,6 +42,8 @@ class SettingsTest(unittest.TestCase):
         self.assertIs(settings.parse_value("false"), False)
         self.assertEqual(settings.parse_value("300"), 300)
         self.assertEqual(settings.parse_value("null-driver"), "null-driver")
+        self.assertEqual(settings.parse_value('"NaN"'), "NaN")
+        self.assertEqual(settings.parse_value("nan"), "nan")
         with self.assertRaises(ValueError):
             settings.split("nosection")
 
@@ -73,6 +75,15 @@ class SettingsSetCommandTest(unittest.TestCase):
                 code, out, err, stops, starts, data = self._set(*pairs)
                 self.assertEqual((code, out, stops, starts, data), (output.USAGE, "", 0, 0, {}), err)
                 self.assertIn(repr(named), err)
+
+    def test_a_number_json_does_not_have_is_a_usage_error_before_steamvr_is_stopped(self):
+        """Python reads and writes them, but SteamVR's whole settings file would no longer be JSON."""
+        for value in ("NaN", "Infinity", "-Infinity", "1e999", "-1e999", "[1, NaN]", '{"a": Infinity}'):
+            for pairs in ([f"demo.key={value}"], ["demo.a=1", f"demo.key={value}"]):
+                with self.subTest(pairs=pairs):
+                    code, out, err, stops, starts, data = self._set(*pairs)
+                    self.assertEqual((code, out, stops, starts, data), (output.USAGE, "", 0, 0, {}), err)
+                    self.assertIn(f"demo.key: a number must be finite, not {value!r}", err)
 
     def test_the_value_is_everything_after_the_first_equals_sign(self):
         for pair, value in (("demo.key=", ""), ("demo.key=a=b", "a=b"), ("demo.key=300", 300)):
@@ -219,6 +230,23 @@ class LogCommandTest(unittest.TestCase):
         code, out, _ = _run(["logs", "--source", "vrserver", "--minutes", "0", "--format", "json"])
         self.assertEqual(code, 0)
         self.assertEqual([json.loads(line)["text"] for line in out.splitlines()], ["first", "second"])
+
+    def test_a_large_log_is_read_back_to_the_start_of_the_requested_period(self):
+        now = datetime.now().astimezone(timezone.utc)
+
+        def line(hours_ago, text):
+            return f"{now - timedelta(hours=hours_ago):%Y-%m-%d %H:%M:%S},000 UTC {text}\n"
+
+        filler = "".join(line(1, "filler " + "x" * 1000) for _ in range(9000))
+        (self.root / "vrserver.txt").write_text(line(9, "oldest") + line(3, "early") + filler + line(0.1, "late"),
+                                                encoding="utf-8")
+        self.assertGreater((self.root / "vrserver.txt").stat().st_size, 8 * 1024 * 1024)
+        for minutes, expected in (("0", ["oldest", "early", "late"]), ("240", ["early", "late"]), ("30", ["late"])):
+            with self.subTest(minutes=minutes):
+                code, out, err = _run(["logs", "--source", "vrserver", "--minutes", minutes, "--format", "json"])
+                self.assertEqual((code, err), (0, ""))
+                texts = [json.loads(record)["text"] for record in out.splitlines()]
+                self.assertEqual([text for text in texts if not text.startswith("filler")], expected)
 
     def test_missing_primary_app_log_uses_legacy_path(self):
         profile = {"app": {"log": "new", "legacy_log": ["older", "legacy"]}}

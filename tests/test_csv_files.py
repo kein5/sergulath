@@ -70,8 +70,24 @@ class CsvFilesTest(unittest.TestCase):
         self.sample.assert_not_called()
         self.devices.assert_not_called()
 
-    def test_every_sample_is_added(self):
-        with mock.patch("time.sleep"):
-            code, _, err = _run(["soak", "--pid", "42", "--duration", "2", "--interval", "1", "--csv", str(self.earlier)])
-        self.assertEqual(code, output.OK, err)
-        self.assertEqual(len(self.rows(self.earlier)), 4)
+    def test_a_profile_that_takes_the_place_before_the_open_is_kept(self):
+        path, really_open = self.root / "new.csv", Path.open
+
+        def swap_and_open(self_, *args, **kwargs):
+            path.hardlink_to(self.profile)
+            return really_open(self_, *args, **kwargs)
+
+        source = (self.profile, self.profile.stat())
+        with mock.patch.object(Path, "open", swap_and_open), self.assertRaises(watch.InputOverwriteError):
+            watch.CsvRecord(path, protect=source)
+        self.assertEqual(self.profile.read_bytes(), PROFILE)
+
+    def test_every_sample_is_in_the_file_before_the_next(self):
+        """A run that is killed keeps them. The folder is made when it is not there."""
+        for path in (self.earlier, self.root / "new" / "soak.csv"):
+            with self.subTest(path.name):
+                seen = []
+                with mock.patch("time.sleep", side_effect=lambda _: seen.append(len(self.rows(path)))):
+                    code, _, err = _run(["soak", "--pid", "42", "--duration", "2", "--interval", "1", "--csv", str(path)])
+                self.assertEqual(code, output.OK, err)
+                self.assertEqual((seen, len(self.rows(path))), ([2, 3], 4))

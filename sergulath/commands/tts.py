@@ -6,7 +6,8 @@ Answers GET /health, GET /v1/models and POST /v1/audio/speech with response_form
 signed 16-bit mono PCM at 48 kHz (header X-Sample-Rate), as speech.cpp's server does and as
 ASTAROT's TTS client asks (native/tts/src/client.rs). No model runs: each request gets a 440 Hz
 tone whose loudness steps up and down (SECONDS long), or the given WAV file (16-bit mono 48 kHz).
-The first stdout line is the address; each request answered is a line after it.
+The first stdout line is the address; each request answered is a line after it. A request that it
+cannot use gets a 400, and a line on stderr says why.
 
 ASTAROT: VOICE_SETTINGS "japanese_server": "external", "japanese_url": the address.
 """
@@ -16,6 +17,7 @@ from __future__ import annotations
 import json
 import math
 import struct
+import sys
 import threading
 import time
 import wave
@@ -72,10 +74,24 @@ def make_server(pcm: bytes, port: int, on_request) -> ThreadingHTTPServer:
         def do_GET(self):
             self._json(200, {"status": "ok"} if self.path == "/health" else {"data": []})
 
+        def _refuse(self, why: str) -> None:
+            output.note(f"refused a request: {why}")
+            self._json(400, {"error": why})
+
         def do_POST(self):
-            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
+            length = self.headers.get("Content-Length", "0")
+            if not (length.isascii() and length.isdecimal()):
+                self.close_connection = True  # nothing says where its body ends and the next request starts
+                return self._refuse(f"its Content-Length is {length!r}")
+            try:
+                data = json.loads(self.rfile.read(int(length)) or b"{}")
+            except ValueError as error:
+                return self._refuse(f"its body is not JSON: {error}")
+            if not isinstance(data, dict):
+                return self._refuse("its body is not a JSON object")
             if self.path != "/v1/audio/speech" or data.get("response_format") != "pcm":
-                return self._json(400, {"error": "only POST /v1/audio/speech with response_format pcm"})
+                return self._refuse("only POST /v1/audio/speech with response_format 'pcm' is answered, "
+                                    f"not {self.path} with {data.get('response_format')!r}")
             on_request(data)
             try:
                 self.send_response(200)
@@ -92,6 +108,10 @@ def make_server(pcm: bytes, port: int, on_request) -> ThreadingHTTPServer:
 
     class Server(ThreadingHTTPServer):
         allow_reuse_address = not host.WINDOWS  # there it would share a port in use, not only reuse a closed one
+
+        def handle_error(self, request, client_address):
+            if not isinstance(sys.exception(), ConnectionError):  # the app went away, or closed with audio unread
+                super().handle_error(request, client_address)
 
     return Server(("127.0.0.1", port), Handler)
 

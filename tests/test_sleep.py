@@ -223,8 +223,9 @@ class SleepTest(unittest.TestCase):
         def interrupt(path):
             raise KeyboardInterrupt
 
-        def overlap(path):
-            with self.assertRaises(KeyboardInterrupt):
+        def overlap(path):  # from a client with a state folder of its own, which waits for nobody here
+            with mock.patch.dict(os.environ, SERGULATH_STATE_DIR=str(path.parent / "state")), \
+                    self.assertRaises(KeyboardInterrupt):
                 settings.apply({sleep.PAUSE: False}, self.path, before_publish=interrupt)
 
         with mock.patch.object(settings.time, "strftime", return_value="20261213T000000"):

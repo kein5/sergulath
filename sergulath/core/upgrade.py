@@ -77,6 +77,10 @@ class UacRequiredError(RuntimeError):
     """Raised when launching an installer requires UAC elevation (WinError 740)."""
 
 
+class NotPublishedError(ValueError):
+    """The release has no SHA-256 for an asset, or none of the names that its package may have."""
+
+
 @dataclass(frozen=True)
 class SemVer:
     major: int
@@ -229,7 +233,7 @@ def expected_sha256_for(url: str, sha256_url: str | None) -> str:
         if found:
             return found
         problems.append(f"{sums}: no line for {name}")
-    raise ValueError(f"no published SHA-256 for {name} ({'; '.join(problems)})")
+    raise NotPublishedError(f"no published SHA-256 for {name} ({'; '.join(problems)})")
 
 
 def download_verified(
@@ -769,6 +773,24 @@ def _github_release_asset_url(repository: str, version: str, asset_name: str) ->
     return f"https://github.com/{repository}/releases/download/{tag}/{asset_name}"
 
 
+def download_package(download, repository: str, version: str, assets: Sequence[str], cache: Path) -> Path:
+    """Download a release's package. It is named after the app at that version, so the current name comes first, then
+    older ones. Only a name that the release does not have leads to the next one: a package that is damaged or cannot be
+    reached is what the check has to report."""
+    missing = []
+    for asset in assets:
+        url = _github_release_asset_url(repository, version, asset)
+        try:
+            return download(url, cache / f"v{version}" / asset, sha256_url=url + ".sha256")
+        except NotPublishedError as e:
+            missing.append(str(e))
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+            missing.append(f"{asset}: 404")
+    raise NotPublishedError("; ".join(missing))
+
+
 def run_upgrade_check(
     profile: dict,
     work_dir: Path,
@@ -917,20 +939,12 @@ def run_upgrade_check(
     (install_dir / OWN_INSTALL).touch()
 
     if source_old is None:
-        # The asset is named after the app at that version, so try the current name, then older ones.
-        download_error: Exception | None = None
-        for asset in asset_names(package_templates, from_version):
-            old_url = _github_release_asset_url(repository, from_version, asset)
-            old_dest = cache / f"v{from_version}" / asset
-            try:
-                source_old = download(old_url, old_dest, sha256_url=old_url + ".sha256")
-                break
-            except Exception as e:
-                download_error = e
-        if source_old is None:
+        try:
+            source_old = download_package(download, repository, from_version, asset_names(package_templates, from_version), cache)
+        except Exception as e:
             return UpgradeResult(
                 status="fail", ok=False, from_version=from_version, delivery=delivery, channel=channel,
-                work_dir=str(work_dir), reason=f"could not download base version {from_version}: {download_error}",
+                work_dir=str(work_dir), reason=f"could not download base version {from_version}: {e}",
             )
 
     if source_old.suffix.lower() == ".exe":
@@ -975,16 +989,8 @@ def run_upgrade_check(
                 dl_name = dl_url.rsplit("/", 1)[-1]
                 target_source = download(dl_url, cache / f"v{channel_status.channel_version}" / dl_name, sha256_url=dl_url + ".sha256")
             else:
-                target_error: Exception | None = None
-                for asset in asset_names(package_templates, channel_status.channel_version):
-                    dl_url = _github_release_asset_url(repository, channel_status.channel_version, asset)
-                    try:
-                        target_source = download(dl_url, cache / f"v{channel_status.channel_version}" / asset, sha256_url=dl_url + ".sha256")
-                        break
-                    except Exception as e:
-                        target_error = e
-                if target_source is None:
-                    raise target_error or RuntimeError(f"could not download package for {channel_status.channel_version}")
+                version = channel_status.channel_version
+                target_source = download_package(download, repository, version, asset_names(package_templates, version), cache)
         if use_installer:
             installer_runner(install_dir, target_source, registry_keys, work_dir / REGISTRY_UPDATE)
         else:

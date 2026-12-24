@@ -71,6 +71,25 @@ For every `--for` target, `profiles check` requires a nonblank version string fo
 
 The bundled ASTAROT3 points were measured on 0.6.0-beta.2. The rectangles use those points as their basis. The [0.9.0 preflight](checks/astarot-090.md) produced no new measurements.
 
+## Write a suite for your app
+
+`suite` runs the same checks in the same order and sums them up. Start from the starter suite, which goes with the starter profile:
+
+```sh
+cp examples/myapp-suite.toml ./myapp-suite.toml
+# edit ./myapp-suite.toml: replace the MYAPP placeholders
+sergulath suite plan --cases ./myapp-suite.toml     # what would run, without SteamVR or the app
+sergulath suite run --cases ./myapp-suite.toml
+```
+
+Its cases only read, so start SteamVR and your app first. They look for `./myapp.toml` in the folder where you run `suite`.
+
+Name your profile in every command that takes `--profile`. Without it, `app`, `overlay`, `caption`, `logs`, `soak` and `upgrade` act on ASTAROT.
+
+For example, a setup of `["sergulath", "app", "stop"]` would end the ASTAROT on this PC, and `suite plan` does not warn about it.
+
+For the format, see [The case file](checks/e2e-suite.md#the-case-file). `suites/astarot-e2e.toml` shows setup and teardown, the virtual headset and buttons pressed on an overlay.
+
 ## The smallest profile
 
 The default `overlay` listing only needs this table.

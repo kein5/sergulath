@@ -71,6 +71,25 @@ button_bounds = "1.2.0"
 
 同梱のASTAROT3の座標は0.6.0-beta.2で測り、矩形はその座標を基に決めました。[0.9.0の事前確認](checks/astarot-090.md)では再測定できませんでした。
 
+## 自分のアプリ用のスイートを書く
+
+`suite` は決まった確認を毎回同じ順に実行して結果を集計します。プロファイルのひな形と組になるスイートのひな形があります。
+
+```sh
+cp examples/myapp-suite.toml ./myapp-suite.toml
+# ./myapp-suite.toml を編集し、MYAPP のプレースホルダーを置き換える
+sergulath suite plan --cases ./myapp-suite.toml     # 何を実行するか（SteamVR もアプリも不要）
+sergulath suite run --cases ./myapp-suite.toml
+```
+
+ひな形のケースは読み取りだけなので、SteamVR と自分のアプリを先に起動しておきます。`./myapp.toml` は `suite` を実行するフォルダーから探します。
+
+`--profile` を受け付けるコマンドには必ず自分のプロファイルを指定してください。省いたコマンドは ASTAROT を対象にします（`app`、`overlay`、`caption`、`logs`、`soak`、`upgrade`）。
+
+たとえば setup に `["sergulath", "app", "stop"]` と書くと、この PC の ASTAROT が終了します。`suite plan` はこの書き忘れを警告しません。
+
+書式は [The case file](checks/e2e-suite.md#the-case-file)（英語）にあります。setup と teardown、仮想ヘッドセット、オーバーレイのボタン操作の書き方は `suites/astarot-e2e.toml` が例になります。
+
 ## 最小のプロファイル
 
 通常の `overlay` 一覧には次の表だけで十分です。

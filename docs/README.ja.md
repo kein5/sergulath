@@ -448,7 +448,7 @@ Linux では compositor の動作が必要な検証はまだできていませ�
 
 ## ドキュメント
 
-- [アプリのプロファイルを書く](profiles.ja.md) · [TOML のひな形](../examples/myapp-profile.toml)
+- [アプリのプロファイルを書く](profiles.ja.md) · [プロファイルのひな形](../examples/myapp-profile.toml)と[スイートのひな形](../examples/myapp-suite.toml)
 - [Steam Frame の SSH 設定](frame-setup.ja.md) · [トラブルシューティング](troubleshooting.ja.md)
 - [撮影方法を選ぶ](#pc-から見えるもの) · [ヘッドセットの映像を読む](checks/headset-view.md)
 - [ASTAROT の E2E テストを実行する](checks/e2e-suite.md) · [終了処理と復元の注意点](#守ること)
@@ -462,7 +462,7 @@ SERGULATH では毎回同じ手順で検証できるようにし、可能な範�
 
 最初の対象は [ASTAROT](https://github.com/kein5/astarot) です。オーバーレイのキーやログの場所、探すログの行といったアプリ固有の情報はプロファイルにまとめます。設定分離と upgrade は ASTAROT 向けです。
 
-ほかの OpenVR のオーバーレイアプリにも使えます。[docs/profiles.ja.md](profiles.ja.md) と雛形 [examples/myapp-profile.toml](../examples/myapp-profile.toml) を参考に自分のアプリ用のプロファイルを書き、`--profile` にファイルのパスを渡します。
+ほかの OpenVR のオーバーレイアプリにも使えます。[docs/profiles.ja.md](profiles.ja.md) と雛形 [examples/myapp-profile.toml](../examples/myapp-profile.toml) を参考に自分のアプリ用のプロファイルを書き、`--profile` にファイルのパスを渡します。同じ確認を繰り返すときはスイートの雛形 [examples/myapp-suite.toml](../examples/myapp-suite.toml) も使えます。
 
 **Sergulath's Emulation, Recording, Gauging & Unattended-Launch Automation Testing Harness**
 

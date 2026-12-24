@@ -5,6 +5,7 @@ import errno
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 import wave
@@ -43,7 +44,7 @@ class SaveTest(unittest.TestCase):
         (self.folder / "file").write_bytes(b"")
         for name, path in (("a folder", self.folder), ("under a file", self.folder / "file" / "heard.wav")):
             with self.subTest(name):
-                code, out, err = self.heard_into(path, "app", "type")
+                code, out, err = self.heard_into(path, sys.executable, "type")
                 self.assertEqual((code, out), (output.FAILED, ""), err)
                 self.assertEqual(len(err.splitlines()), 1, err)
                 self.record.assert_not_called()

@@ -130,6 +130,7 @@ def virtual_before(record: dict) -> list[str]:
     return virtual_keys({c["key"]: c["before"] for c in record.get("changes", [])})
 
 
+@lock.changing_settings()
 def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: str = "",
           *, reserve: bool = False, before_publish: Callable[[Path], None] | None = None) -> tuple[list[Change], Path]:
     """Write a snapshot, then the new values. Returns the changes and the snapshot file."""
@@ -276,6 +277,7 @@ def check_restorable(snapshot: Path) -> None:
             "To restore it anyway: `sergulath settings restore --snapshot FILE --allow-virtual-before`")
 
 
+@lock.changing_settings()
 def restore(snapshot: Path, allow_virtual_before: bool = False, *,
             verify: Callable[[Path, list[Change]], None] | None = None) -> list[Change]:
     """Put back the keys a snapshot recorded, and mark the snapshot as restored."""

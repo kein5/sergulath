@@ -267,10 +267,24 @@ def _write(lease: dict | None) -> None:
     temporary.replace(path)
 
 
-def _wait_for_guard(deadline: float) -> None:
+def _wait_for_guard(deadline: float, doing: str = "updating the lease") -> None:
     if time.monotonic() >= deadline:
-        raise Busy({"owner": "(another sergulath is updating the lease)", "command": "?", "since": "?"})
+        raise Busy({"owner": f"(another sergulath is {doing})", "command": "?", "since": "?"})
     time.sleep(0.05)
+
+
+@contextmanager
+def changing_settings():
+    """From reading SteamVR's settings file to writing it, for one process at a time: commands of one owner share
+    the lease. Taken before `_guard`, never inside it."""
+    folder = state_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + GUARD_WAIT_S
+    with (folder / "steamvr-settings.lock").open("a+b") as mutex:  # kept, like the lease's
+        mutex.seek(0)
+        while not _try_lock(mutex):
+            _wait_for_guard(deadline, "changing SteamVR's settings")
+        yield
 
 
 @contextmanager

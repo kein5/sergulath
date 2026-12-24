@@ -50,6 +50,8 @@ sergulath driver register --restart
 sergulath driver unregister --restart
 ```
 
+`driver register --restart` waits until the driver answers and exits 4 if it never does. The driver then stays registered until `driver unregister`.
+
 Or let one command carry the registration: `sergulath driver run --restart -- <command>` requires an unregistered driver and attempts removal on exit, even when the command fails. After interruption, verify ownership before manual removal. Build the driver on the PC that runs SteamVR (on Linux the runtime uses the host's C library when it is newer), and keep the checkout under the home folder.
 
 ## An overlay is "not found", or its pixels are empty

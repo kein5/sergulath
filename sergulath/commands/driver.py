@@ -6,7 +6,8 @@
                                     (ARM64) on Linux. Needs a Rust toolchain.
   driver register [--restart]       Add the staged driver to SteamVR's driver list (vrpathreg).
                                     SteamVR loads it at its next start; --restart quits SteamVR
-                                    through its status window and starts it again through Steam.
+                                    through its status window, starts it again through Steam and
+                                    waits until the driver answers (exit 4 if it never does).
   driver unregister [--restart]     Remove it again, and with --restart start SteamVR without it.
   driver status                     Whether it is registered, loaded, and what its controllers do.
   driver worn on | off              Tell SteamVR on this PC that someone wears the headset (its
@@ -14,6 +15,7 @@
                                     nobody wears. Needs the driver loaded; ends with SteamVR.
                                     A Steam Frame also has to be kept awake: `frame worn`.
   driver run [--restart] -- CMD ... Temporarily register for CMD. Refuse an existing registration.
+                                    With --restart, CMD runs only once the driver answers.
 
 The driver adds its two controllers (left and right hand) only when asked
 (`sergulath controller connect`), so a driver left registered adds nothing. It is meant for a
@@ -114,6 +116,11 @@ def run(args) -> int:
         if args.restart:
             output.note("restarting SteamVR to load the driver")
             driver.restart_steamvr()
+            try:
+                driver.wait_loaded()
+            except driver.DriverNotLoaded as exc:
+                raise driver.DriverNotLoaded(f"{exc}; it is still registered "
+                                             "(`sergulath driver unregister --restart` removes it)") from None
         record = _status_record()
         output.emit(record, _status_text(record), args.format)
         return output.OK
@@ -133,6 +140,7 @@ def run(args) -> int:
         if args.restart:
             output.note("restarting SteamVR to load the driver")
             driver.restart_steamvr()
+            driver.wait_loaded()
 
     def recover(interrupted):
         if interrupted:

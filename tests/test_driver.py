@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import itertools
 import json
 import math
 import os
@@ -14,7 +15,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from sergulath import cli, output
-from sergulath.core import aim, driver, host, lock, placement, steamvr, steamvr_status
+from sergulath.core import aim, driver, host, lock, placement, registration, settings, steamvr, steamvr_status
 
 
 def close(a, b, places=6):
@@ -436,6 +437,54 @@ class CommandsTest(unittest.TestCase):
             code, _, _ = _run(["driver", "run", "--", "false"])
         self.assertEqual(code, 7)
         self.assertEqual(calls, ["register", "unregister"])
+
+    def restarted(self, argv, answers):
+        """Run a driver command whose restarted SteamVR has the driver answer (or never): its result and what it did."""
+        done = []
+        registered = lambda *a: done.count("register") > done.count("unregister")
+        reply = {} if answers else {"side_effect": driver.DriverNotLoaded("no answer")}
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(registration, "receipt", lambda: Path(folder) / "receipt.json"), \
+                mock.patch.object(settings, "SNAPSHOTS", Path(folder)), \
+                mock.patch.object(driver, "is_registered", registered), \
+                mock.patch.object(driver, "require_supported"), \
+                mock.patch.object(driver, "register", lambda *a: done.append("register")), \
+                mock.patch.object(driver, "unregister", lambda *a: done.append("unregister")), \
+                mock.patch.object(driver, "restart_steamvr", lambda: done.append("restart")), \
+                mock.patch.object(driver, "send", return_value="{}", **reply), \
+                mock.patch.object(driver.time, "monotonic", side_effect=itertools.count()), \
+                mock.patch.object(driver.time, "sleep"), \
+                mock.patch.object(lock, "steamvr", lambda command: contextlib.nullcontext()), \
+                mock.patch("subprocess.run", lambda *a, **k: done.append("command") or SimpleNamespace(returncode=7)):
+            code, out, err = _run(argv)
+        return code, out, err, done
+
+    def test_driver_register_with_restart_needs_the_driver_to_answer(self):
+        code, out, _, done = self.restarted(["driver", "register", "--restart", "--format", "json"], answers=True)
+        self.assertEqual((code, json.loads(out)["loaded"], done), (output.OK, True, ["register", "restart"]))
+        code, out, err, done = self.restarted(["driver", "register", "--restart", "--format", "json"], answers=False)
+        self.assertEqual((code, out, done), (output.FAILED, "", ["register", "restart"]))
+        self.assertIn("does not answer", err)
+        self.assertIn("still registered", err)
+        self.assertIn("sergulath driver unregister --restart", err)
+
+    def test_driver_register_without_restart_does_not_wait_for_the_driver(self):
+        code, out, _, done = self.restarted(["driver", "register", "--format", "json"], answers=False)
+        self.assertEqual((code, json.loads(out)["loaded"], done), (output.OK, False, ["register"]))
+
+    def test_driver_run_with_restart_runs_the_command_only_with_the_driver(self):
+        for options in ([], ["--strict-restore"]):
+            with self.subTest(options=options):
+                argv = ["driver", "run", "--restart", *options, "--", "false"]
+                code, _, _, done = self.restarted(argv, answers=True)
+                self.assertEqual((code, done), (7, ["register", "restart", "command", "unregister", "restart"]))
+                code, _, err, done = self.restarted(argv, answers=False)
+                self.assertEqual((code, done), (output.FAILED, ["register", "restart", "unregister", "restart"]))
+                self.assertIn("does not answer", err)
+
+    def test_driver_run_without_restart_leaves_loading_to_the_command(self):
+        code, _, _, done = self.restarted(["driver", "run", "--", "false"], answers=False)
+        self.assertEqual((code, done), (7, ["register", "command", "unregister"]))
 
     @mock.patch.object(host, "WINDOWS", True)  # pressing needs the Windows-only driver; mocked here
     def test_press_needs_a_button_the_profile_knows(self):

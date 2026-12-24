@@ -210,6 +210,15 @@ class LogsTest(unittest.TestCase):
         self.assertEqual((parsed[0].when.month, parsed[0].when.day, parsed[0].when.microsecond), (11, 26, 844112))
         self.assertEqual((parsed[1].when.month, parsed[1].when.day, parsed[1].when.microsecond), (12, 6, 0))
 
+    def test_many_lines_in_a_row_without_a_time_stay_with_their_line_and_take_no_minutes(self):
+        dump = [f"  at frame {i} " + "x" * 60 for i in range(150_000)]
+        started = time.monotonic()
+        lines = logs.parse(["Mon Nov 23 2026 08:05:08.810 [Error] - dump follows", *dump, "",
+                            "Mon Nov 23 2026 08:05:10.000 [Info] - end", "  of the log"], "vrserver")
+        self.assertLess(time.monotonic() - started, 5)  # joined one by one, these took 20 s and more
+        self.assertEqual([line.text for line in lines],
+                         [" ".join(["[Error] - dump follows", *map(str.strip, dump)]), "[Info] - end of the log"])
+
 
 @unittest.skipUnless(hasattr(time, "tzset"), "the time zone of a process can be set on Linux only")
 class LogsDaylightSavingTest(unittest.TestCase):

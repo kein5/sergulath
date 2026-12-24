@@ -139,6 +139,9 @@ def run(args) -> int:
     if args.save == "" or (host.WINDOWS and args.save and not args.save.strip(" ")):
         output.note("--save must not be empty")
         return output.USAGE
+    if args.key and any(not key.strip() for key in args.key):
+        output.note("--key requires a non-empty key")
+        return output.USAGE
     profile = profiles.load(args.profile)
     labels = profile.get("legacy_overlays" if args.legacy else "overlays", {})
     keys = args.key or list(labels)

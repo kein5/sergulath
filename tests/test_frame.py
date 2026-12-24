@@ -118,6 +118,15 @@ class FrameTransferTest(unittest.TestCase):
         self.assertEqual((code, out), (output.FAILED, ""))
         self.assertIn("offline", err)
 
+    def test_cli_rejects_a_blank_key_before_ssh(self):
+        self.remote.return_value = _ok()
+        for keys in (["--key", ""], ["--key="], ["--key", " "], ["--key", "a", "--key", ""]):
+            with self.subTest(keys=keys):
+                self.remote.reset_mock()
+                code, out, err = _run(["frame", "overlays", *keys])
+                self.assertEqual((code, out, self.remote.call_count), (output.USAGE, "", 0))
+                self.assertIn("--key", err)
+
     def test_cli_rejects_an_empty_save_folder_before_ssh(self):
         self.remote.return_value = _ok()
         cases = [["--save", ""], ["--save="]]

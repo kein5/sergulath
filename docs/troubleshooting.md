@@ -2,7 +2,7 @@
 
 This guide covers common problems on a first run.
 
-Exit codes are `0` for success, `1` for an unmet check or unavailable feature, `2` for usage errors, `3` when SteamVR is unavailable and `4` for failure. `driver run` and `hmd run` pass through the child command’s exit code by default. If recovery fails, stderr reports the reason and the child’s code (`child_exit`). Add `--strict-restore` before `--` to return `4` on recovery failure.
+Exit codes are `0` for success, `1` for an unmet check or unavailable feature, `2` for usage errors, `3` when SteamVR is unavailable and `4` for failure. `driver run` and `hmd run` pass through the child command’s exit code by default. If that command cannot start, they change nothing and return `2`. If recovery fails, stderr reports the reason and the child’s code (`child_exit`). Add `--strict-restore` before `--` to return `4` on recovery failure.
 
 ## The first button press after closing the dashboard is lost
 

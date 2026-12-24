@@ -3,6 +3,7 @@
 import contextlib
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -71,7 +72,7 @@ class DamagedPlayAreaTest(PlayAreaCase):
     def test_a_damaged_play_area_stops_the_virtual_headset_before_anything_changes(self):
         for name, content in DAMAGED.items():
             self.damage(self.area, content)
-            for command in (["hmd", "on"], ["hmd", "run", "--", "never-run"]):
+            for command in (["hmd", "on"], ["hmd", "run", "--", sys.executable]):
                 with self.subTest(name, command=command):
                     self.refused(self.area, *command)
         self.area.unlink()  # SteamVR has none yet: `hmd on` makes one

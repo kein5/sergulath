@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,9 +44,9 @@ class RegistrationTest(unittest.TestCase):
 
     def test_refuses_before_shutdown_even_without_driver_flag(self):
         self.present = True
-        for argv in ("driver run --restart -- child", "hmd on", "hmd on --with-driver",
-                     "hmd run -- child", "hmd run --with-driver -- child"):
-            code, _, err = _run(argv.split())
+        for argv in ("driver run --restart --", "hmd on", "hmd on --with-driver",
+                     "hmd run --", "hmd run --with-driver --"):
+            code, _, err = _run(argv.split() + [sys.executable] * argv.endswith("--"))
             self.assertEqual(code, 4, err)
             self.assertIn("already registered", err)
         self.stop.assert_not_called()
@@ -56,7 +57,7 @@ class RegistrationTest(unittest.TestCase):
 
     def test_no_driver_flag_leaves_later_registration_alone(self):
         self.child.side_effect = lambda *a: (self.set_present(True) or self.child.return_value)
-        self.assertEqual(_run("hmd run -- child".split())[0], 0)
+        self.assertEqual(_run(["hmd", "run", "--", sys.executable])[0], 0)
         self.assertTrue(self.present)
         self.add.assert_not_called()
         self.remove.assert_not_called()
@@ -64,7 +65,7 @@ class RegistrationTest(unittest.TestCase):
     def test_failed_start_after_add(self):
         for command in ("driver run --restart", "hmd run --with-driver"):
             self.start.side_effect = [RuntimeError("start failed"), None]
-            code, _, err = _run(command.split() + ["--", "child"])
+            code, _, err = _run(command.split() + ["--", sys.executable])
             self.assertEqual(code, 4, err)
             self.assertIn("start failed", err)
             self.assertFalse(self.present)
@@ -80,7 +81,7 @@ class RegistrationTest(unittest.TestCase):
                     self.remove.side_effect = RuntimeError("remove failed")
                     self.child.return_value.returncode = child_exit
                     flags = ["--strict-restore"] if strict else []
-                    code, _, err = _run(command.split() + flags + ["--", "child"])
+                    code, _, err = _run(command.split() + flags + ["--", sys.executable])
                     self.assertEqual(code, 4 if strict else child_exit, err)
                     self.assertIn(f"child_exit={child_exit}", err)
                     self.assertIn("remove failed", err)
@@ -120,7 +121,7 @@ class RegistrationTest(unittest.TestCase):
                 previous = operation.side_effect
                 operation.side_effect = interrupted_add
                 try:
-                    self.assertEqual(_run(cmd.split() + ["--", "child"])[0], 4)
+                    self.assertEqual(_run(cmd.split() + ["--", sys.executable])[0], 4)
                 finally:
                     operation.side_effect = previous
                 _run(["hmd", "off"])
@@ -161,7 +162,7 @@ class RegistrationTest(unittest.TestCase):
             return self.child.return_value
 
         self.child.side_effect = replace
-        code, _, err = _run("hmd run --with-driver --strict-restore -- child".split())
+        code, _, err = _run(["hmd", "run", "--with-driver", "--strict-restore", "--", sys.executable])
         self.assertEqual(code, 4, err)
         self.assertIn("another session", err)
         self.stop.assert_called_once()
@@ -197,7 +198,7 @@ class RegistrationTest(unittest.TestCase):
             with patch.dict(os.environ, VR_PATHREG_OVERRIDE="registry-b"):
                 self.present = False
                 self.assertNotEqual(registration.receipt(), original)
-                self.assertEqual(_run("driver run -- child".split())[0], 0)
+                self.assertEqual(_run(["driver", "run", "--", sys.executable])[0], 0)
                 self.assertFalse(self.present)
                 self.assertEqual(original.read_bytes(), data)
             self.present = True
@@ -241,9 +242,9 @@ class RegistrationTest(unittest.TestCase):
                 self.remove.reset_mock()
                 self.remove.side_effect = RuntimeError("remove failed")
                 self.child.side_effect = nested
-                args = SimpleNamespace(action="run", command=["child"], restart=False, strict_restore=strict_inner)
+                args = SimpleNamespace(action="run", command=[sys.executable], restart=False, strict_restore=strict_inner)
                 flags = ["--strict-restore"] if strict_outer else []
-                code, _, err = _run(["hmd", "run", *flags, "--", "nested"])
+                code, _, err = _run(["hmd", "run", *flags, "--", sys.executable])
                 self.assertEqual(code, expected, err)
                 self.assertIn("SteamVR remains stopped", err)
                 self.assertFalse(settings.pending())
@@ -286,7 +287,7 @@ class RegistrationTest(unittest.TestCase):
 
     def test_off_without_snapshot_does_not_reload_failed_standalone_registration(self):
         self.remove.side_effect = RuntimeError("remove failed")
-        code, _, err = _run(["driver", "run", "--", "child"])
+        code, _, err = _run(["driver", "run", "--", sys.executable])
         self.assertEqual(code, 0, err)
         self.assertIn("remove failed", err)
         code, _, err = _run(["hmd", "off"])

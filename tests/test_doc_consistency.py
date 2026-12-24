@@ -5,6 +5,7 @@ import contextlib
 import io
 import re
 import shlex
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -263,7 +264,7 @@ class SteamVRLaunchTest(unittest.TestCase):
                 else:
                     self.latest.side_effect = None
                 self.start.reset_mock()
-                argv = command.split() + (["--", "child"] if command == "hmd run" else [])
+                argv = command.split() + (["--", sys.executable] if command == "hmd run" else [])
                 code, _, err = _run(argv)
                 self.assertEqual(code, CHILD_CODES.get(command, 0), err)
                 self.assertEqual(self.start.call_count, 2 if command == "hmd run" else 1)
@@ -291,7 +292,7 @@ class SteamVRLaunchTest(unittest.TestCase):
                     if command == "settings set":
                         argv.append("power.turnOffScreensTimeout=1800")
                     if command == "driver run":
-                        argv.extend(["--", "child"])
+                        argv.extend(["--", sys.executable])
                     self.start.reset_mock()
                     code, _, err = _run(argv)
                     self.assertEqual(code, CHILD_CODES.get(command, 0), err)

@@ -6,6 +6,7 @@ import itertools
 import json
 import math
 import os
+import sys
 import tempfile
 import threading
 import time
@@ -434,7 +435,7 @@ class CommandsTest(unittest.TestCase):
                 mock.patch.object(driver, "register", lambda *a: calls.append("register")), \
                 mock.patch.object(driver, "unregister", lambda *a: calls.append("unregister")), \
                 mock.patch("subprocess.run", lambda *a, **k: SimpleNamespace(returncode=7)):
-            code, _, _ = _run(["driver", "run", "--", "false"])
+            code, _, _ = _run(["driver", "run", "--", sys.executable])
         self.assertEqual(code, 7)
         self.assertEqual(calls, ["register", "unregister"])
 
@@ -475,7 +476,7 @@ class CommandsTest(unittest.TestCase):
     def test_driver_run_with_restart_runs_the_command_only_with_the_driver(self):
         for options in ([], ["--strict-restore"]):
             with self.subTest(options=options):
-                argv = ["driver", "run", "--restart", *options, "--", "false"]
+                argv = ["driver", "run", "--restart", *options, "--", sys.executable]
                 code, _, _, done = self.restarted(argv, answers=True)
                 self.assertEqual((code, done), (7, ["register", "restart", "command", "unregister", "restart"]))
                 code, _, err, done = self.restarted(argv, answers=False)
@@ -483,7 +484,7 @@ class CommandsTest(unittest.TestCase):
                 self.assertIn("does not answer", err)
 
     def test_driver_run_without_restart_leaves_loading_to_the_command(self):
-        code, _, _, done = self.restarted(["driver", "run", "--", "false"], answers=False)
+        code, _, _, done = self.restarted(["driver", "run", "--", sys.executable], answers=False)
         self.assertEqual((code, done), (7, ["register", "command", "unregister"]))
 
     @mock.patch.object(host, "WINDOWS", True)  # pressing needs the Windows-only driver; mocked here

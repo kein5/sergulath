@@ -187,9 +187,7 @@ def write_back(snapshot_path: Path) -> Path:
     if record["content"] is None:
         path.unlink(missing_ok=True)
     else:
-        temporary = path.with_suffix(".sergulath-tmp")
-        temporary.write_text(record["content"], encoding="utf-8")
-        temporary.replace(path)
+        driver.replace_file(path, record["content"])
     return path
 
 
@@ -258,9 +256,7 @@ def read_file(path: Path | None = None) -> dict:
 
 
 def _write_file(path: Path, data: dict) -> None:
-    temporary = path.with_suffix(".sergulath-tmp")
-    temporary.write_text(json.dumps(data, indent=3) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    driver.replace_file(path, json.dumps(data, indent=3) + "\n")
 
 
 def ensure_universe(universe_id: str = NULL_UNIVERSE, path: Path | None = None, snapshot_dir: Path | None = None,
@@ -276,9 +272,8 @@ def ensure_universe(universe_id: str = NULL_UNIVERSE, path: Path | None = None, 
     data = read_file(path)
     before = next((u for u in data.get("universes", []) if str(u.get("universeID")) == universe_id), None)
     out = snapshot_dir / (time.strftime("%Y%m%dT%H%M%S") + (f"-{label}" if label else "") + ".json")
-    out.write_text(json.dumps({"taken": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "file": str(path),
-                               "file_existed": existed, "universe": universe_id, "before": before,
-                               "added": before is None}, indent=2), encoding="utf-8")
+    _write_file(out, {"taken": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "file": str(path), "file_existed": existed,
+                      "universe": universe_id, "before": before, "added": before is None})
     if before is None:
         data.setdefault("universes", []).append(standing_universe(universe_id))
         _write_file(path, data)

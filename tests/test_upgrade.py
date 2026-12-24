@@ -802,5 +802,89 @@ class InstallerSafetyTest(unittest.TestCase):
                     pass
 
 
+class InterruptedInstallerTest(unittest.TestCase):
+    """A check that was killed while an installer ran leaves the registry changed, and its snapshot behind."""
+
+    KEY = f"Software\\sergulath-unit-test-{os.getpid()}"
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.work = self.root / "work"
+
+    def leave(self, name: str) -> Path:
+        upgrade.snapshot_hkcu_registry([self.KEY], self.work / name)
+        return self.work / name
+
+    def restore(self, *more):
+        return _run(["upgrade", "restore", "--work-dir", str(self.work), *more])
+
+    def test_the_next_check_keeps_the_snapshot_and_names_the_way_back(self):
+        """It took a new one of the changed registry over it, passed, and put the changed registry back."""
+        for name in ("registry-old.json", "registry-update.json"):
+            with self.subTest(name=name):
+                snapshot = self.leave(name)
+                before = snapshot.read_bytes()
+                download, installer = mock.Mock(), mock.Mock()
+                result = upgrade.run_upgrade_check(
+                    profile=profiles.load("astarot"), work_dir=self.work, to_path=_make_package_zip(self.root / "new.zip", "0.6.1"),
+                    download=download, installer_runner=installer)
+                self.assertEqual(result.status, "fail")
+                self.assertIn(f'sergulath upgrade restore --work-dir "{self.work.resolve()}"', result.reason)
+                self.assertEqual(snapshot.read_bytes(), before)
+                self.assertFalse((self.work / "install").exists())
+                download.assert_not_called()
+                installer.assert_not_called()
+                snapshot.unlink()
+
+    def test_restore_ends_with_the_oldest_snapshot(self):
+        """Up to 0.2.0 a second check went on, so both files can be there."""
+        for first, second in (("registry-old.json", "registry-update.json"), ("registry-update.json", "registry-old.json")):
+            with self.subTest(first=first):
+                paths = [self.leave(first), self.leave(second)]
+                for seconds, path in enumerate(paths, 1_000_000_000):
+                    os.utime(path, (seconds, seconds))
+                with mock.patch.object(host, "WINDOWS", True), \
+                        mock.patch.object(upgrade, "restore_hkcu_registry", side_effect=Path.unlink) as put_back:
+                    code, out, err = self.restore("--format", "json")
+                self.assertEqual((code, err), (output.OK, ""))
+                self.assertEqual([call.args[0] for call in put_back.call_args_list], paths[::-1])
+                self.assertEqual([json.loads(line)["snapshot"] for line in out.splitlines()], [str(p) for p in paths[::-1]])
+
+    def test_restore_without_a_snapshot_changes_nothing(self):
+        with mock.patch.object(host, "WINDOWS", True):
+            code, out, err = self.restore()
+        self.assertEqual((code, out), (output.NOT_MET, ""))
+        self.assertIn(str(self.work), err)
+
+    def test_restore_refuses_an_empty_work_dir(self):
+        with mock.patch.object(host, "WINDOWS", True):
+            self.assertEqual(_run(["upgrade", "restore", "--work-dir", ""])[0], output.USAGE)
+
+    def test_restore_leaves_the_snapshot_alone_where_there_is_no_registry(self):
+        snapshot = self.leave("registry-update.json")
+        with mock.patch.object(host, "WINDOWS", False):
+            code, out, _ = self.restore("--format", "json")
+        self.assertEqual((code, json.loads(out)["status"]), (output.NOT_MET, "unsupported"))
+        self.assertTrue(snapshot.is_file())
+
+    def test_a_snapshot_that_was_not_written_to_its_end_does_not_count(self):
+        with mock.patch.object(Path, "replace", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.leave("registry-update.json")
+        self.assertFalse((self.work / "registry-update.json").exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows HKCU registry test")
+    def test_restore_puts_the_registry_back(self):
+        import winreg
+
+        self.addCleanup(winreg.DeleteKey, winreg.HKEY_CURRENT_USER, self.KEY)
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, self.KEY, 0, winreg.KEY_ALL_ACCESS) as key:
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, "C:\\Original")
+            self.leave("registry-update.json")
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, "C:\\Sandbox")
+            self.assertEqual(self.restore()[0], output.OK)
+            self.assertEqual(winreg.QueryValueEx(key, "")[0], "C:\\Original")
+        self.assertEqual(self.restore()[0], output.NOT_MET)
+
+
 if __name__ == "__main__":
     unittest.main()

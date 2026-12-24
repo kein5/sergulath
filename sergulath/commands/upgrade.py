@@ -20,6 +20,11 @@ profile ships an [upgrade] section, so other apps cannot use this command yet.
       Linux the packages are the release's tar.gz files (or a local tar.gz or folder), unpacked
       over the older version; the main window is looked for on the accessibility bus (AT-SPI).
 
+  upgrade restore --work-dir DIR
+      Windows: put the registry back after a check that was killed while an installer ran, once
+      that installer has ended. `upgrade check` refuses to use DIR until then. Exit 1 when there
+      is nothing to put back.
+
 Environment variable fallbacks (useful when running from a suite file):
   SERGULATH_UPGRADE_FROM   Local package path for --from
   SERGULATH_UPGRADE_TO     Local package path for --to (substitutes while beta is unpublished)
@@ -81,6 +86,10 @@ def add_arguments(parser) -> None:
                     help="skip starting the old version before applying the update")
     output.add_format(ck)
 
+    back = sub.add_parser("restore", help="put the registry back after a check that was killed while an installer ran")
+    back.add_argument("--work-dir", required=True, metavar="DIR", help="the --work-dir of that check")
+    output.add_format(back)
+
 
 def _run_channel(args, profile: dict) -> int:
     up_info = profile.get("upgrade", {})
@@ -98,6 +107,27 @@ def _run_channel(args, profile: dict) -> int:
     return output.OK if status.newer else output.NOT_MET
 
 
+def _no_work_dir(args) -> bool:
+    if args.work_dir and not (host.WINDOWS and not args.work_dir.strip(" ")):
+        return False
+    output.note("--work-dir must not be empty")
+    return True
+
+
+def _run_restore(args) -> int:
+    host.require_windows("upgrade restore", "only the Windows installers change a registry")
+    if _no_work_dir(args):
+        return output.USAGE
+    pending = core.pending_registry(Path(args.work_dir))
+    if not pending:
+        output.note(f"no registry snapshot to put back in {args.work_dir}")
+        return output.NOT_MET
+    for snapshot in pending:
+        core.restore_hkcu_registry(snapshot)
+        output.emit({"source": "restore", "snapshot": str(snapshot)}, f"registry put back from {snapshot}", args.format)
+    return output.OK
+
+
 def _run_check(args, profile: dict) -> int:
     if not (host.WINDOWS or host.LINUX):
         raise host.NotSupportedHere("upgrade check", "it installs the Windows package (setup.exe or a ZIP) or the "
@@ -105,8 +135,7 @@ def _run_check(args, profile: dict) -> int:
     if not host.WINDOWS and args.method == "installer":
         output.note("--method installer is the Windows installer (setup.exe); on Linux the update is the tar.gz")
         return output.USAGE
-    if not args.work_dir or (host.WINDOWS and not args.work_dir.strip(" ")):
-        output.note("--work-dir must not be empty")
+    if _no_work_dir(args):
         return output.USAGE
     if not math.isfinite(args.boot_wait) or args.boot_wait < 0:
         output.note("--boot-wait must be finite and >= 0")
@@ -167,5 +196,7 @@ def _run_check(args, profile: dict) -> int:
 
 
 def run(args) -> int:
+    if args.action == "restore":
+        return _run_restore(args)
     profile = profiles.load(args.profile)
     return _run_channel(args, profile) if args.action == "channel" else _run_check(args, profile)

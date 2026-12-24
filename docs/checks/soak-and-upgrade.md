@@ -102,7 +102,8 @@ What `upgrade check` does:
      `Software\Microsoft\Windows\CurrentVersion\Uninstall\` keys), runs
      `setup.exe /S /UPDATE /NS /D=<sandbox>` (silent, no shortcuts, no extra offers), aborts if
      UAC elevation is required, and always restores the HKCU registry keys in `finally` (ground
-     rule 2).
+     rule 2). If the check is killed before that, its snapshot stays in `<work-dir>`: the next check
+     there fails until `sergulath upgrade restore --work-dir DIR` has put the registry back.
 5. **Verify**: confirms the executable's PE version updated (on Linux, the version in
    `build-manifest.json`), all sentinel settings and synthetic model SHA-256 hashes survived before
    launch, launches the updated app normally (checking liveness, main window, and

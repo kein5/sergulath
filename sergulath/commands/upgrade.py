@@ -13,11 +13,12 @@ profile ships an [upgrade] section, so other apps cannot use this command yet.
   upgrade check --work-dir DIR [--from PATH | --from-version 0.6.0] [--to PATH | --channel beta]
       Stage the older version in DIR/install, seed settings and synthetic model files, update
       via the beta channel (or a local ZIP, folder or setup.exe), and check that settings and
-      models survive and the updated app launches cleanly. Never touches the user's installed
-      app or settings (ground rule 4). When an NSIS installer runs, its HKCU registry keys are
-      snapshotted and restored in `finally` (ground rule 2). On Linux the packages are the
-      release's tar.gz files (or a local tar.gz or folder), unpacked over the older version;
-      the main window is looked for on the accessibility bus (AT-SPI).
+      models survive and the updated app launches cleanly. DIR/install is cleared first; if it
+      holds anything that an earlier check did not make, nothing is deleted and the check fails.
+      Never touches the user's installed app or settings (ground rule 4). When an NSIS installer
+      runs, its HKCU registry keys are snapshotted and restored in `finally` (ground rule 2). On
+      Linux the packages are the release's tar.gz files (or a local tar.gz or folder), unpacked
+      over the older version; the main window is looked for on the accessibility bus (AT-SPI).
 
 Environment variable fallbacks (useful when running from a suite file):
   SERGULATH_UPGRADE_FROM   Local package path for --from
@@ -51,7 +52,8 @@ def add_arguments(parser) -> None:
     output.add_format(ch)
 
     ck = sub.add_parser("check", help="run the isolated upgrade check from --from-version to beta or --to PATH")
-    ck.add_argument("--work-dir", required=True, metavar="DIR", help="isolated sandbox directory for the upgrade check")
+    ck.add_argument("--work-dir", required=True, metavar="DIR",
+                    help="isolated sandbox directory for the upgrade check, which keeps the app in DIR/install")
     ck.add_argument("--from", dest="from_path", metavar="PATH",
                     help="local package (ZIP, folder or setup.exe; on Linux a tar.gz or folder) for the old version "
                          "(else SERGULATH_UPGRADE_FROM or GitHub release)")

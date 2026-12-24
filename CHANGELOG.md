@@ -20,6 +20,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 - `steamvr start` ends only when SteamVR stays up and takes clients, and exits 4 when it does not. It used to report a start after 8 seconds without looking again. Every command that restarts SteamVR now also tries once more when SteamVR quits in those seconds.
 - `watch --profile` names the keys given with `--overlay` that the profile lacks. It left them out of the record without a word, so a misspelled key showed only afterwards.
 - `controller pose --show` refuses a `--distance` of 0 or less (exit 2). It held the overlay at the head or behind it and reported success.
+- `upgrade check` deletes nothing when `<work-dir>/install` holds files that it did not put there: it exits 1 and says to move them or pass another `--work-dir`. It cleared that folder whatever it held, so `--work-dir .` in a folder with an `install` of your own deleted that and passed.
 - `driver register --restart` and `driver run --restart` wait until the restarted SteamVR has loaded the driver, as `hmd on --with-driver` does, and exit 4 when it never answers. `driver register` used to exit 0, and `driver run` ran the command without the virtual controllers.
 
 ## [0.2.0] - 2026-12-24

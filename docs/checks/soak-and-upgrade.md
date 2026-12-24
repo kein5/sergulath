@@ -86,6 +86,8 @@ What `upgrade check` does:
    `legacy_*`, so an update across the rename finds the right file on both sides.
    `<work-dir>/install` is cleared first, so a `--from` or `--to` package inside it is refused. A
    package folder that holds `<work-dir>` is refused too, because it would be copied into itself.
+   If the folder holds files and an earlier check did not make it, nothing is deleted and the check
+   fails: move the files away or pass another `--work-dir`.
 3. **Seed state**: writes `config.json` from the profile's `[app.check_settings]` plus non-default
    sentinel values (`SELECTED_RELEASE_CHANNEL = "beta"`, `RELEASE_CHANNEL_CHOSEN = true`,
    `TRANSPARENCY = 87`, `MIC_THRESHOLD = 456`) and creates synthetic sentinel model files under

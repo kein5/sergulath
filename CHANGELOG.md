@@ -55,6 +55,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 - `upgrade` refuses a `--from-version` that is not a version and a blank `--expect-version` (exit 2). `upgrade check --to PATH --expect-version "$UNSET"` passed without comparing the version. `--expect-version` now also takes the `v` of a release tag (`v0.7.1`), as `--from-version` does.
 - A command whose output nobody takes any more, as with `sergulath logs | head`, ends with exit code 4 and one line on stderr that says so, also when the disk is full. It printed Python's own errors and exited with 120, which is not one of the exit codes. With `2>&1 | head`, a usage error or a missing SteamVR became 120 too. `suite run` still does its teardown first, and `settings set` and `settings restore` with `--restart` still start SteamVR, which they left stopped.
 - Ctrl+C lets the command that `hmd run`, `driver run`, `frame worn run`, `audio check` or a suite step runs undo what it did, for up to 90 s. It was killed after a quarter of a second: with `frame worn run -- sergulath suite run`, the rest of the suite's teardown never ran. Another Ctrl+C ends the wait.
+- With stderr closed (`2>&-`, or `pythonw` on Windows) a command keeps its exit code. Anything it had to say there ended it with exit 1, which means that something was not found. With stdout closed it says so in one line and exits 4, in place of an internal error.
 
 ## [0.2.0] - 2026-12-24
 

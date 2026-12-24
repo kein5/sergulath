@@ -27,7 +27,7 @@ FORMATS = ("text", "json")
 
 
 class Lost(OSError):
-    """stdout could not be written: its reader has gone (such as `| head`), or its disk is full."""
+    """stdout could not be written: its reader has gone (such as `| head`), its disk is full, or there is none."""
 
 
 def _drop(stream) -> None:
@@ -45,7 +45,7 @@ def drop_unwritten() -> None:
     """Before the exit: what argparse printed is not flushed yet, on either stream."""
     for stream in (sys.stdout, sys.stderr):
         try:
-            if stream:  # None under pythonw
+            if stream:  # None when it is closed, and under pythonw
                 stream.flush()
         except OSError:
             _drop(stream)
@@ -68,6 +68,9 @@ def add_format(parser, *, default="text") -> None:
 
 def emit(record: dict[str, Any], text: str, fmt: str, stream=None, *, ensure_ascii: bool = False) -> None:
     stream = stream or sys.stdout
+    if stream is None:  # closed by `>&-`, or pythonw
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")  # the command may still print while it undoes what it did
+        raise Lost("there is no output to write to, so the command stopped there")
     try:
         if fmt == "json":
             try:
@@ -89,6 +92,8 @@ def emit(record: dict[str, Any], text: str, fmt: str, stream=None, *, ensure_asc
 
 
 def note(message: str) -> None:
+    if sys.stderr is None:  # closed by `2>&-`, or pythonw
+        return
     try:
         sys.stderr.write(f"sergulath: {message}\n")
     except OSError:

@@ -458,3 +458,14 @@ def start_steamvr(timeout: float = 90.0, attempts: int = 2) -> None:
 def restart_steamvr() -> None:
     quit_steamvr()
     start_steamvr()
+
+
+def undo_stop(cause: BaseException) -> None:
+    """Start SteamVR again when `cause` prevented the change that it was stopped for."""
+    try:
+        if "vrserver.exe" in steamvr.running_processes():  # the stop was interrupted, and SteamVR may still go down
+            quit_steamvr()
+        start_steamvr()
+    except Exception as e:
+        raise DriverError(f"{str(cause) or type(cause).__name__}. Nothing was changed, but SteamVR was stopped for it "
+                          f"and did not start again ({e})") from cause

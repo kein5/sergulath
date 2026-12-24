@@ -4,7 +4,8 @@
                                           all of them when none are named. Read-only.
   settings set KEY=VALUE ... [--restart]  Snapshot the keys, then write the new values. SteamVR
                                           must be stopped; --restart stops it through its status
-                                          window first and starts it through Steam after.
+                                          window first and starts it through Steam after, also
+                                          when nothing could be changed.
   settings restore [--snapshot FILE] [--restart [--timeout SECONDS]]
                                           Put back the keys of the latest (or the named) snapshot.
   settings pending                        Snapshots not restored yet (a check that did not finish).
@@ -76,16 +77,6 @@ def restart_and_verify(path, changes, *, timeout=None):
         actual = settings.get(data, change.key)
         if actual != change.after or isinstance(actual, bool) != isinstance(change.after, bool):
             raise RuntimeError(f"{change.key}: read {actual!r} after restart, expected {change.after!r}")
-
-
-def _guard_running(restart: bool) -> bool:
-    if "vrserver.exe" in steamvr.running_processes():
-        if not restart:
-            output.note("SteamVR is running and rewrites its settings file; pass --restart (or quit SteamVR)")
-            return False
-        settings.read()  # damaged settings are found while SteamVR still runs
-        driver.quit_steamvr()
-    return True
 
 
 def _parse_pairs(pairs) -> dict:
@@ -176,12 +167,19 @@ def run(args) -> int:
         except ValueError as e:
             output.note(str(e))
             return output.USAGE
-    if not _guard_running(args.restart):
-        return output.FAILED
+    running = "vrserver.exe" in steamvr.running_processes()
+    if running:
+        if not args.restart:
+            output.note("SteamVR is running and rewrites its settings file; pass --restart (or quit SteamVR)")
+            return output.FAILED
+        settings.read()  # damaged settings are found while SteamVR still runs
     if args.action == "set":
-        done, snapshot = settings.apply(changes, settings.settings_file(), reserve=True)
+        with settings.steamvr_stopped(running):
+            done, snapshot = settings.apply(changes, settings.settings_file(), reserve=True)
         _emit_changes(done, args.format, snapshot)
     else:
+        if running:
+            driver.quit_steamvr()
         _emit_changes(settings.restore(snapshot, allow_virtual_before=True), args.format, snapshot)
     if args.restart:
         _start(getattr(args, "timeout", None))

@@ -103,9 +103,8 @@ def _open(args) -> int:
         output.note("a `view open` snapshot is still pending but the window is not open; run `sergulath view close` first")
         return output.FAILED
     settings.read()  # before SteamVR stops
-    if "vrserver.exe" in steamvr.running_processes():
-        driver.quit_steamvr()
-    done, snapshot = settings.apply({KEY: True}, settings.settings_file(), label=LABEL, reserve=True)
+    with settings.steamvr_stopped("vrserver.exe" in steamvr.running_processes()):
+        done, snapshot = settings.apply({KEY: True}, settings.settings_file(), label=LABEL, reserve=True)
     driver.start_steamvr()
     window = _wait_window(args.timeout)
     record = {"open": window is not None, "changed": True, "snapshot": str(snapshot),

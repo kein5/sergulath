@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from sergulath import cli, profiles
+from sergulath import cli, output, profiles
 from sergulath.core import host, overlay, steamvr, window_capture
 
 AMBER_RGBA = bytes((212, 161, 98, 255))
@@ -223,6 +223,15 @@ class SaveVerdictTest(unittest.TestCase):
         code, out, err, saved = self._run(["overlay", "--key", "a", "--key", "b"], {"a": InvalidTexture(), "b": AMBER_RGBA})
         self.assertEqual((code, err, saved), (0, "", ["b"]))
         self.assertIn("InvalidTexture", out)
+
+    def test_a_blank_key_is_refused_before_steamvr(self):
+        for keys in (["--key", ""], ["--key="], ["--key", " "], ["--key", "ASTAROT0", "--key", ""]):
+            with self.subTest(keys=keys), mock.patch.object(steamvr, "background_client") as client, \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                code = cli.main(["overlay", *keys])
+                self.assertEqual((code, out.getvalue()), (output.USAGE, ""))
+                self.assertIn("--key", err.getvalue())
+                client.assert_not_called()
 
     def test_an_overlay_is_saved_in_the_folder_whatever_its_key(self):
         """A key is any text: `/` failed, `../` wrote outside the folder, and Windows hides what follows a `:`."""

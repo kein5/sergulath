@@ -270,7 +270,8 @@ def end_group(proc: subprocess.Popen, force: bool = False) -> None:
 
 
 def run_within(command: list[str], *, timeout: float, env: dict | None = None) -> subprocess.CompletedProcess:
-    """`subprocess.run` with the output captured as text; after `timeout` seconds, TimeoutExpired.
+    """`subprocess.run` with the output captured as text; after `timeout` seconds, TimeoutExpired
+    with what the command printed (on Windows None while a program that it started keeps it open).
 
     On Linux a command whose time is up is first interrupted as by Ctrl+C, together with what it
     started, so that it can undo what it did (`frame worn run`). What is left after CLEANUP_S is
@@ -291,22 +292,30 @@ def run_within(command: list[str], *, timeout: float, env: dict | None = None) -
     with process:
         try:
             stdout, stderr = process.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as expired:
             if LINUX:
                 _end_overdue(process)
             process.kill()
-            if WINDOWS:
-                try:
-                    process.communicate(timeout=1)
-                except subprocess.TimeoutExpired:
-                    # Something that it started holds its output open. To read on or to close the pipes would
-                    # wait for that program, so they are left to the reader threads, which end with it.
+            try:
+                expired.output, expired.stderr = process.communicate(timeout=1)
+            except subprocess.TimeoutExpired as held:  # something that it started holds its output open
+                expired.output, expired.stderr = _so_far(held.output), _so_far(held.stderr)
+                if WINDOWS:
+                    # To read on or to close the pipes would wait for that program, so they are left
+                    # to the reader threads, which end with it.
                     process.stdout = process.stderr = None
             raise
         except BaseException:  # Ctrl+C: the command got it too, and `communicate` gave it a moment
             process.kill()
             raise
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def _so_far(printed: bytes | None) -> str | None:
+    """As text, what TimeoutExpired has of an output: bytes, and None on Windows or when nothing was printed."""
+    if printed is None:
+        return None if WINDOWS else ""
+    return printed.decode("utf-8", "replace").replace("\r\n", "\n")
 
 
 def _end_overdue(process: subprocess.Popen) -> None:

@@ -379,9 +379,12 @@ def run_step(step: Step, log=None) -> StepResult:
             # Older launchers must fail argument parsing before touching SteamVR.
             argv.append("--suite-hmd-v1")
         done = host.run_within(argv, env=env, timeout=step.timeout)
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as e:
         limit = int(step.timeout) if float(step.timeout).is_integer() else step.timeout
-        return StepResult(step.run, None, False, f"timed out after {limit} s", time.monotonic() - started)
+        seconds = time.monotonic() - started
+        if log:
+            log(step.run, subprocess.CompletedProcess(step.run, None, e.stdout, e.stderr))
+        return StepResult(step.run, None, False, f"timed out after {limit} s", seconds)
     except OSError as e:
         return StepResult(step.run, None, False, f"could not start: {e}", time.monotonic() - started)
     if log:

@@ -47,7 +47,7 @@ def add_arguments(parser) -> None:
             p.add_argument("--only", action="append", metavar="ID", help="select only this case (repeatable)")
             p.add_argument("--slow", action="store_true", help="include the long cases (slow = true)")
         if name == "run":
-            p.add_argument("--record", metavar="DIR", help="log completed commands under DIR (no log on timeout or launch failure)")
+            p.add_argument("--record", metavar="DIR", help="log each command under DIR, with what it printed until its time was up (none if it could not start)")
             p.add_argument("--strict-cleanup", action="store_true",
                            help="exit 4 if reset or teardown fails, even if a case also failed")
         output.add_format(p)
@@ -60,8 +60,11 @@ def _recorder(folder: Path):
     def log(argv, done):
         count[0] += 1
         name = re.sub(r"[^A-Za-z0-9_.-]+", "-", "-".join(argv[:4]))[:60]
+        ended = "timed out" if done.returncode is None else f"exit {done.returncode}"
+        stdout, stderr = ("(not known: a program that the command started keeps it open)" if printed is None else printed
+                          for printed in (done.stdout, done.stderr))
         (folder / f"{count[0]:03d}-{name}.log").write_text(
-            f"$ {' '.join(argv)}\nexit {done.returncode}\n--- stdout\n{done.stdout}\n--- stderr\n{done.stderr}", encoding="utf-8")
+            f"$ {' '.join(argv)}\n{ended}\n--- stdout\n{stdout}\n--- stderr\n{stderr}", encoding="utf-8")
     return log
 
 

@@ -308,14 +308,9 @@ note = "ASTAROT 0.9.0 coordinates and conservative inner rectangle verified on W
 id = "E17"
 group = "popup"
 phase = "virtual"
-title = "The popup (ASTAROT4) shows from the launcher's language button and closes again"
-steps = [
-    { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "language", "--format", "json"], json = { hit = true } },
-    { run = ["sergulath", "overlay", "--key", "ASTAROT4", "--format", "json"], json = { visible = true }, wait = 2 },
-    { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "language", "--format", "json"], json = { hit = true } },
-    { run = ["sergulath", "overlay", "--key", "ASTAROT4", "--format", "json"], json = { visible = false }, wait = 2 },
-]
-note = "The list says a notification shows ASTAROT4 and it goes away with time. In ASTAROT 0.6, ASTAROT4 is the VR UI's popup window (language, inputs and outputs, VR settings) opened from the launcher, and it does not time out; this case checks that instead until the list is settled. Note that ASTAROT 0.9.0 replaced the 8-button wrist launcher with two buttons (log and recall), so --button language applies only to 0.6.x profiles."
+title = "The popup (ASTAROT4) opens from the launcher and closes again"
+unsupported = "the launcher of ASTAROT 0.9.0 has only the log and recall buttons, and the language button that opened the popup is gone"
+note = "The list says a notification shows ASTAROT4 and it goes away with time. In ASTAROT 0.6, ASTAROT4 is the VR UI's popup window (language, inputs and outputs, VR settings) opened from the launcher, and it does not time out."
 
 [[case]]
 id = "E14"

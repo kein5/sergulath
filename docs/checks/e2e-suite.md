@@ -33,8 +33,8 @@ The first plan skips E25 and warns on stderr. **Even with zero planned cases**, 
 run would still stop and restart ASTAROT during suite setup and teardown. Adding `--slow`
 includes the `soak` phase. Only the last command actually starts the 30-minute test.
 
-With no filters, 21 of 26 cases are planned, three are skipped as slow, one is manual and
-one is unsupported. E26 is planned because its availability is decided at run time.
+With no filters, 20 of 26 cases are planned, three are skipped as slow, one is manual and
+two are unsupported. E26 is planned because its availability is decided at run time.
 JSON Lines identify each row by `source`. The `setup` and `teardown` rows show suite or phase
 scope and operation names without argument values. Each `case` has an ID, phase, state and
 reason. A separate `reset` row describes recovery after a case fails. The final `summary`
@@ -67,7 +67,7 @@ restarts at 001. The runner overwrites matching filenames and leaves other old l
   (`app start --settings-dir records/suite/app --fresh`), so pressing its settings never touches
   the user's (ground rule 4). The installed app is started again at the end.
 - E01 stops SteamVR and starts it again through Steam.
-- The `virtual` phase (E08, E09, E12, E14, E16, E17) switches SteamVR to the virtual headset with
+- The `virtual` phase (E08, E09, E12, E14, E16) switches SteamVR to the virtual headset with
   the virtual controllers (`hmd on --with-driver`: a settings snapshot) and back (`hmd off`). Its
   window is 1920 x 1080, at the top left of the desktop, while the phase runs.
 - The `vrview` phase (E22) opens the VR View (`view open`: a settings snapshot and a SteamVR
@@ -134,7 +134,7 @@ failures in execution order.
 | E12 (launcher alpha when worn) | runs on the virtual headset | the list marks it as needing a person; the virtual headset looks at the virtual wrist instead |
 | E16 (the panel opens) | runs on the virtual headset | the list says opening it needs a person; the virtual controllers press the launcher now |
 | E08 (multi-line caption on the hand) | runs on the virtual headset | a Frame's controllers sleep on a desk, and the hand-held overlay then has no hand to follow |
-| E17 (popup) | checks the VR UI popup instead | the list says a notification shows ASTAROT4 and it goes away with time; in 0.6 ASTAROT4 is the VR UI's popup window (language, inputs and outputs, VR settings), opened from the launcher, with no time-out. The case opens and closes it until the list is settled |
+| E17 (popup) | unsupported | the list says a notification shows ASTAROT4 and it goes away with time; in 0.6 ASTAROT4 is the VR UI's popup window (language, inputs and outputs, VR settings), opened from the launcher, with no time-out. The launcher of 0.9.0 has only the log and recall buttons, so the language button that the case pressed is gone (see [astarot-090.md](astarot-090.md)) |
 | E18 (20-minute watch) | slow; standby throughout | unattended, the headset is not worn at the start, so the record cannot show the change from active |
 | E19 (tracking back after lifting) | manual | someone has to lift the headset; the virtual headset never loses tracking |
 | E22 (VR View captions, blank when lost) | runs the blank half | `view open` opens the VR View (phase `vrview`, closed again by `view close`) and the Frame on the desk gives a blank view, exit 1. The suite leaves captions in the VR View to a worn headset: under the virtual headset the VR View stayed black on SteamVR 2.19.4, and on 2.19.6 (2026-12-01) it showed the scene and SteamVR's dashboard, but captions in it are not checked there (see [view-and-chaperone.md](view-and-chaperone.md)) |

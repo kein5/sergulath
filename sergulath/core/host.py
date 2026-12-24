@@ -259,7 +259,8 @@ def run_within(command: list[str], *, timeout: float, env: dict | None = None) -
     On Linux a command whose time is up is first interrupted as by Ctrl+C, together with what it
     started, so that it can undo what it did (`frame worn run`). What is left after CLEANUP_S is
     killed. A program with a session of its own (`spawn`) is left alone. Windows has no such
-    interruption for one command: it is killed at once, and what it started goes on."""
+    interruption for one command: it is killed at once, and what it started goes on, also when
+    that keeps the command's output open."""
     # A shell starts `command &` with SIGINT ignored. Children inherit that, and could not be interrupted.
     ignored = (LINUX and threading.current_thread() is threading.main_thread()
                and signal.getsignal(signal.SIGINT) is signal.SIG_IGN)
@@ -279,7 +280,12 @@ def run_within(command: list[str], *, timeout: float, env: dict | None = None) -
                 _end_overdue(process)
             process.kill()
             if WINDOWS:
-                process.communicate()  # as `subprocess.run` does: its reader threads have to end
+                try:
+                    process.communicate(timeout=1)
+                except subprocess.TimeoutExpired:
+                    # Something that it started holds its output open. To read on or to close the pipes would
+                    # wait for that program, so they are left to the reader threads, which end with it.
+                    process.stdout = process.stderr = None
             raise
         except BaseException:  # Ctrl+C: the command got it too, and `communicate` gave it a moment
             process.kill()

@@ -308,7 +308,7 @@ class AudioCommandTest(unittest.TestCase):
         self.assertEqual((code, out), (output.USAGE, ""), err)
         self.assertIn("--seconds", err)
         self.devices.assert_not_called()
-        code, _, err = _run([*check, "--seconds=0", "--", "command"])
+        code, _, err = _run([*check, "--seconds=0", "--", sys.executable])
         self.assertEqual(code, output.OK, err)
 
     def test_listening_for_less_than_a_sound_takes_is_rejected_before_device_lookup(self):
@@ -388,6 +388,30 @@ class AudioCommandTest(unittest.TestCase):
             during()
             run.assert_called_once()
             self.assertEqual(run.call_args.args, ([sys.executable, "-m", "sergulath", "profiles"],))
+
+    def test_a_command_that_cannot_start_is_refused_before_listening(self):
+        check = ["audio", "check", "--device", "Cable", "--expect", "silence", "--"]
+        for name, command, reason in (
+                ("no such program", ["no-such-program"], "found no program 'no-such-program'"),
+                ("a folder", [str(Path(__file__).parent)], "found no program"),
+                ("a typo", ["sergulath", "overlay", "pres"], "invalid choice: 'pres'"),
+                ("a missing option", ["sergulath", "overlay", "press"], "required: --overlay"),
+                ("a typo after its own dashes", ["sergulath", "hmd", "run", "--", "sergulath", "overlai"], "invalid choice: 'overlai'")):
+            with self.subTest(name):
+                code, out, err = _run([*check, *command])
+                self.assertEqual((code, out), (output.USAGE, ""), err)
+                self.assertEqual(len(err.splitlines()), 1, err)
+                self.assertRegex(err, f"the command after -- cannot start, so nothing was checked: .*{reason}")
+                self.devices.assert_not_called()
+                self.check.assert_not_called()
+
+    def test_the_help_of_a_command_does_not_pass_the_check(self):
+        """It starts, and exit 0 here means that what was heard is what was expected."""
+        self.check.return_value = audio.level_of(self.device, b"", 1, -50, 300, None)
+        code, out, _ = _run(["audio", "check", "--device", "Cable", "--", "sergulath", "overlay", "--help"])
+        self.assertEqual(code, output.NOT_MET)
+        self.assertNotIn("usage:", out)
+        self.check.assert_called_once()
 
     def test_a_failed_command_never_passes_the_check(self):
         """Silence proves nothing about the app when the command that should make it speak did not work."""

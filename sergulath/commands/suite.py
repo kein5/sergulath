@@ -24,15 +24,14 @@ suites are in suites/.
 from __future__ import annotations
 
 import argparse
-import io
 import re
 from collections.abc import Iterator
-from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from .. import output
 from ..core import host
 from ..core import suite as core
+from ._run import refusal
 
 NAME = "suite"
 HELP = "run end-to-end cases from a case file and sum up pass, fail and skip"
@@ -104,20 +103,6 @@ def _operation(argv: list[str]) -> tuple[str, str | None]:
     return command.NAME, action
 
 
-def _refusal(parser: argparse.ArgumentParser, argv: list[str]) -> str:
-    """What `parser` says against a `sergulath` command, or against the one after its `--`; else ""."""
-    if argv[0] != "sergulath":
-        return ""  # another program can be one that setup makes
-    said = io.StringIO()
-    try:
-        with redirect_stderr(said), redirect_stdout(io.StringIO()):
-            args = parser.parse_args(argv[1:])
-    except SystemExit as left:
-        return said.getvalue().strip().splitlines()[-1] if left.code else ""  # 0: --help
-    child = getattr(args, "during", None) or getattr(args, "command", None)  # a str is the name of this command
-    return _refusal(parser, child) if child and isinstance(child, list) else ""
-
-
 def refused(suite: core.Suite, cases: list[core.PlannedCase]) -> Iterator[tuple[str, list[str], str]]:
     """(where, command, why) for each `sergulath` command to be run that its parser refuses: a mistake in the file,
     unless a step expects that exit code."""
@@ -132,7 +117,7 @@ def refused(suite: core.Suite, cases: list[core.PlannedCase]) -> Iterator[tuple[
     commands += [(f"case {case.id}, step {n}", step.run) for case in planned for n, step in enumerate(case.steps, 1)
                  if output.USAGE not in step.exit]
     for where, argv in commands:
-        if why := _refusal(parser, argv):
+        if why := refusal(parser, argv):
             yield where, argv, why
 
 

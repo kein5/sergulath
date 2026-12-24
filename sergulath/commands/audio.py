@@ -13,7 +13,8 @@ PipeWire through pactl and parec).
                                          1 when not. A COMMAND after -- runs once listening
                                          has begun (to make the sound being checked). SECONDS
                                          then count from its end, however long it takes, and
-                                         what was heard while it ran counts too. If COMMAND
+                                         what was heard while it ran counts too. One that cannot
+                                         start is refused (exit 2) before that. If COMMAND
                                          fails, so does the check (exit 4), whatever was heard.
                                          On Linux it also exits 4 if the recording stopped before
                                          SECONDS were heard, such as when the device went away.
@@ -36,6 +37,7 @@ from pathlib import Path
 
 from .. import output
 from ..core import audio
+from ._run import cannot_start
 
 NAME = "audio"
 HELP = "what comes out of an audio device: level and whether there was sound"
@@ -79,6 +81,9 @@ def run(args) -> int:
         return output.USAGE
     if args.save == "":
         output.note("--save requires a non-empty path")
+        return output.USAGE
+    if args.during and (why := cannot_start(args.during)):
+        output.note(f"the command after -- cannot start, so nothing was checked: {why}")
         return output.USAGE
     try:
         device = audio.find(args.device, args.allow_input)

@@ -3,6 +3,7 @@
 import array
 import json
 import math
+import socket
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from unittest import mock
 from sergulath import output
 from sergulath.commands import tts
 from sergulath.core import audio
+from sergulath.core.fake_asr import FakeSpeechServer, Script
 from tests.test_cli import _run
 
 
@@ -68,6 +70,32 @@ class FakeTtsTest(unittest.TestCase):
         code, out, _ = _run([*serve, "0"])
         self.assertEqual(code, output.OK)
         self.assertIn("serving http://127.0.0.1:", out)
+
+    def test_a_port_that_another_server_uses_is_refused(self):
+        # On Windows the second one also started, and the requests went on to the first.
+        for first in (tts.make_server(b"", 0, print).socket, FakeSpeechServer(Script(["a"], [])).listener):
+            with first:
+                port = str(first.getsockname()[1])
+                for name in ("tts", "asr"):
+                    with self.subTest(name, first=type(first).__name__):
+                        code, out, err = _run([name, "serve", "--duration", "0.1", "--port", port])
+                        self.assertEqual((code, out), (output.FAILED, ""))
+                        self.assertIn("Error: ", err)  # Windows: OSError or PermissionError
+
+    def test_a_port_can_be_served_again_at_once(self):
+        port = 0
+        for _ in range(2):
+            server = tts.make_server(b"", port, print)
+            port = server.server_port
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+                    client.sendall(b"GET /health HTTP/1.1\r\nConnection: close\r\n\r\n")
+                    while client.recv(4096):  # to the end: the side that closes first keeps the port for a while
+                        pass
+            finally:
+                server.shutdown()
+                server.server_close()
 
     def test_empty_wav_path_does_not_serve_a_tone(self):
         code, out, err = _run(["tts", "serve", "--wav", "", "--duration", "0.1"])

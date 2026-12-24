@@ -302,7 +302,7 @@ JSON Lines にはホストと UTC 差付き時刻を記録します。OS と SER
 |---|---|---|
 | `sergulath watch` | ヘッドセットとコントローラーの接続、位置の有無、追跡の状態、ヘッドセットの活動の状態を一定の間隔で記録する | 0（済み） |
 | `sergulath watch summary` | 保存した JSON Lines から、ヘッドセットの姿勢が無効だった区間をオフラインで集計する | 0（済み） |
-| `sergulath logs` | `vrserver.txt`、`vrcompositor.txt`、アプリのログから1本の時系列を作る（時刻は UTC との差を付けた現地時刻） | 0（済み） |
+| `sergulath logs` | `vrserver.txt`、`vrcompositor.txt`（SteamVR が `*.previous.txt` に移した分を含む）、アプリのログから1本の時系列を作る（時刻は UTC との差を付けた現地時刻） | 0（済み） |
 
 ### 撮影と字幕
 

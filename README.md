@@ -300,7 +300,7 @@ Run `sergulath --help` to list commands. For a command's options, use its own he
 |---|---|---|
 | `sergulath watch` | Samples headset and controller connection, pose validity, tracking result and the headset's activity level at a fixed interval | 0, done |
 | `sergulath watch summary` | Finds intervals of invalid headset poses in a saved JSON Lines session, offline | 0, done |
-| `sergulath logs` | Builds one timeline from `vrserver.txt`, `vrcompositor.txt` and the app's log (local time with its offset) | 0, done |
+| `sergulath logs` | Builds one timeline from `vrserver.txt`, `vrcompositor.txt` (with what SteamVR moved to `*.previous.txt`) and the app's log (local time with its offset) | 0, done |
 
 ### Capture and captions
 

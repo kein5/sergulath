@@ -1,9 +1,12 @@
 """The audio level measure and the stand-in TTS server (no sound card needed)."""
 
 import array
+import contextlib
+import io
 import json
 import math
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -96,6 +99,79 @@ class FakeTtsTest(unittest.TestCase):
             code, out, _ = _run(["tts", "serve", "--seconds", "0", "--format", "json"])
         self.assertEqual(code, output.OK)
         self.assertEqual([json.loads(line)["input"] for line in out.splitlines()[1:]], ["wait 1", "wait 2", "while stopping"])
+
+    def exchange(self, request: bytes, *, reset: bool = False, on_request=print) -> tuple[bytes, str]:
+        """What the server answers to these bytes, and what it has written to stderr once it is done with the connection."""
+        server = tts.make_server(b"\0" * 9600, 0, on_request)
+        done, close = threading.Event(), server.shutdown_request
+
+        def closed(connection):
+            close(connection)
+            done.set()
+
+        server.shutdown_request = closed
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+        answer = b""
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            try:
+                with socket.create_connection(("127.0.0.1", server.server_port), timeout=5) as client:
+                    client.sendall(request)
+                    if reset:  # as when the app is killed, or stops reading
+                        answer = client.recv(1)
+                        client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0))
+                    else:
+                        client.shutdown(socket.SHUT_WR)
+                        while part := client.recv(65536):
+                            answer += part
+                self.assertTrue(done.wait(5), "the server is still busy with the connection")
+            finally:
+                server.shutdown()
+                server.server_close()
+        return answer, err.getvalue()
+
+    def test_a_request_it_cannot_use_is_refused_and_named(self):
+        def post(body, path="/v1/audio/speech", length=None):
+            return b"POST %s HTTP/1.1\r\nContent-Length: %s\r\n\r\n%s" % (path.encode(), str(len(body) if length is None else length).encode(), body)
+
+        speech = b'{"input": "a", "response_format": "pcm"}'
+        for name, request, why in (
+                ("cut short", post(speech[:-5]), "JSON"),
+                ("not UTF-8", post('{"input": "日本"}'.encode("cp932")), "JSON"),
+                ("a list", post(b"[]"), "JSON object"),
+                ("no body", post(b""), "response_format"),
+                ("another format", post(speech.replace(b"pcm", b"wav")), "'wav'"),
+                ("another path", post(speech, path="/v1/speech"), "/v1/speech"),
+                ("a length in letters", post(speech, length="abc"), "'abc'"),
+                ("a length below 0", post(speech, length=-1), "'-1'")):
+            with self.subTest(name):
+                seen = []
+                answer, err = self.exchange(request, on_request=seen.append)
+                self.assertEqual(answer.split(b"\r\n")[0], b"HTTP/1.1 400 Bad Request")
+                self.assertEqual(answer.count(b"HTTP/1.1"), 1, "the rest of a refused body is not a request")
+                self.assertIn(why, json.loads(answer.partition(b"\r\n\r\n")[2])["error"])
+                self.assertRegex(err, r"\Asergulath: refused a request: .*\n\Z")
+                self.assertIn(why, err)
+                self.assertEqual(seen, [])
+
+    def test_a_refused_request_leaves_the_connection_open(self):
+        bad, good = b"[]", b'{"input": "a", "response_format": "pcm"}'
+        seen = []
+        answer, _ = self.exchange(b"".join(b"POST /v1/audio/speech HTTP/1.1\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body)
+                                           for body in (bad, good)), on_request=seen.append)
+        self.assertEqual([part[:3] for part in answer.split(b"HTTP/1.1 ")[1:]], [b"400", b"200"])
+        self.assertEqual([request["input"] for request in seen], ["a"])
+
+    def test_an_app_that_goes_away_is_no_error(self):
+        answer, err = self.exchange(b"GET /health HTTP/1.1\r\n\r\n", reset=True)
+        self.assertEqual((answer, err), (b"H", ""))
+
+    def test_any_other_error_is_still_shown(self):
+        def fail(request):
+            raise RuntimeError("a bug of its own")
+
+        body = b'{"response_format": "pcm"}'
+        _, err = self.exchange(b"POST /v1/audio/speech HTTP/1.1\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body), on_request=fail)
+        self.assertIn("RuntimeError: a bug of its own", err)
 
     def test_a_port_can_be_served_again_at_once(self):
         port = 0

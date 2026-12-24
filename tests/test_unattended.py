@@ -2,7 +2,9 @@
 
 import contextlib
 import json
+import os
 import tempfile
+import time
 import unittest
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
@@ -152,6 +154,50 @@ class LogsTest(unittest.TestCase):
         self.assertEqual(len(parsed), 2)
         self.assertEqual((parsed[0].when.month, parsed[0].when.day, parsed[0].when.microsecond), (11, 26, 844112))
         self.assertEqual((parsed[1].when.month, parsed[1].when.day, parsed[1].when.microsecond), (12, 6, 0))
+
+
+@unittest.skipUnless(hasattr(time, "tzset"), "the time zone of a process can be set on Linux only")
+class LogsDaylightSavingTest(unittest.TestCase):
+    """New York's rules: UTC-4 until 2026-11-01 06:00 UTC, when 02:00 becomes 01:00 again, then UTC-5."""
+
+    def setUp(self):
+        self.addCleanup(time.tzset)  # runs after the variable is back
+        self.enterContext(mock.patch.dict(os.environ, {"TZ": "EST5EDT,M3.2.0,M11.1.0"}))
+        time.tzset()
+
+    def _read_at(self, now, *raw):
+        moment = datetime.fromisoformat(now).replace(tzinfo=timezone.utc).timestamp()
+
+        class _Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls.fromtimestamp(moment, tz)
+
+        with mock.patch.object(logs, "datetime", _Clock):
+            return [line.when.isoformat() for line in logs.parse(raw, "log")]
+
+    def test_a_line_from_before_the_clocks_changed_keeps_the_offset_of_its_day(self):
+        self.assertEqual(self._read_at("2026-12-24 03:00", "Thu Oct 15 2026 10:00:00 [Info] - server"), ["2026-10-15T10:00:00-04:00"])
+        self.assertEqual(self._read_at("2026-12-24 03:00", "2026-10-15 14:00:00,000 UTC app"), ["2026-10-15T10:00:00-04:00"])
+        self.assertEqual(self._read_at("2026-07-24 03:00", "Thu Jan 15 2026 09:00:00 [Info] - server"), ["2026-01-15T09:00:00-05:00"])
+
+    def test_the_hour_that_comes_twice_is_told_apart_by_the_order_of_the_lines(self):
+        written = [f"Sun Nov 01 2026 {clock} [Info] - server" for clock in ("00:30:00", "01:20:00", "01:50:00", "01:10:00", "01:34:00", "02:10:00")]
+        self.assertEqual(self._read_at("2026-11-02 12:00", *written), [
+            "2026-11-01T00:30:00-04:00", "2026-11-01T01:20:00-04:00", "2026-11-01T01:50:00-04:00",
+            "2026-11-01T01:10:00-05:00", "2026-11-01T01:34:00-05:00", "2026-11-01T02:10:00-05:00"])
+
+    def test_in_the_hour_that_comes_twice_no_line_is_from_the_future(self):
+        line = "Sun Nov 01 2026 01:30:00 [Info] - server"
+        self.assertEqual(self._read_at("2026-11-01 05:35", line), ["2026-11-01T01:30:00-04:00"])
+        self.assertEqual(self._read_at("2026-11-01 06:35", line), ["2026-11-01T01:30:00-05:00"])
+
+    def test_a_line_written_in_utc_is_in_no_doubt_in_the_hour_that_comes_twice(self):
+        self.assertEqual(self._read_at("2026-11-02 12:00", "2026-11-01 05:30:00,000 UTC app"), ["2026-11-01T01:30:00-04:00"])
+
+    def test_lines_slightly_out_of_order_stay_in_the_same_hour(self):
+        written = [f"Sun Nov 01 2026 01:30:00.{part} [Info] - server" for part in ("200", "100")]
+        self.assertEqual(self._read_at("2026-11-01 06:35", *written), ["2026-11-01T01:30:00.200000-05:00", "2026-11-01T01:30:00.100000-05:00"])
 
 
 class LogCommandTest(unittest.TestCase):

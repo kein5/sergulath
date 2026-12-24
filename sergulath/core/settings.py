@@ -1,6 +1,7 @@
 """SteamVR's settings file (steamvr.vrsettings): read, change with a snapshot, and restore.
 
-A key is written `section.name`, such as `power.turnOffScreensTimeout`. Values are JSON
+A key is written `section.name`, such as `power.turnOffScreensTimeout`. The section of one app's
+settings is its app key, which has dots: `steam.app.438100.DominantHand`. Values are JSON
 (`300`, `false`, `"null"`); anything that is not JSON is taken as a string. NaN and infinite
 numbers are refused: JSON has none, and SteamVR's file has to stay JSON.
 
@@ -49,7 +50,13 @@ def settings_file() -> Path:
 
 
 def split(key: str) -> tuple[str, str]:
-    section, _, name = key.partition(".")
+    """The section and the name. A section can have dots (an app key); a name has them only in a
+    device path (`trackers./devices/...`)."""
+    section, path, name = key.partition("./")
+    if path:
+        name = "/" + name
+    else:
+        section, _, name = key.rpartition(".")
     if not section or not name:
         raise ValueError(f"a key is section.name, not {key!r}")
     return section, name

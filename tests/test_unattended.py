@@ -206,6 +206,10 @@ class LogsDaylightSavingTest(unittest.TestCase):
         time.tzset()
 
     def _read_at(self, now, *raw):
+        with self._clock(now):
+            return [line.when.isoformat() for line in logs.parse(raw, "log")]
+
+    def _clock(self, now):
         moment = datetime.fromisoformat(now).replace(tzinfo=timezone.utc).timestamp()
 
         class _Clock(datetime):
@@ -213,8 +217,7 @@ class LogsDaylightSavingTest(unittest.TestCase):
             def now(cls, tz=None):
                 return cls.fromtimestamp(moment, tz)
 
-        with mock.patch.object(logs, "datetime", _Clock):
-            return [line.when.isoformat() for line in logs.parse(raw, "log")]
+        return mock.patch.object(logs, "datetime", _Clock)
 
     def test_a_line_from_before_the_clocks_changed_keeps_the_offset_of_its_day(self):
         self.assertEqual(self._read_at("2026-12-24 03:00", "Thu Oct 15 2026 10:00:00 [Info] - server"), ["2026-10-15T10:00:00-04:00"])
@@ -238,6 +241,15 @@ class LogsDaylightSavingTest(unittest.TestCase):
     def test_lines_slightly_out_of_order_stay_in_the_same_hour(self):
         written = [f"Sun Nov 01 2026 01:30:00.{part} [Info] - server" for part in ("200", "100")]
         self.assertEqual(self._read_at("2026-11-01 06:35", *written), ["2026-11-01T01:30:00.200000-05:00", "2026-11-01T01:30:00.100000-05:00"])
+
+
+    def test_a_log_moved_aside_ends_before_the_new_one_begins(self):
+        with tempfile.TemporaryDirectory() as folder, self._clock("2026-11-02 12:00"):
+            for name, clocks in (("vrserver.previous.txt", ("01:20:00", "01:50:00")), ("vrserver.txt", ("01:10:00", "02:10:00"))):
+                Path(folder, name).write_text("".join(f"Sun Nov 01 2026 {clock} [Info] - server\n" for clock in clocks), encoding="utf-8")
+            lines = logs._read(Path(folder, "vrserver.txt"), None, "vrserver")
+        self.assertEqual([line.when.isoformat()[11:] for line in lines],
+                         ["01:20:00-04:00", "01:50:00-04:00", "01:10:00-05:00", "02:10:00-05:00"])
 
 
 class LogCommandTest(unittest.TestCase):
@@ -333,6 +345,47 @@ class LogCommandTest(unittest.TestCase):
                 self.assertEqual((code, err), (0, ""))
                 texts = [json.loads(record)["text"] for record in out.splitlines()]
                 self.assertEqual([text for text in texts if not text.startswith("filler")], expected)
+
+    def test_the_log_that_steamvr_moved_aside_at_a_start_belongs_to_the_timeline(self):
+        def write(name, *lines):
+            now = datetime.now().astimezone(timezone.utc)
+            (self.root / name).write_text("".join(f"{now - timedelta(minutes=ago):%Y-%m-%d %H:%M:%S},000 UTC {text}\n" for ago, text in lines),
+                                          encoding="utf-8")
+
+        for name in ("vrserver", "vrcompositor"):
+            write(f"{name}.previous.txt", (300, "old"), (12, "crash"))
+            for current, expected in (
+                ([(9, "start"), (1, "ready")], {"0": ["old", "crash", "start", "ready"], "20": ["crash", "start", "ready"],
+                                                "10": ["start", "ready"], "5": ["ready"]}),
+                ([], {"0": ["old", "crash"], "20": ["crash"], "10": []}),
+            ):
+                write(f"{name}.txt", *current)
+                for minutes, texts in expected.items():
+                    with self.subTest(name=name, current=len(current), minutes=minutes):
+                        code, out, err = _run(["logs", "--source", name, "--minutes", minutes, "--format", "json"])
+                        self.assertEqual((code, err), (0 if texts else 1, ""))
+                        self.assertEqual([(r["source"], r["text"]) for r in map(json.loads, out.splitlines())], [(name, t) for t in texts])
+
+    def test_a_large_log_moved_aside_is_read_back_only_as_far_as_needed(self):
+        now = datetime.now().astimezone(timezone.utc)
+
+        def line(minutes_ago, text):
+            return f"{now - timedelta(minutes=minutes_ago):%Y-%m-%d %H:%M:%S},000 UTC {text}\n"
+
+        (self.root / "vrserver.previous.txt").write_text(
+            line(400, "oldest") + "".join(line(300, "filler " + "x" * 1000) for _ in range(9000)) + line(12, "crash"), encoding="utf-8")
+        (self.root / "vrserver.txt").write_text(line(9, "start"), encoding="utf-8")
+        with mock.patch.object(logs, "parse", side_effect=logs.parse) as parse:
+            code, out, _ = _run(["logs", "--source", "vrserver", "--minutes", "20", "--format", "json"])
+        self.assertEqual((code, [json.loads(record)["text"] for record in out.splitlines()]), (0, ["crash", "start"]))
+        self.assertLess(max(len(call.args[0]) for call in parse.call_args_list), 9000)
+
+    def test_a_file_beside_the_apps_log_is_not_read(self):
+        (self.root / "app.txt").write_bytes(b"2026-11-22 23:05:09,000 UTC started\n")
+        (self.root / "app.previous.txt").write_bytes(b"2026-11-22 22:05:09,000 UTC something else\n")
+        with mock.patch.object(logs.profiles, "load", return_value={"app": {"log": str(self.root / "app.txt")}}):
+            code, out, _ = _run(["logs", "--source", "app", "--minutes", "0"])
+        self.assertEqual((code, len(out.splitlines())), (0, 1), out)
 
     def test_missing_primary_app_log_uses_legacy_path(self):
         profile = {"app": {"log": "new", "legacy_log": ["older", "legacy"]}}

@@ -12,6 +12,7 @@ import urllib.request
 from unittest import mock
 
 from sergulath.commands import asr
+from sergulath.core import fake_asr
 from sergulath.core.fake_asr import FakeSpeechServer, Script, accept_key, frame, read_frame
 from tests.test_cli import _run
 
@@ -158,6 +159,58 @@ class ScriptTest(unittest.TestCase):
             self.assertEqual(start["speakers"], [])
             self.assertEqual(message, sent)
             server.return_value.stop.assert_called_once_with()
+
+    def test_ctrl_c_leaves_no_utterance_out_of_the_output(self):
+        def caption(text):
+            return {"time": "00:00:00", "text": text, "speakers": None}
+
+        with mock.patch.object(asr, "FakeSpeechServer") as server, mock.patch.object(asr.time, "sleep") as sleep:
+            server.return_value.base_url = "http://127.0.0.1:1234"
+
+            def tick(seconds):
+                sent = server.call_args.args[0].sent
+                sent.append(caption(f"wait {sleep.call_count}"))
+                if sleep.call_count == 2:
+                    raise KeyboardInterrupt
+
+            sleep.side_effect = tick
+            server.return_value.stop.side_effect = lambda: server.call_args.args[0].sent.append(caption("while stopping"))
+            code, out, _ = _run(["asr", "serve", "--no-diarization", "--format", "json"])
+        self.assertEqual(code, 0)
+        self.assertEqual([json.loads(line)["text"] for line in out.splitlines()[1:]], ["wait 1", "wait 2", "while stopping"])
+
+    def test_nothing_is_said_after_the_stop(self):
+        script = Script(["late"], [])
+        server = FakeSpeechServer(script)
+        reads, waiting, stopped = [], threading.Event(), threading.Event()
+
+        def read(sock):
+            reads.append(sock)
+            if len(reads) == 2:  # the session is set up, and the server waits for the next message
+                waiting.set()
+            return read_frame(sock)
+
+        with mock.patch.object(fake_asr, "read_frame", read), \
+                mock.patch.object(fake_asr.time, "sleep", lambda seconds: stopped.wait(5)):  # the time to the first utterance
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            with socket.create_connection(("127.0.0.1", server.port), timeout=5) as sock:
+                answer = b""
+                sock.sendall(b"GET /v1/realtime HTTP/1.1\r\nSec-WebSocket-Key: a\r\n\r\n")
+                while b"session.created" not in answer:
+                    answer += sock.recv(4096)
+                sock.sendall(client_frame(b'{"type": "session.update"}'))
+                self.assertTrue(waiting.wait(5))
+                server.stop()
+                stopped.set()
+                sock.settimeout(0.5)
+                try:
+                    while chunk := sock.recv(4096):
+                        answer += chunk
+                except TimeoutError:
+                    pass
+        self.assertIn(b"session.updated", answer)
+        self.assertNotIn(b"late", answer)
+        self.assertEqual(script.sent, [])
 
     def test_serve_rejects_a_port_out_of_range(self):
         for port in ["-1", "65536"]:

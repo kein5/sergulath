@@ -241,6 +241,67 @@ class UpgradeFlowTest(unittest.TestCase):
         self.assertEqual((result.status, result.from_version, result.to_version), ("pass", "0.6.0", "0.6.1-beta.1"),
                          result.reason)
 
+    def _install_with(self, root: Path, *files: str) -> Path:
+        install = root / "work" / "install"
+        for name in files:
+            (install / name).parent.mkdir(parents=True, exist_ok=True)
+            (install / name).write_bytes(b"mine")
+        return install
+
+    def test_an_install_folder_that_the_check_did_not_make_is_refused_and_kept(self):
+        """It was cleared whatever it held: `--work-dir .` deleted the user's own `install` folder."""
+        astarot = (NEW_EXE, "config.json", "downloaded_models/whisper/model.bin")
+        for files in (("notes.txt",), ("photos/1.png",), (".hidden",), astarot):
+            with self.subTest(files=files), tempfile.TemporaryDirectory() as root:
+                install = self._install_with(Path(root), *files)
+                result = self._update_between_folders(Path(root), "old", "new", "work")
+                self.assertEqual((result.status, result.to_version), ("fail", ""))
+                self.assertIn(str(install.resolve()), result.reason)
+                self.assertIn("--work-dir", result.reason)
+                self.assertEqual([(install / name).read_bytes() for name in files], [b"mine"] * len(files))
+
+    def test_such_an_install_folder_is_refused_before_the_old_version_is_downloaded(self):
+        with tempfile.TemporaryDirectory() as root:
+            self._install_with(Path(root), "notes.txt")
+            download = mock.Mock(side_effect=OSError("offline"))
+            result = upgrade.run_upgrade_check(profile=profiles.load("astarot"), work_dir=Path(root) / "work",
+                                               to_path=_make_package_zip(Path(root) / "new.zip", "0.6.1-beta.1"),
+                                               download=download)
+            self.assertIn("did not make", result.reason)
+        download.assert_not_called()
+
+    def test_the_install_folder_of_an_earlier_run_is_cleared(self):
+        def leave_a_file(exe, settings_dir, window_title, **kw):
+            (settings_dir / "left over").write_bytes(b"")
+            return True, True, ""
+
+        def stop(*args, **kw):
+            raise KeyboardInterrupt
+
+        def again(root: Path) -> None:
+            result = upgrade.run_upgrade_check(**options, boot_runner=lambda *a, **kw: (True, True, ""))
+            self.assertEqual(result.status, "pass", result.reason)
+            self.assertFalse((root / "work" / "install" / "left over").exists())
+
+        for ended in ("passed", "stopped before the app was there", "made by version 0.2.0", "empty"):
+            with self.subTest(ended=ended), tempfile.TemporaryDirectory() as root:
+                root = Path(root)
+                options = {"profile": profiles.load("astarot"), "work_dir": root / "work",
+                           "from_path": _make_package_zip(root / "old.zip", "0.6.0"),
+                           "to_path": _make_package_zip(root / "new.zip", "0.6.1-beta.1"),
+                           "version_reader": _fake_version_reader}
+                if ended == "passed":
+                    self.assertTrue(upgrade.run_upgrade_check(**options, boot_runner=leave_a_file).ok)
+                elif ended == "stopped before the app was there":
+                    with mock.patch.object(upgrade, "apply_package_update", stop), self.assertRaises(KeyboardInterrupt):
+                        upgrade.run_upgrade_check(**options)
+                    self._install_with(root, "left over")
+                elif ended == "made by version 0.2.0":  # it left no mark, only the synthetic model
+                    self._install_with(root, "left over", "downloaded_models/e2e-upgrade-sentinel/rev1/model.bin")
+                else:
+                    (root / "work" / "install").mkdir(parents=True)
+                again(root)
+
     def test_local_zip_upgrade_passes_end_to_end(self):
         profile = profiles.load("astarot")
         boots = []

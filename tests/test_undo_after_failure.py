@@ -185,12 +185,12 @@ class UndoAfterFailureTest(unittest.TestCase):
                 self.undo(err)
                 self.assertTrue(self.running)
 
-    def in_use(self):
-        """The settings file cannot be replaced, as when another program has it open on Windows."""
+    def in_use(self, file=None):
+        """The settings file, or this one, cannot be replaced, as when another program has it open on Windows."""
         replace = Path.replace
 
         def refusing(path, target):
-            if Path(target).name == self.file.name:
+            if Path(target).name == (file or self.file).name:
                 raise PermissionError(13, "in use")
             return replace(path, target)
 
@@ -212,14 +212,43 @@ class UndoAfterFailureTest(unittest.TestCase):
                 self.assertEqual((log, self.file.read_text()), (["stop", "start"], "{}"))
                 self.nothing_left()
 
-    def test_a_restore_that_cannot_write_can_be_run_again(self):
+    def keep_areas(self):
+        """What `chaperone apply` leaves: a snapshot of the play areas from before."""
+        kept = self.root / chaperone.SNAPSHOTS / "20261224T000000.json"
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text(json.dumps({"file": str(self.areas), "content": '{"universes": []}'}))
+
+    def test_a_restore_that_cannot_write_starts_steamvr_again_and_can_be_repeated(self):
+        for change, restore, file in ((lambda: _run(SET), ["settings", "restore", "--restart"], self.file),
+                                      (lambda: _run(["view", "open", "--timeout", "0.1"]), ["view", "close"], self.file),
+                                      (lambda: _run(["hmd", "on"]), ["hmd", "off"], self.file),
+                                      (self.keep_areas, ["chaperone", "restore"], self.areas)):
+            for running in (True, False):
+                with self.subTest(restore, running=running):
+                    self.steamvr(False)
+                    change()
+                    before = self.file.read_text()
+                    log = self.steamvr(running)
+                    with self.in_use(file):
+                        self.fails(restore, "in use", str(file))
+                    self.assertEqual((log, self.running), (["stop", "start"] if running else [], running))
+                    self.assertEqual(self.file.read_text(), before)
+                    self.assertEqual(_run(restore)[0], output.OK)
+                    self.assertTrue(self.running)
+                    self.assertEqual((json.loads(self.file.read_text()), chaperone.pending()), ({}, []))
+                    self.nothing_left()
+
+    def test_an_hmd_off_that_puts_back_only_the_settings_says_that_steamvr_stays_stopped(self):
+        self.areas.write_text('{"universes": [{"universeID": "7"}]}')
         self.steamvr(True)
-        self.assertEqual(_run(SET)[0], output.OK)
-        changed = self.file.read_text()
-        with self.in_use():
-            self.fails(["settings", "restore", "--restart"], "in use", str(self.file))
-        self.assertEqual((self.file.read_text(), len(settings.pending())), (changed, 1))
-        self.assertEqual(_run(["settings", "restore", "--restart"])[0], output.OK)
+        self.assertEqual(_run(["hmd", "on"])[0], output.OK)
+        with self.in_use(self.areas):
+            self.fails(["hmd", "off"], "in use", "SteamVR remains stopped", "`sergulath hmd off`")
+        self.assertFalse(self.running)
+        self.assertEqual(json.loads(self.file.read_text()), {})
+        self.assertEqual(_run(["hmd", "off"])[0], output.OK)
+        self.assertTrue(self.running)
+        self.assertEqual(json.loads(self.areas.read_text())["universes"], [{"universeID": "7"}])
         self.nothing_left()
 
     def test_a_snapshot_that_cannot_be_written_is_not_left_half_written(self):

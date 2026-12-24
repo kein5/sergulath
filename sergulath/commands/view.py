@@ -121,9 +121,8 @@ def _close(args) -> int:
         output.note("no `view open` snapshot is pending: nothing to undo (a VR View opened by hand stays open)")
         return output.NOT_MET
     settings.check_restorable(snapshot)  # before SteamVR stops
-    if "vrserver.exe" in steamvr.running_processes():
-        driver.quit_steamvr()
-    undone = settings.restore(snapshot)
+    with settings.steamvr_stopped("vrserver.exe" in steamvr.running_processes()):
+        undone = settings.restore(snapshot)
     lock.unhold(LABEL)
     driver.start_steamvr()
     output.emit({"restored": [c.to_dict() for c in undone], "snapshot": str(snapshot)},

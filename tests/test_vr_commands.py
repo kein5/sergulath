@@ -255,6 +255,7 @@ class ChaperoneTest(unittest.TestCase):
         self.unhold = self.enterContext(mock.patch.object(chaperone.lock, "unhold"))
         self.enterContext(mock.patch.object(steamvr, "running_processes", return_value=["vrserver.exe"]))
         self.enterContext(mock.patch.object(chaperone, "driver"))
+        self.enterContext(mock.patch.object(chaperone.settings, "driver", chaperone.driver))
         self.vr = mock.Mock()
         self.headset = self.vr.VRSystem.return_value.getStringTrackedDeviceProperty
         self.headset.return_value = "null"

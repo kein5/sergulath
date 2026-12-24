@@ -175,8 +175,8 @@ def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: st
 
 @contextmanager
 def steamvr_stopped(running: bool):
-    """Stop SteamVR, if it is `running`, for an `apply`. When that fails without leaving a snapshot, nothing was
-    changed, so SteamVR is started again."""
+    """Stop SteamVR, if it is `running`, to change its files or to put them back. When that fails with the same
+    snapshots pending as before, the settings are as they were, so SteamVR is started again."""
     before = pending()
     try:
         if running:

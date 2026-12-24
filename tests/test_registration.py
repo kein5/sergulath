@@ -129,8 +129,9 @@ class RegistrationTest(unittest.TestCase):
 
     def test_interrupted_off_cannot_be_replayed(self):
         self.assertEqual(_run("hmd on --with-driver".split())[0], 0)
-        self.stop.side_effect = [KeyboardInterrupt, None]
-        self.assertEqual(_run(["hmd", "off"])[0], 4)
+        self.stop.side_effect = [KeyboardInterrupt, None, None]
+        with patch.object(hmd.steamvr, "running_processes", return_value={"vrserver.exe"}):
+            self.assertEqual(_run(["hmd", "off"])[0], 4)
         code, _, err = _run(["hmd", "off"])
         self.assertEqual(code, 4, err)
         self.assertIn("driver remains registered", err)

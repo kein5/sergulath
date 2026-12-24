@@ -143,11 +143,17 @@ def switch_off(*, expected: str = "", deferred: bool = True, remove_driver: bool
         except (OSError, RuntimeError) as exc:
             # A missing or uncertain receipt must not block settings recovery.
             error = exc
-    driver.quit_steamvr()
     undone = []
-    if snapshot:
-        undone = settings.restore(snapshot)
-    universes = [chaperone.restore_universe(p) for p in reversed(chaperone.universe_pending(label=LABEL))]
+    with settings.steamvr_stopped("vrserver.exe" in steamvr.running_processes()):
+        if snapshot:
+            undone = settings.restore(snapshot)
+        try:
+            universes = [chaperone.restore_universe(p) for p in reversed(chaperone.universe_pending(label=LABEL))]
+        except (OSError, RuntimeError) as exc:
+            if not undone:
+                raise
+            raise RuntimeError(f"HMD settings restored, but not the play area ({exc}). SteamVR remains stopped. "
+                               "Run `sergulath hmd off` again") from exc
     # Preserve the original shutdown ordering. Starting with a failed removal
     # would load the driver again, including on a repeated off.
     try:

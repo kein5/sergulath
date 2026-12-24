@@ -97,7 +97,7 @@ class HmdCommandTest(unittest.TestCase):
                     mock.patch.object(settings, "settings_file", lambda: file), \
                     mock.patch.object(chaperone, "chaperone_file", lambda: chap), \
                     mock.patch.object(chaperone, "UNIVERSE_SNAPSHOTS", root / "chaperone"), \
-                    mock.patch.object(hmd.steamvr, "running_processes", return_value=set()), \
+                    mock.patch.object(hmd.steamvr, "running_processes", return_value={"vrserver.exe"}), \
                     mock.patch.object(driver, "quit_steamvr", lambda: calls.append("quit")), \
                     mock.patch.object(driver, "start_steamvr", lambda: calls.append("start")), \
                     mock.patch.object(driver, "register", lambda: calls.append("register")), \

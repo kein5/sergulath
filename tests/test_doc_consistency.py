@@ -1,5 +1,6 @@
 """Compare the public examples and conventions with the real CLI, without SteamVR."""
 
+import argparse
 import contextlib
 import io
 import re
@@ -9,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from sergulath import cli
+from sergulath.commands import COMMANDS
 from sergulath.commands import driver as driver_command
 from sergulath.commands import hmd, view
 from sergulath.core import chaperone, driver, host, settings, steamvr, steamvr_status
@@ -104,6 +106,44 @@ def outline(path):
         elif not code and re.match(r"#+ ", line):
             found.append(line.split()[0])
     return found
+
+
+class HelpTest(unittest.TestCase):
+    """`sergulath COMMAND --help` prints the module's notes and then argparse's own list."""
+
+    def setUp(self):
+        self.actions = []  # (notes, the words that call it, its parser)
+        for command in COMMANDS:
+            parser = argparse.ArgumentParser()
+            command.add_arguments(parser)
+            self._collect(" ".join(command.__doc__.split()), [command.NAME], parser)
+
+    def _collect(self, notes, words, parser):
+        subs = next((a for a in parser._actions if isinstance(a, argparse._SubParsersAction)), None)
+        if subs is None or not subs.required:
+            self.actions.append((notes, words, parser))
+        for name, child in subs.choices.items() if subs else ():
+            self._collect(notes, [*words, name], child)
+
+    def test_the_notes_name_every_action(self):
+        for notes, words, _ in self.actions:
+            with self.subTest(action=" ".join(words)):  # also as `chaperone show | save`
+                self.assertRegex(notes, rf"\b{' '.join(words[:-1])} ?(?:[\w-]+ ?\| ?)*{words[-1]}(?![\w-])")
+
+    def test_the_notes_name_what_an_action_cannot_do_without(self):
+        for notes, words, parser in self.actions:
+            needed = [a for a in parser._actions if a.required and a.option_strings]
+            needed += [a for group in parser._mutually_exclusive_groups if group.required for a in group._group_actions]
+            for option in needed:
+                with self.subTest(action=" ".join(words), option=option.option_strings[-1]):
+                    self.assertRegex(notes, rf"{option.option_strings[-1]}(?![\w-])")
+
+    def test_every_option_and_argument_is_explained(self):
+        for _, words, parser in self.actions:
+            for option in parser._actions:
+                if not isinstance(option, argparse._SubParsersAction):
+                    with self.subTest(action=" ".join(words), option=option.option_strings or option.dest):
+                        self.assertTrue(option.help)
 
 
 class TranslationsTest(unittest.TestCase):

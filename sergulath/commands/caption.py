@@ -8,7 +8,9 @@
       starts the executable in SERGULATH_APP_EXE; without it the command starts nothing and
       exits 2 (the profile's install path may be another build than the one under check).
   caption sample stop
-      Stops the sample and closes the settings window (or leaves the settings page).
+      Stops the sample and closes the settings window (or leaves the settings page), like
+      `app home`. Exits 0 also when no sample was being sent, and 1 when the main page is not
+      reached (the app's UI may be in another language than --lang).
   caption check [--line one|multi] [--save DIR] [--view FILE]
       Reads the caption overlay: shown, not transparent and drawn. With --view, also saves the
       VR View (the caption is in it only while the headset tracks), whose window has to be open
@@ -22,6 +24,7 @@ from pathlib import Path
 from .. import output, profiles
 from ..core import app, host, overlay, png, steamvr, uia, window_capture
 from ..profiles import check
+from .app import HOME_LABELS, home_steps
 
 NAME = "caption"
 HELP = "send the app's sample caption, and check that the caption overlay renders"
@@ -49,7 +52,7 @@ def _sample(args, profile) -> int:
         output.note(f"the profile has no [ui.{args.lang}] labels")
         return output.USAGE
     reads = (("open_settings", "page", "details_prefix", f"tab_{args.line}", "sample_start", "sample_stop")
-             if args.state == "start" else ("sample_stop", "close_settings", "back"))
+             if args.state == "start" else HOME_LABELS)
     problems = check.unusable(profile, "caption-sample", *check.WINDOW_FIELDS,
                               *(f"ui.{args.lang}.{label}" for label in reads), lang=args.lang, line=args.line)
     if problems:
@@ -74,13 +77,21 @@ def _sample(args, profile) -> int:
             uia.Step(labels["sample_stop"], check_only=True),
         ]
     else:
-        steps = [uia.Step(labels["sample_stop"], optional=True, timeout=2)]
-        if labels.get("close_settings"):  # the settings window, 0.7.0-beta.3 and later
-            steps.append(uia.Step(labels["close_settings"], optional=True, timeout=1))
-        steps.append(uia.Step(labels["back"], optional=True, timeout=1))  # the settings page, up to beta.2
+        steps = home_steps(labels, stop_timeout=2)
     result = uia.press(pid, windows, steps)
-    text = ("sample " + ("sending" if args.state == "start" else "stopped")) if result.get("ok") else f"failed: {result}"
-    output.emit({"action": args.state, "line": args.line, **result}, text, args.format)
+    record = {"action": args.state, "line": args.line, **result}
+    if args.state == "start":
+        text = "sample sending" if result.get("ok") else f"failed: {result}"
+    else:
+        found = {step["name"] for step in result.get("steps", []) if step["done"] != "not found"}
+        record["was_sending"] = labels["sample_stop"] in found
+        text = "sample stopped" if record["was_sending"] else "no sample was being sent"
+        if not result.get("ok"):
+            text = f"not back on the main page: {result}"
+            if result.get("steps") and not found:
+                output.note(f"none of the profile's [ui.{args.lang}] labels is in the app's windows: "
+                            "is its UI in another language?")
+    output.emit(record, text, args.format)
     return output.OK if result.get("ok") else output.NOT_MET
 
 

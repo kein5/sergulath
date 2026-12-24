@@ -86,11 +86,14 @@ def add_arguments(parser) -> None:
     output.add_format(typing)
 
 
-def home_steps(labels: dict) -> list:
+HOME_LABELS = ("sample_stop", "close_settings", "back", "open_settings")
+
+
+def home_steps(labels: dict, stop_timeout: float = 0.5) -> list:
     """Back to the main page from wherever a case stopped: every press is optional, then the main
     page's settings button must be there. A settings window (0.7.0-beta.3 and later) is closed;
     on older versions two "back" presses cover a page opened from a page."""
-    steps = [uia.Step(labels["sample_stop"], optional=True, timeout=0.5)]
+    steps = [uia.Step(labels["sample_stop"], optional=True, timeout=stop_timeout)]
     if labels.get("close_settings"):
         steps.append(uia.Step(labels["close_settings"], optional=True, timeout=0.5))
     return steps + [uia.Step(labels["back"], optional=True, timeout=1.5),
@@ -109,8 +112,7 @@ def _fields(args) -> tuple[str, ...]:
     if args.action == "stop":
         return check.PROCESS_FIELDS
     if args.action == "home":  # see home_steps
-        labels = ("sample_stop", "close_settings", "back", "open_settings")
-        return (*check.WINDOW_FIELDS, *(f"ui.{args.lang}.{label}" for label in labels))
+        return (*check.WINDOW_FIELDS, *(f"ui.{args.lang}.{label}" for label in HOME_LABELS))
     return check.WINDOW_FIELDS
 
 

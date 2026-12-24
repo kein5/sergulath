@@ -60,6 +60,7 @@ class AppProfileFieldsTest(unittest.TestCase):
             ("app.other_windows.settings", "[app]\n" + PROCESS + TITLE + "other_windows = {settings = 3}\n" + labels(), window),
             ("ui.en.sample_stop", "[app]\n" + PROCESS + TITLE + labels("sample_stop"), (HOME, START, END)),
             ("ui.en.back", "[app]\n" + PROCESS + TITLE + labels("back"), (HOME, END)),
+            ("ui.en.open_settings", "[app]\n" + PROCESS + TITLE + labels("open_settings"), (HOME, START, END)),
             ("ui.en.tab_one", "[app]\n" + PROCESS + TITLE + labels("tab_one"), (START,)),
             ("ui", 'ui = "en"\n[app]\n' + PROCESS + TITLE, (HOME, START, END)),
         )
@@ -94,7 +95,7 @@ class AppProfileFieldsTest(unittest.TestCase):
             (TYPE, app + TITLE + labels("back"), "press"),
             (HOME, app + TITLE + labels("page", "tab_one", "tab_multi", "sample_start", "details_prefix"), "press"),
             (START, app + TITLE + labels("tab_multi", "back"), "press"),
-            (END, app + TITLE + labels("open_settings", "page", "tab_one", "tab_multi", "sample_start"), "press"),
+            (END, app + TITLE + labels("page", "tab_one", "tab_multi", "sample_start"), "press"),
         ):
             with self.subTest(" ".join(command)):
                 _, _, err = self.run_with(text, command)

@@ -7,6 +7,7 @@ few seconds on its own settings folder and rewrote its config.json.
 
 import contextlib
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -105,6 +106,42 @@ class CaptionSampleExeTest(unittest.TestCase):
         steps = press.call_args.args[2]
         self.assertEqual([s.name for s in steps[-3:]], [labels["tab_multi"], labels["sample_start"], labels["sample_stop"]])
         self.assertTrue(steps[-1].check_only)
+
+    def _stop(self, *shown, options=()):
+        """`caption sample stop` while the app's windows have only these controls of [ui.ja]."""
+        from sergulath import profiles
+
+        labels = profiles.load("astarot")["ui"]["ja"]
+
+        def press(pid, windows, steps):
+            done = [{"name": s.name, "ok": s.optional or s.name in names, "done": "invoke" if s.name in names else "not found"}
+                    for s in steps]
+            return {"ok": all(step["ok"] for step in done), "steps": done}
+
+        names = [labels[key] for key in shown]
+        with mock.patch.object(uia, "require_supported"), mock.patch.object(app_core, "show_main_window", return_value=42), \
+                mock.patch.object(uia, "press", press), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = cli.main(["caption", "sample", "stop", *options])
+        return code, out.getvalue().strip(), err.getvalue()
+
+    def test_stop_says_whether_a_sample_was_being_sent(self):
+        shown = ("close_settings", "open_settings")
+        self.assertEqual(self._stop("sample_stop", *shown), (output.OK, "sample stopped", ""))
+        self.assertEqual(self._stop(*shown), (output.OK, "no sample was being sent", ""))
+        for keys, sending in ((("sample_stop", *shown), True), (shown, False)):
+            code, out, _ = self._stop(*keys, options=("--format", "json"))
+            self.assertEqual((code, json.loads(out)["was_sending"]), (output.OK, sending))
+
+    def test_stop_fails_when_the_main_page_is_not_reached(self):
+        """In another UI language no control is found, and the sample may still be sent."""
+        code, out, err = self._stop()
+        self.assertEqual(code, output.NOT_MET)
+        self.assertNotIn("stopped", out)
+        self.assertIn("[ui.ja]", err)
+        code, out, err = self._stop("sample_stop")
+        self.assertEqual((code, err), (output.NOT_MET, ""))
+        self.assertIn("not back on the main page", out)
 
     def _assert_no_labels(self, options, lang):
         for state in ("start", "stop"):

@@ -81,7 +81,8 @@ class FrameTransferTest(unittest.TestCase):
         self.failed = subprocess.CompletedProcess(["ssh"], 1, "", "offline\n")
 
     def test_copies_only_saved_images_and_marks_a_failed_copy(self):
-        records = [{"remote_file": "/tmp/probe/a.png"}, {"found": False}, {"remote_file": "/tmp/probe/b.png"}]
+        records = [{"key": "a", "remote_file": "/tmp/probe/1.png"}, {"key": "missing", "found": False},
+                   {"key": "b", "remote_file": "/tmp/probe/3.png"}]
         self.remote.side_effect = [_ok("/tmp/probe\n"), _ok("banner\n" + "\n".join(map(json.dumps, records))),
                                    _ok(""), self.failed, _ok("")]
         first, missing, last = frame.overlay_states(self.target, ["a", "missing", "b"], self.folder)
@@ -90,7 +91,7 @@ class FrameTransferTest(unittest.TestCase):
         self.assertIsNone(last["file"])
         calls = self.remote.call_args_list
         self.assertIn("SERGULATH_SAVE_DIR=/tmp/probe", calls[1].args[0][-1])
-        self.assertEqual(calls[2].args[0], self.target.ssh_base("scp") + ["tester@headset:/tmp/probe/a.png", first["file"]])
+        self.assertEqual(calls[2].args[0], self.target.ssh_base("scp") + ["tester@headset:/tmp/probe/1.png", first["file"]])
         self.assertEqual(calls[-1].args[0][-1], "rm -rf /tmp/probe")
 
     def test_failed_mktemp_stops_before_probe(self):
@@ -208,6 +209,13 @@ class FrameIncompleteTest(unittest.TestCase):
         self.remote.side_effect = [_ok("/tmp/probe\n"), self.answer({"key": "a", "found": False, "error": 10}), _ok("")]
         code, records, err = self.overlays("a", save=True)
         self.assertEqual((code, len(records), err), (output.NOT_MET, 1, ""))
+
+    def test_an_image_is_copied_into_the_folder_whatever_its_key(self):
+        state = {**self.state("../app:main", True), "remote_file": "/tmp/probe/1.png"}
+        self.remote.side_effect = [_ok("/tmp/probe\n"), self.answer(state), _ok(""), _ok("")]
+        code, (record,), err = self.overlays("../app:main", save=True)
+        self.assertEqual((code, err, record["file"]), (output.OK, "", str(self.folder / "..%2Fapp%3Amain.png")))
+        self.assertEqual(self.remote.call_args_list[2].args[0][-1], record["file"])
 
     def test_one_saved_image_is_enough(self):
         self.remote.side_effect = [_ok("/tmp/probe\n"), self.answer(self.state("a", True), self.state("b")), _ok(""), _ok("")]

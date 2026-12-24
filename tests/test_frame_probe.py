@@ -16,7 +16,8 @@ from unittest import mock
 class ProbeTest(unittest.TestCase):
     def setUp(self):
         root = self.enterContext(tempfile.TemporaryDirectory())
-        self.root = Path(root)
+        self.root = Path(root) / "private"
+        self.root.mkdir()
         self.lib = self.enterContext(mock.patch.object(ctypes, "CDLL")).return_value
         # Keep calls in Python, including writes through byref() output arguments.
         table = {0: self.find, 7: self.image, 17: self.alpha, 45: lambda handle: True}
@@ -83,6 +84,14 @@ class ProbeTest(unittest.TestCase):
         png = Path(drawn["remote_file"]).read_bytes()
         self.assertEqual(zlib.decompress(png[png.index(b"IDAT") + 4:]), b"\0\1\2\3\1" + bytes(4))
         self.lib.VR_ShutdownInternal.assert_called_once_with()
+
+    def test_an_image_stays_in_the_temporary_folder_whatever_its_key(self):
+        """That folder is removed afterwards: a file outside it would stay on the headset."""
+        ctypes.cast.return_value[0] = lambda key, handle: setattr(handle._obj, "value", 1) or 0  # every key is there
+        records = self.probe("../outside,app:main,app/main")
+        self.assertEqual([rec["drawn_px"] for rec in records], [1, 1, 1])
+        self.assertEqual(sorted(Path(rec["remote_file"]) for rec in records), sorted(self.root.iterdir()))
+        self.assertEqual(len(set(rec["remote_file"] for rec in records)), 3)
 
     def test_missing_texture_and_oversized_images_skip_pixel_reads(self):
         missing, texture, huge = self.probe("missing,3,4")

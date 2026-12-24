@@ -35,7 +35,10 @@ def read_server_frame(sock):
     def exact(n):
         data = b""
         while len(data) < n:
-            data += sock.recv(n - len(data))
+            chunk = sock.recv(n - len(data))
+            if not chunk:
+                raise ConnectionError("the server closed the connection")
+            data += chunk
         return data
     b0, b1 = exact(2)
     n = b1 & 0x7F
@@ -80,6 +83,57 @@ class FakeAsrTest(unittest.TestCase):
             sock.close()
         finally:
             server.stop()
+
+
+class ClientMessageTest(unittest.TestCase):
+    """A message that the server cannot use costs the app neither its session nor the reason."""
+
+    SETUP = {"type": "session.update", "session": {"audio": {"input": {"language": "ja"}}}}
+
+    def _answers(self, *messages) -> tuple[list[dict], list[str]]:
+        """What a session answers to the messages, up to the first caption, and the server's log."""
+        log = []
+        server = FakeSpeechServer(Script(["one"], [], every_s=0), log=log.append)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.stop)
+        with socket.create_connection(("127.0.0.1", server.port), timeout=5) as sock:
+            sock.sendall(b"GET /v1/realtime HTTP/1.1\r\nSec-WebSocket-Key: a\r\n\r\n")
+            head = b""
+            while b"\r\n\r\n" not in head:
+                head += sock.recv(1)
+            for message in messages:
+                sock.sendall(client_frame(message if isinstance(message, bytes) else json.dumps(message).encode()))
+            answers = []
+            while not answers or not answers[-1]["type"].endswith(".completed"):
+                answers.append(read_server_frame(sock))
+        return answers, log
+
+    def test_a_message_that_cannot_be_read_is_named_and_the_session_goes_on(self):
+        for message, reason in (
+            (b'{"type":', "Expecting value"), (b"\xff", "decode"), ([1], "not a JSON object"), ("hello", "not a JSON object"),
+            ({"type": "session.update", "session": "x"}, "session is not"),
+            ({"type": "session.update", "session": {"audio": [1]}}, "audio is not"),
+            ({"type": "session.update", "session": {"audio": {"input": 7}}}, "input is not"),
+        ):
+            with self.subTest(message=message):
+                answers, log = self._answers(message, self.SETUP)
+                self.assertEqual([a["type"] for a in answers][:2], ["session.created", "session.updated"])
+                self.assertEqual(answers[1]["session"], {"audio": {"input": {"language": "ja", "diarization": None}}})
+                line, = [entry for entry in log if "cannot read" in entry]
+                self.assertIn(reason, line)
+
+    def test_a_null_stands_for_a_part_that_is_left_out(self):
+        for session in (None, {"audio": None}, {"audio": {"input": None}}):
+            with self.subTest(session=session):
+                answers, log = self._answers({"type": "session.update", "session": session})
+                self.assertEqual(answers[1]["session"], {"audio": {"input": {"diarization": None}}})
+                self.assertFalse([entry for entry in log if "cannot read" in entry])
+
+    def test_a_type_without_an_answer_is_named_once_and_audio_never(self):
+        audio = {"type": "input_audio_buffer.append", "audio": "AAAA"}
+        _, log = self._answers(audio, {"type": "session.updaet"}, {"type": "session.updaet"}, {}, self.SETUP)
+        self.assertEqual([entry for entry in log if "no answer" in entry],
+                         ["no answer to a message of the type 'session.updaet'", "no answer to a message of the type None"])
 
 
 class FramingTest(unittest.TestCase):

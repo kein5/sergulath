@@ -40,9 +40,11 @@ counts selected, planned, skipped, manual and unsupported cases. A plan exits 0 
 (including zero planned), 2 for bad input or unknown IDs and 4 for internal failures.
 Only `run` accepts `--record` and `--strict-cleanup`.
 
-With `--record DIR`, the runner saves the exit code, stdout and stderr of each completed
-command in `DIR/<n>-<command>.log`, including nonzero exits. If a command times out or
-cannot start, the step returns before calling the recorder, so it creates no command log.
+With `--record DIR`, the runner saves the exit code, stdout and stderr of each command in
+`DIR/<n>-<command>.log`, including nonzero exits. The log of a command that times out says
+`timed out` and holds what it printed until then, on Linux also while it undid what it did. On
+Windows that is not known while a program that the command started keeps the output open, and
+the log says so. A command that cannot start creates no log.
 Use a fresh directory for each run, including when repeating the example above. Numbering
 restarts at 001. The runner overwrites matching filenames and leaves other old logs in place.
 

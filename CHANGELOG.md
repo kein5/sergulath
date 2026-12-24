@@ -7,6 +7,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 ### Changed
 
 - `audio check` refuses to listen for less time than `--min-active` (exit 2) unless a command follows `--`. It answered silence whatever was playing, so `--expect silence` passed.
+- `suite run --record` also keeps a log of a command whose time is up, with what it printed until then. It kept none, so the record had nothing on the steps that hang.
 - `--help` names every action, every option that a command needs, and what each option and argument is for. `watch summary`, `profiles check` and `controller pose --show` were missing from the notes of their commands, and 14 options and arguments had no explanation.
 - `soak` ended by Ctrl+C prints a summary of the samples taken so far, marked `interrupted`. It still exits 4 and never passes. A run of 30 minutes stopped after 25 said nothing about its memory or its overlays.
 

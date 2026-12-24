@@ -29,9 +29,10 @@ sergulath suite plan --cases suites/astarot-e2e.toml --only E25 --slow
 sergulath suite run  --cases suites/astarot-e2e.toml --only E25 --slow
 ```
 
-The first plan skips E25 and warns on stderr. **Even with zero planned cases**, a matching
-run would still stop and restart ASTAROT during suite setup and teardown. Adding `--slow`
-includes the `soak` phase. Only the last command actually starts the 30-minute test.
+The first plan skips E25 and says on stderr that no case will run. A matching run would leave out
+suite setup and teardown too, so ASTAROT stays as it is, and would exit 1, because it tests
+nothing. Adding `--slow` includes the `soak` phase. Only the last command actually starts the
+30-minute test.
 
 With no filters, 20 of 26 cases are planned, three are skipped as slow, one is manual and
 two are unsupported. E26 is planned because its availability is decided at run time.
@@ -114,7 +115,8 @@ the first matching rule wins:
 
 1. With `--strict-cleanup`, any failed reset, phase teardown or suite teardown gives **4**,
    even if every case passed or a case failed.
-2. Any case marked `fail` or `error` gives **1**.
+2. Any case marked `fail` or `error` gives **1**. So does a run without a case to run, where each
+   selected one is slow without `--slow`, manual or marked `unsupported` in the case file.
 3. Otherwise the run exits **0**.
 
 Without the flag, cleanup failures are still reported and do not affect the exit code.

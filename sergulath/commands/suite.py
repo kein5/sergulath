@@ -6,7 +6,8 @@
                                      with no planned cases. Reset is conditional on failure.
   suite run --cases FILE [--only ID ...] [--slow] [--record DIR] [--strict-cleanup]
                                      Run setup, the cases in order, then teardown (always, also
-                                     after a failure or an interruption). One line per case, then
+                                     after a failure or an interruption). When no case will run,
+                                     setup and teardown do not either. One line per case, then
                                      a summary. With --record, the runner saves command
                                      output to DIR/<n>-<command>.log even on nonzero exit.
                                      Timeouts and launch failures produce no command log.
@@ -15,8 +16,9 @@ Statuses: pass; fail (a step's exit code or JSON did not match); error (a setup 
 case could not run); unsupported (no means yet, with the reason); manual (needs a person, with
 the reason); skipped (a long case, without --slow). Only fail and error count as failures.
 
-Exit codes: 0 no failure and no error; 1 a case failed or errored; 2 a bad case file;
-4 the runner itself failed or --strict-cleanup detected a failed reset or teardown (overrides 1).
+Exit codes: 0 no failure and no error; 1 a case failed or errored, or no case was run; 2 a bad
+case file; 4 the runner itself failed or --strict-cleanup detected a failed reset or teardown
+(overrides 1).
 The file format is in sergulath/core/suite.py and the bundled
 suites are in suites/.
 """
@@ -147,7 +149,8 @@ def _plan(suite: core.Suite, args) -> int:
             name = f"{command} {action}" if action else command
             emit(row, f"{label:<11} {phase or scope:<10} {name}")
 
-    operations("setup", suite.setup)
+    if not core.idle(cases):
+        operations("setup", suite.setup)
     active = ""
     for item in cases:
         case = item.case
@@ -165,10 +168,11 @@ def _plan(suite: core.Suite, args) -> int:
               "state": item.state, "reason": item.reason}, text)
     if active:
         operations("teardown", suite.phases[active].teardown, active)
-    operations("teardown", suite.teardown)
-    operations("reset", suite.reset)
-    if not counts[core.PLANNED] and (suite.setup or suite.teardown):
-        output.note("no cases planned, but suite run still performs suite setup or teardown")
+    if core.idle(cases):
+        output.note("no case will run, so suite run would leave out setup and teardown too, and exit 1")
+    else:
+        operations("teardown", suite.teardown)
+        operations("reset", suite.reset)
     totals = ", ".join(f"{count} {state}" for state, count in counts.items())
     emit({"source": "summary", "selected": len(cases), **counts},
          f"{totals} (of {len(cases)} selected)")
@@ -205,7 +209,8 @@ def run(args) -> int:
         output.note(f"unknown case ids: {', '.join(unknown)}")
         return output.USAGE
 
-    mistakes = list(refused(suite, core.select(suite, args.only, args.slow)))
+    selected = core.select(suite, args.only, args.slow)
+    mistakes = list(refused(suite, selected))
     for where, argv, why in mistakes:
         if args.action == "plan":  # it shows no arguments
             why = f"`{' '.join(dict.fromkeys(('sergulath', _operation(argv)[0])))}` does not take these arguments"
@@ -230,6 +235,8 @@ def run(args) -> int:
     totals = core.summary(results)
     if problem:
         output.note(problem)
+    if core.idle(selected):
+        output.note("no case was run, and neither were setup and teardown")
     cleanup_text = f", cleanup errors: {len(cleanup_errors)}" if cleanup_errors else ""
     output.emit({"source": "summary", "suite": suite.name, **totals, "problem": problem or None,
                  "cleanup_errors": cleanup_errors},
@@ -238,4 +245,4 @@ def run(args) -> int:
                 f"(of {totals['cases']}){cleanup_text}", args.format)
     if args.strict_cleanup and cleanup_errors:
         return output.FAILED
-    return output.NOT_MET if totals["fail"] or totals["error"] else output.OK
+    return output.NOT_MET if totals["fail"] or totals["error"] or core.idle(selected) else output.OK

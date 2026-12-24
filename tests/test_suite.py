@@ -1012,19 +1012,18 @@ class SuitePlanTest(unittest.TestCase):
                     self.assertEqual(code, output.USAGE)
                     self.assertEqual(out, "")
 
-    def test_soak_needs_slow_but_suite_commands_do_not(self):
+    def test_soak_needs_slow(self):
         rows, err = self.plan("--only", "E25")
-        self.assertIn("no cases planned", err)
-        self.assertEqual([r["source"] for r in rows],
-                         ["setup", "setup", "case", "teardown", "teardown", "reset", "summary"])
-        self.assertEqual(rows[0], {"source": "setup", "scope": "suite", "phase": None,
-                                   "command": "app", "action": "stop"})
-        self.assertEqual(rows[2]["state"], "skipped")
-        self.assertIn("--slow", rows[2]["reason"])
-        self.assertTrue(rows[-2]["conditional"])
+        self.assertIn("no case will run", err)
+        self.assertEqual([r["source"] for r in rows], ["case", "summary"])
+        self.assertEqual(rows[0]["state"], "skipped")
+        self.assertIn("--slow", rows[0]["reason"])
         self.assertEqual(rows[-1]["planned"], 0)
         rows, err = self.plan("--only", "E25", "--slow")
         self.assertEqual(err, "")
+        self.assertEqual(rows[0], {"source": "setup", "scope": "suite", "phase": None,
+                                   "command": "app", "action": "stop"})
+        self.assertTrue(rows[-2]["conditional"])
         self.assertEqual([(r["source"], r.get("action")) for r in rows if r.get("phase") == "soak"],
                          [("setup", "sample start"), ("case", None), ("teardown", "sample stop")])
         self.assertEqual(rows[-1]["planned"], 1)
@@ -1107,6 +1106,10 @@ steps = [{{run = ["example"]}}]
             path = Path(root) / "paths.toml"
             path.write_text(r"""[suite]
 setup = [['bin/tools\check', 'private']]
+[[case]]
+id = "R"
+title = "one that runs"
+steps = [{ run = ["true"] }]
 """, encoding="utf-8")
             code, out, _ = _run(["suite", "plan", "--cases", str(path), "--format", "json"])
             self.assertEqual(code, output.OK)
@@ -1140,10 +1143,14 @@ setup = [["tool\nteardown\u001b[2J", "private"]]
 id = "A\rB"
 title = "example"
 manual = "手動\u2028check"
+[[case]]
+id = "R"
+title = "one that runs"
+steps = [{ run = ["true"] }]
 """, encoding="utf-8")
             code, out, _ = _run(["suite", "plan", "--cases", str(path)])
             self.assertEqual(code, output.OK)
-            self.assertEqual(len(out.splitlines()), 3)
+            self.assertEqual(len(out.splitlines()), 4)
             self.assertIn(r"tool\nteardown\x1b[2J", out)
             self.assertIn(r"A\rB", out)
             self.assertIn(r"手動\u2028check", out)
@@ -1159,10 +1166,14 @@ setup = [["tool\u0085a\u2028b\u2029c"]]
 id = "A"
 title = "example"
 manual = "手動\u2028check"
+[[case]]
+id = "R"
+title = "one that runs"
+steps = [{ run = ["true"] }]
 """, encoding="utf-8")
             code, out, _ = _run(["suite", "plan", "--cases", str(path), "--format", "json"])
             self.assertEqual(code, output.OK)
-            self.assertEqual(len(out.splitlines()), 3)
+            self.assertEqual(len(out.splitlines()), 4)
             self.assertTrue(suite.json_matches(out, {"source": "setup", "command": "tool\x85a\u2028b\u2029c"}))
             self.assertTrue(suite.json_matches(out, {"source": "case", "reason": "手動\u2028check"}))
 
@@ -1190,6 +1201,10 @@ json = {value}
 setup = [["sergulath", "app", "--profile", "private.toml", "stop"]]
 teardown = [["sergulath", "app", "--profile=private.toml", "start"]]
 reset = [["sergulath", "app", "--help"]]
+[[case]]
+id = "R"
+title = "one that runs"
+steps = [{ run = ["true"] }]
 """, encoding="utf-8")
             for fmt in ("json", "text"):
                 code, out, err = _run(["suite", "plan", "--cases", str(path), "--format", fmt])
@@ -1198,7 +1213,7 @@ reset = [["sergulath", "app", "--help"]]
                 self.assertNotIn("usage:", out + err)
                 if fmt == "json":
                     rows = [json.loads(line) for line in out.splitlines()]
-                    self.assertEqual([r["action"] for r in rows[:-1]], ["stop", "start", None])
+                    self.assertEqual([r["action"] for r in rows if "action" in r], ["stop", "start", None])
                 else:
                     self.assertIn("app stop", out)
                     self.assertIn("app start", out)

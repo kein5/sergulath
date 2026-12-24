@@ -67,20 +67,48 @@ class RefusedCommandTest(unittest.TestCase):
         self.assertNotIn("secret", err)
 
     def test_what_may_be_meant_or_does_not_run_is_let_through(self):
+        good = case("B", step(["sergulath", "profiles"]))
         for name, text, options in (
                 ("exit 2 is wanted", case("A", step(TYPO, ", exit = [2]")), ()),
                 ("help", case("A", step(["sergulath", "overlay", "--help"])), ()),
                 ("a program that setup may make", case("A", step(["made-by-setup"], ", exit = [0]")), ()),
-                ("manual", case("A", step(TYPO), manual="needs a person"), ()),
-                ("unsupported", case("A", step(TYPO), unsupported="no such command yet"), ()),
-                ("long", case("A", step(TYPO), slow=True), ()),
-                ("not selected", case("A", step(TYPO)) + case("B", step(["sergulath", "profiles"])), ("--only", "B"))):
+                ("manual", case("A", step(TYPO), manual="needs a person") + good, ()),
+                ("unsupported", case("A", step(TYPO), unsupported="no such command yet") + good, ()),
+                ("long", case("A", step(TYPO), slow=True) + good, ()),
+                ("not selected", case("A", step(TYPO)) + good, ("--only", "B"))):
             with self.subTest(name):
                 self.assertEqual(self.suite("plan", text, options=options)[0], output.OK)
                 self.changed.unlink(missing_ok=True)
                 _, _, err = self.suite("run", text, options=options)
                 self.assertNotIn("bad case file", err)
                 self.assertTrue(self.changed.exists())
+
+    def test_a_run_changes_nothing_when_no_case_will_run(self):
+        good = step(["sergulath", "profiles"])
+        idle = [case("L", good, slow=True), case("M", good, manual="needs a person"), case("U", good, unsupported="no means yet")]
+        for name, cases, options, runs in (
+                ("nothing that runs", idle, (), False), ("one long case", [*idle, case("G", good)], ("--only", "L"), False),
+                ("no cases", [], (), False), ("the long case is asked for", idle, ("--only", "L", "--slow"), True),
+                ("one that runs is among them", [*idle, case("G", good)], (), True)):
+            with self.subTest(name):
+                self.changed.unlink(missing_ok=True)
+                code, out, err = self.suite("run", *cases, options=(*options, "--format", "json"),
+                                            head=f"teardown = [{json.dumps(self.setup_hook)}]")
+                self.assertEqual((code, self.changed.exists()), (output.OK if runs else output.NOT_MET, runs))
+                self.assertEqual(json.loads(out.splitlines()[-1])["pass"], int(runs))
+                self.assertEqual("no case was run" in err, not runs)
+                self.assertEqual(len(out.splitlines()) - 1, 1 if options else len(cases))
+                code, out, err = self.suite("plan", *cases, options=(*options, "--format", "json"))
+                self.assertEqual(code, output.OK)
+                self.assertEqual('"source": "setup"' in out, runs)
+                self.assertEqual("no case will run" in err, not runs)
+                self.assertEqual("exit 1" in err, not runs)
+
+    def test_a_case_that_found_the_feature_missing_was_run(self):
+        lacking = step([sys.executable, "-c", "print('{\"status\": \"unsupported\", \"unsupported_on\": \"this system\"}'); raise SystemExit(1)"])
+        code, out, err = self.suite("run", case("G", lacking), options=("--format", "json"))
+        self.assertEqual((code, json.loads(out.splitlines()[-1])["unsupported"]), (output.OK, 1))
+        self.assertNotIn("no case was run", err)
 
     def test_the_list_still_shows_the_cases(self):
         self.assertEqual(self.suite("list", case("B", step(TYPO)))[0], output.OK)

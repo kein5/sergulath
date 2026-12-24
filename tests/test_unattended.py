@@ -153,6 +153,21 @@ class LogsTest(unittest.TestCase):
         ], "app")
         self.assertEqual([line.text for line in lines], ["first 2026-02-30 00:00:00,000 UTC invalid day", "last"])
 
+    def test_an_app_may_write_any_iso_time_with_its_zone(self):
+        for written, microsecond in (("2026-12-25T10:00:00.123456Z", 123456), ("2026-12-25T10:00:00.123456789Z", 123456),
+                                     ("2026-12-25T10:00:00Z", 0), ("2026-12-25 10:00:00 UTC", 0), ("2026-12-25 10:00:00.5 UTC", 500000),
+                                     ("2026-12-25T19:00:00.123+09:00", 123000), ("2026-12-25 05:00:00,123 -0500", 123000)):
+            with self.subTest(written):
+                [line] = logs.parse([f"{written}  INFO app: started", "  at main"], "app")
+                self.assertEqual(line.when, datetime(2026, 12, 25, 10, 0, 0, microsecond, timezone.utc))
+                self.assertEqual(line.text, "INFO app: started at main")
+
+    def test_a_time_without_its_zone_is_no_time(self):
+        for written in ("2026-12-25 10:00:00,123 - app", "2026-12-25T10:00:00.123", "2026-12-25 10:00:00 UTCX", "2026-12-25 10:00:00Zone",
+                        "2026-12-25T25:00:00Z", "2026-12-25T10:00:00+99:00"):
+            with self.subTest(written):
+                self.assertEqual(logs.parse([f"{written} started"], "app"), [])
+
     def test_steamvr_microsecond_and_whole_second_timestamps_parse(self):
         lines = logs.parse([
             "Thu Nov 26 2026 13:35:25.844112 [Info] - vrserver 2.18.2 startup with PID=2264, arch=linuxarm64",
@@ -250,6 +265,30 @@ class LogsDaylightSavingTest(unittest.TestCase):
             lines = logs._read(Path(folder, "vrserver.txt"), None, "vrserver")
         self.assertEqual([line.when.isoformat()[11:] for line in lines],
                          ["01:20:00-04:00", "01:50:00-04:00", "01:10:00-05:00", "02:10:00-05:00"])
+
+
+class UnreadableTimesTest(unittest.TestCase):
+    def logs(self, text, *options):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        log, profile = folder / "app.log", folder / "app.toml"
+        log.write_text(text, encoding="utf-8")
+        profile.write_text(f"[app]\nlog = {json.dumps(str(log))}\n", encoding="utf-8")
+        return *_run(["logs", "--profile", str(profile), "--source", "app", *options]), str(log)
+
+    def test_a_log_of_which_no_line_can_be_placed_is_named(self):
+        for text in ("2026-12-25 10:00:00,123 - app - INFO - started\n", "started\nready\n"):
+            for options in ((), ("--minutes", "0")):
+                with self.subTest(text=text, options=options):
+                    code, out, err, log = self.logs(text, *options)
+                    self.assertEqual((code, out), (output.NOT_MET, ""))
+                    self.assertIn(log, err)
+                    self.assertIn("2026-12-25T10:00:00.123Z", err)
+
+    def test_a_log_that_says_nothing_or_is_only_old_is_not(self):
+        for text in ("", "\n\n", "2020-01-01T00:00:00Z started\n  at main\n"):
+            with self.subTest(text):
+                code, out, err, _ = self.logs(text)
+                self.assertEqual((code, out, err), (output.NOT_MET, "", ""))
 
 
 class LogCommandTest(unittest.TestCase):

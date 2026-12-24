@@ -52,7 +52,7 @@ import time
 import tomllib
 import uuid
 from contextlib import suppress
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
 from . import chaperone, driver, host, settings
@@ -435,6 +435,11 @@ def select(suite: Suite, only: list[str] | None, slow: bool) -> list[PlannedCase
     return [_classify(c, slow) for c in suite.cases if not only or c.id in only]
 
 
+def idle(cases: list[PlannedCase]) -> bool:
+    """No case will run, so there is nothing to set up either."""
+    return not any(item.state == PLANNED for item in cases)
+
+
 def run_case(case: Case, log=None, slow: bool = False) -> CaseResult:
     return _run_selected(_classify(case, slow), lambda step: run_step(step, log))
 
@@ -471,10 +476,13 @@ def run_suite(suite: Suite, only: list[str] | None = None, on_result=None, log=N
               slow: bool = False, *, cleanup_errors: list[dict] | None = None) -> tuple[list[CaseResult], str]:
     """Run the suite's setup, the cases in file order, then its teardown (always).
 
-    Cases of a phase run inside that phase's setup and teardown; consecutive cases of the same
-    phase share one. A failed setup marks its cases as errors and skips them. Returns the results
-    and all problems ("" when none). If supplied, cleanup_errors collects failed resets and teardowns."""
+    When no case will run, neither do setup and teardown. Cases of a phase run inside that phase's
+    setup and teardown; consecutive cases of the same phase share one. A failed setup marks its cases
+    as errors and skips them. Returns the results and all problems ("" when none). If supplied,
+    cleanup_errors collects failed resets and teardowns."""
     cases = select(suite, only, slow)
+    if idle(cases):
+        suite = replace(suite, setup=[], teardown=[])
     results: list[CaseResult] = []
     problems: list[str] = []
 

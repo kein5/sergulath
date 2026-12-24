@@ -29,8 +29,8 @@ sergulath suite plan --cases suites/astarot-e2e.toml --only E25 --slow
 sergulath suite run  --cases suites/astarot-e2e.toml --only E25 --slow
 ```
 
-The first plan skips E25 and warns on stderr. **Even with zero planned cases**, a matching
-run would still stop and restart ASTAROT during suite setup and teardown. Adding `--slow`
+The first plan skips E25 and says on stderr that no case will run. A matching run would leave out
+suite setup and teardown too, so ASTAROT stays as it is, and would exit 0. Adding `--slow`
 includes the `soak` phase. Only the last command actually starts the 30-minute test.
 
 With no filters, 21 of 26 cases are planned, three are skipped as slow, one is manual and

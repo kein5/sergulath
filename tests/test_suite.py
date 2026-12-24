@@ -597,6 +597,44 @@ class OverdueStepTest(unittest.TestCase):
         self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
 
 
+class HeldOutputTest(unittest.TestCase):
+    """Real processes: a step whose time is up has started a program that keeps the step's output open."""
+
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.cases, self.pid = root / "cases.toml", root / "pid"
+        # The program ends by itself, so that waiting for it fails a test and does not hang it.
+        self.step = [sys.executable, "-c", "import subprocess, sys, time\n"
+                     "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(18)'])\n"
+                     f"open({str(self.pid)!r}, 'w').write(str(p.pid)); time.sleep(60)"]
+        self.addCleanup(self.end_program)
+
+    def end_program(self):
+        with contextlib.suppress(OSError):
+            os.kill(int(self.pid.read_text()), signal.SIGTERM)
+
+    def test_the_step_does_not_wait_for_that_program(self):
+        with mock.patch.multiple(host, WINDOWS=True, LINUX=False):  # Linux ends the program, and would not show it
+            result = suite.run_step(suite.Step(run=self.step, timeout=3.0))
+        self.assertEqual((result.ok, result.why), (False, "timed out after 3 s"))
+        self.assertTrue(self.pid.exists())
+        self.assertLess(result.seconds, 12)
+
+    def test_the_suite_goes_on_and_ends_with_its_own_exit_code(self):
+        ok = [sys.executable, "-c", ""]
+        self.cases.write_text("".join(f'[[case]]\nid = "{name}"\ntitle = "{name}"\nsteps = [{{ run = {json.dumps(run)}, timeout = 3 }}]\n'
+                                      for name, run in (("H-1", self.step), ("H-2", ok))), encoding="utf-8")
+        started = time.monotonic()
+        done = subprocess.run([sys.executable, "-m", "sergulath", "suite", "run", "--cases", str(self.cases), "--format", "json"],
+                              capture_output=True, text=True, encoding="utf-8", timeout=120)
+        seconds = time.monotonic() - started
+        self.assertEqual(done.returncode, output.NOT_MET, done.stderr)
+        self.assertTrue(self.pid.exists())
+        ended = [(r["id"], r["status"]) for r in map(json.loads, done.stdout.splitlines()) if r["source"] == "case"]
+        self.assertEqual(ended, [("H-1", suite.FAIL), ("H-2", suite.PASS)])
+        self.assertLess(seconds, 15)
+
+
 class PhaseTest(unittest.TestCase):
     def test_a_phase_wraps_its_cases_once_and_tears_down_after_a_failure(self):
         with tempfile.TemporaryDirectory() as root:

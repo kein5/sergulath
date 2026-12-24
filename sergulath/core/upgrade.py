@@ -1014,7 +1014,7 @@ def run_upgrade_check(
         elif not allow_same_version:
             problems.append(f"{unread}, so a change from {actual_old} is not confirmed "
                             "(pass --allow-same-version to permit this)")
-    elif expect_version and actual_new != expect_version:
+    elif expect_version and actual_new.removeprefix("v") != expect_version.removeprefix("v"):  # a tag has the "v"
         problems.append(f"updated version is {actual_new}, expected {expect_version}")
     elif not allow_same_version and actual_new == actual_old:
         problems.append(f"version stayed at {actual_new} (pass --allow-same-version to permit same-version checks)")

@@ -91,7 +91,20 @@ def add_arguments(parser) -> None:
     output.add_format(back)
 
 
+def _no_from_version(args) -> bool:
+    if args.from_version is None:
+        return False
+    try:
+        core.parse_semver(args.from_version)
+    except ValueError:
+        output.note(f"--from-version must be a version such as 0.6.0, not {args.from_version!r}")
+        return True
+    return False
+
+
 def _run_channel(args, profile: dict) -> int:
+    if _no_from_version(args):
+        return output.USAGE
     up_info = profile.get("upgrade", {})
     from_ver = args.from_version or up_info.get("base_version", "0.6.0")
     manifest_url = up_info.get(f"{args.channel}_manifest", "")
@@ -136,6 +149,11 @@ def _run_check(args, profile: dict) -> int:
         output.note("--method installer is the Windows installer (setup.exe); on Linux the update is the tar.gz")
         return output.USAGE
     if _no_work_dir(args):
+        return output.USAGE
+    if _no_from_version(args):
+        return output.USAGE
+    if args.expect_version is not None and not args.expect_version.strip():
+        output.note("--expect-version must not be blank")
         return output.USAGE
     if not math.isfinite(args.boot_wait) or args.boot_wait < 0:
         output.note("--boot-wait must be finite and >= 0")

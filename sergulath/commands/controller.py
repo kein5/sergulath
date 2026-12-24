@@ -51,8 +51,10 @@ def add_arguments(parser) -> None:
     where.add_argument("--show", metavar="KEY",
                        help="hold the controller so the overlay that follows it (such as a wrist launcher) sits "
                             "in front of the headset, facing it")
-    pose.add_argument("--distance", type=float, default=0.45, help="with --show: metres from the head (default 0.45)")
-    pose.add_argument("--below", type=float, default=0.10, help="with --show: metres below eye level (default 0.10)")
+    pose.add_argument("--distance", type=float, default=0.45,
+                      help="with --show: metres in front of the head, finite and positive (default 0.45)")
+    pose.add_argument("--below", type=float, default=0.10,
+                      help="with --show: metres below eye level, negative for above it (default 0.10)")
     turn = pose.add_mutually_exclusive_group()
     turn.add_argument("--look-at", nargs=3, type=float, metavar=("X", "Y", "Z"),
                       help="with --position: point its -z at this point")
@@ -208,6 +210,9 @@ def run(args) -> int:
         if values and not all(math.isfinite(x) for x in values):
             output.note(f"{option} must be finite")
             return output.USAGE
+    if args.show and args.distance <= 0:
+        output.note("--distance must be finite and positive")
+        return output.USAGE
     if args.rotation and not 0 < math.hypot(*args.rotation) < math.inf:
         output.note("--rotation must be finite and not all zero")
         return output.USAGE

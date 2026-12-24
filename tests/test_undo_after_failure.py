@@ -2,6 +2,7 @@
 
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,7 @@ from sergulath.core import chaperone, driver, lock, settings, steamvr
 from tests.test_lock import _run
 
 SET = ["settings", "set", "power.turnOffScreensTimeout=1800", "--restart"]
+SURROGATE = ["settings", "set", r'power.name="\ud800"', "--restart"]  # JSON, but no text that a file can hold
 
 
 class UndoAfterFailureTest(unittest.TestCase):
@@ -30,7 +32,8 @@ class UndoAfterFailureTest(unittest.TestCase):
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(self.root)
         self.enterContext(mock.patch.object(settings, "settings_file", lambda: self.file))
-        self.enterContext(mock.patch.object(chaperone, "chaperone_file", lambda: self.root / "chaperone_info.vrchap"))
+        self.areas = self.root / "chaperone_info.vrchap"
+        self.enterContext(mock.patch.object(chaperone, "chaperone_file", lambda: self.areas))
         self.enterContext(mock.patch.object(steamvr, "running_processes", lambda: {"vrserver.exe"}))
         self.headset = {"headset": "null", "universe": None, "calibration": None}
         self.enterContext(mock.patch.object(hmd, "_headset", lambda: self.headset))
@@ -172,15 +175,92 @@ class UndoAfterFailureTest(unittest.TestCase):
                 self.assertEqual((quit_steamvr.call_count, log), (2, ["start"]))
 
     def test_a_change_with_a_snapshot_left_waits_for_its_undo(self):
-        """SteamVR must not start with settings that may be half changed; the message names the undo."""
+        """SteamVR must not start with settings that may be changed already; the message names the undo."""
         for argv, undo in ((SET, "`sergulath settings restore"), (["view", "open"], "`sergulath view close`")):
             with self.subTest(argv):
                 log = self.steamvr(True)
-                with mock.patch.object(settings, "write", side_effect=OSError("disk full")):
-                    err = self.fails(argv, "disk full", undo)
+                with mock.patch.object(settings, "write", side_effect=KeyboardInterrupt):
+                    err = self.fails(argv, "interrupted", undo)
                 self.assertEqual(log, ["stop"])
                 self.undo(err)
                 self.assertTrue(self.running)
+
+    def in_use(self):
+        """The settings file cannot be replaced, as when another program has it open on Windows."""
+        replace = Path.replace
+
+        def refusing(path, target):
+            if Path(target).name == self.file.name:
+                raise PermissionError(13, "in use")
+            return replace(path, target)
+
+        return mock.patch.object(Path, "replace", refusing)
+
+    def nothing_left(self):
+        self.assertEqual((settings.pending(), chaperone.universe_pending()), ([], []))
+        self.assertIsNone(lock.live(lock.read()))
+        self.assertEqual([p.name for p in self.root.rglob("*") if p.name.endswith("tmp")], [])
+
+    def test_settings_that_cannot_be_written_leave_nothing_to_undo(self):
+        for argv, said in ((SET, "in use"), (["view", "open"], "in use"), (["hmd", "on"], "in use"), (SURROGATE, "surrogates")):
+            with self.subTest(argv):
+                log = self.steamvr(True)
+                with self.in_use():
+                    err = self.fails(argv, said)
+                self.assertNotIn("undo", err)
+                self.assertEqual(str(self.file) in err, argv != SURROGATE)
+                self.assertEqual((log, self.file.read_text()), (["stop", "start"], "{}"))
+                self.nothing_left()
+
+    def test_a_restore_that_cannot_write_can_be_run_again(self):
+        self.steamvr(True)
+        self.assertEqual(_run(SET)[0], output.OK)
+        changed = self.file.read_text()
+        with self.in_use():
+            self.fails(["settings", "restore", "--restart"], "in use", str(self.file))
+        self.assertEqual((self.file.read_text(), len(settings.pending())), (changed, 1))
+        self.assertEqual(_run(["settings", "restore", "--restart"])[0], output.OK)
+        self.nothing_left()
+
+    def test_a_snapshot_that_cannot_be_written_is_not_left_half_written(self):
+        write = Path.write_text
+
+        def full(path, text, **kwargs):
+            write(path, text[:10], **kwargs)
+            raise OSError(28, "No space left on device")
+
+        with mock.patch.object(Path, "write_text", full):
+            for change in (lambda: settings.apply({"power.x": 1}, self.file), lambda: chaperone.ensure_universe(path=self.areas)):
+                with self.assertRaisesRegex((OSError, RuntimeError), "No space left"):
+                    change()
+        self.nothing_left()
+
+    def test_a_changed_file_stays_a_link_and_keeps_its_permissions(self):
+        other = self.root / "elsewhere"
+        other.mkdir()
+        files = (self.file, self.areas)
+        for file in files:
+            real = other / file.name
+            real.write_text("{}")
+            real.chmod(0o600)
+            file.unlink(missing_ok=True)
+            try:
+                file.symlink_to(real)
+            except OSError as e:
+                self.skipTest(f"no links here: {e}")
+        mode = stat.S_IMODE(os.stat(self.file).st_mode)
+        kept = self.root / "kept.json"
+        kept.write_text(json.dumps({"file": str(self.areas), "content": '{"universes": []}'}))
+        self.steamvr(False)
+        for name, change in (("set", lambda: _run(SET[:-1])), ("restore", lambda: _run(["settings", "restore"])),
+                             ("hmd on", lambda: chaperone.ensure_universe(path=self.areas)),
+                             ("chaperone restore", lambda: chaperone.write_back(kept))):
+            with self.subTest(name):
+                before = [f.read_text() for f in files]
+                change()
+                self.assertNotEqual([f.read_text() for f in files], before)
+                self.assertEqual([(f.is_symlink(), stat.S_IMODE(os.stat(f).st_mode)) for f in files], [(True, mode)] * 2)
+        self.assertEqual(sorted(p.name for p in other.iterdir()), sorted(f.name for f in files))
 
     def test_steamvr_that_does_not_come_back_does_not_hide_the_first_error(self):
         Path("records").write_text("")

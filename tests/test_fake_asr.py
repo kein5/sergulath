@@ -138,7 +138,7 @@ class ClientMessageTest(unittest.TestCase):
         self.assertEqual([entry for entry in log if "no answer" in entry],
                          ["no answer to a message of the type 'session.updaet'", "no answer to a message of the type None"])
 
-    def test_a_message_split_into_frames_is_read_as_one(self):  # Chromium splits one above about 65,000 bytes
+    def test_a_message_split_into_frames_is_read_as_one(self):  # Chromium splits a large one
         setup = {"type": "session.update", "session": {"audio": {"input": {"language": "日本語"}}}}
         whole = json.dumps(setup, ensure_ascii=False).encode()
         inside = whole.index("本".encode()) + 1  # in the middle of a character
@@ -178,7 +178,7 @@ class FramingTest(unittest.TestCase):
                 self.assertEqual(frame(payload), b"\x81" + header + payload)
                 for wire in [client_frame(payload), frame(payload)]:
                     sock = mock.Mock(recv=io.BytesIO(wire).read)
-                    self.assertEqual(read_frame(sock), (1, payload))
+                    self.assertEqual(read_frame(sock), (True, 1, payload))
 
     def test_eof_in_length_mask_or_payload_is_a_connection_error(self):
         for wire in [b"\x81\x7e\0", b"\x81\x80xx", client_frame(b"hi")[:-1]]:
@@ -188,7 +188,7 @@ class FramingTest(unittest.TestCase):
     def test_partial_reads_reassemble_a_ping(self):
         sock = mock.Mock()
         sock.recv.side_effect = [b"\x89", b"\x03", b"a", b"bc"]
-        self.assertEqual(read_frame(sock), (9, b"abc"))
+        self.assertEqual(read_frame(sock), (True, 9, b"abc"))
 
 
 class ScriptTest(unittest.TestCase):

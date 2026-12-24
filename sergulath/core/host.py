@@ -389,7 +389,7 @@ def undone_when_told_to_end():
         raise KeyboardInterrupt
 
     before = {}
-    if LINUX and threading.current_thread() is threading.main_thread():
+    if hasattr(signal, "SIGHUP") and threading.current_thread() is threading.main_thread():  # Windows has none
         # What is ignored stays so: `nohup` does that to SIGHUP, and a shell's `command &` to SIGINT.
         usual = {signal.SIGTERM: signal.SIG_DFL, signal.SIGHUP: signal.SIG_DFL, signal.SIGINT: signal.default_int_handler}
         before = {number: handler for number, handler in usual.items() if signal.getsignal(number) is handler}

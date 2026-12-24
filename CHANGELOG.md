@@ -4,6 +4,10 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Changed
+
+- `audio check` refuses to listen for less time than `--min-active` (exit 2) unless a command follows `--`. It answered silence whatever was playing, so `--expect silence` passed.
+
 ### Fixed
 
 - `overlay press` aims right on an overlay whose size SteamVR gives only when asked again, and on one whose pixels are not square. It took such an overlay for square and missed any spot away from its centre.

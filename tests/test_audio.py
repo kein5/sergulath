@@ -189,8 +189,25 @@ class AudioCommandTest(unittest.TestCase):
         self.assertEqual((code, out), (output.USAGE, ""), err)
         self.assertIn("--seconds", err)
         self.devices.assert_not_called()
-        code, _, err = _run([*check, "--seconds=0"])
+        code, _, err = _run([*check, "--seconds=0", "--", "command"])
         self.assertEqual(code, output.OK, err)
+
+    def test_listening_for_less_than_a_sound_takes_is_rejected_before_device_lookup(self):
+        """`--seconds 0.2 --expect silence` passed whatever was playing: sound is 300 ms by default."""
+        self.check.side_effect = lambda device, seconds, threshold, min_active, *_: audio.level_of(
+            device, array.array("h", [-32768, 32767] * round(seconds * 500)).tobytes(), seconds, threshold, min_active, None)
+        check = ["audio", "check", "--device", "Cable"]
+        for options in (["--seconds=0.299"], ["--seconds=0"], ["--seconds=2.299", "--min-active=2300"]):
+            for expect in ("sound", "silence"):
+                with self.subTest(options=options, expect=expect):
+                    code, out, err = _run([*check, *options, "--expect", expect])
+                    self.assertEqual((code, out), (output.USAGE, ""), err)
+                    self.assertIn("--min-active", err)
+                    self.devices.assert_not_called()
+        for options in (["--seconds=0.3"], ["--seconds=2.3", "--min-active=2300"], ["--seconds=0", "--min-active=0"]):
+            with self.subTest(options=options):
+                code, _, err = _run([*check, *options])
+                self.assertEqual(code, output.OK, err)
 
     def test_nonfinite_options_are_rejected_before_device_lookup(self):
         self.devices.side_effect = RuntimeError("device lookup reached")

@@ -562,6 +562,24 @@ class OverdueStepTest(unittest.TestCase):
         time.sleep(0.2)
         self.assertEqual(self.beat.stat().st_size > before, running)
 
+    def test_the_log_has_what_the_step_printed_to_its_end(self):
+        logged = []
+        code = ("import signal, sys, time\ntry:\n print('trying ü', flush=True); print('no headset', file=sys.stderr, flush=True); time.sleep(60)\n"
+                "finally: print('undone')")
+        result = suite.run_step(suite.Step(run=[sys.executable, "-X", "utf8", "-c", code], timeout=1.0), lambda argv, done: logged.append((argv, done)))
+        [(argv, done)] = logged
+        self.assertEqual((argv, done.returncode, done.stdout), (result.run, None, "trying ü\nundone\n"))
+        self.assertTrue(done.stderr.startswith("no headset\nTraceback"), done.stderr)
+
+    def test_the_log_has_the_output_that_a_program_left_running_keeps_open(self):
+        logged, pid = [], self.root / "pid"
+        code = (f"import subprocess, sys, time\np = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(18)'], start_new_session=True)\n"
+                f"open({str(pid)!r}, 'w').write(str(p.pid)); print('started', flush=True); time.sleep(60)")
+        result = suite.run_step(suite.Step(run=[sys.executable, "-c", code], timeout=1.0), lambda argv, done: logged.append(done))
+        self.addCleanup(os.kill, int(pid.read_text()), signal.SIGKILL)
+        self.assertEqual(logged[0].stdout, "started\n")
+        self.assertLess(result.seconds, 10)
+
     def test_what_the_step_started_ends_with_it(self):
         self.overrun(self.child)
         self.assert_beat(running=False)
@@ -606,7 +624,7 @@ class HeldOutputTest(unittest.TestCase):
         # The program ends by itself, so that waiting for it fails a test and does not hang it.
         self.step = [sys.executable, "-c", "import subprocess, sys, time\n"
                      "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(18)'])\n"
-                     f"open({str(self.pid)!r}, 'w').write(str(p.pid)); time.sleep(60)"]
+                     f"open({str(self.pid)!r}, 'w').write(str(p.pid)); print('started', flush=True); time.sleep(60)"]
         self.addCleanup(self.end_program)
 
     def end_program(self):
@@ -625,14 +643,36 @@ class HeldOutputTest(unittest.TestCase):
         self.cases.write_text("".join(f'[[case]]\nid = "{name}"\ntitle = "{name}"\nsteps = [{{ run = {json.dumps(run)}, timeout = 3 }}]\n'
                                       for name, run in (("H-1", self.step), ("H-2", ok))), encoding="utf-8")
         started = time.monotonic()
-        done = subprocess.run([sys.executable, "-m", "sergulath", "suite", "run", "--cases", str(self.cases), "--format", "json"],
-                              capture_output=True, text=True, encoding="utf-8", timeout=120)
+        record = self.cases.parent / "record"
+        done = subprocess.run([sys.executable, "-m", "sergulath", "suite", "run", "--cases", str(self.cases), "--format", "json",
+                               "--record", str(record)], capture_output=True, text=True, encoding="utf-8", timeout=120)
         seconds = time.monotonic() - started
         self.assertEqual(done.returncode, output.NOT_MET, done.stderr)
         self.assertTrue(self.pid.exists())
         ended = [(r["id"], r["status"]) for r in map(json.loads, done.stdout.splitlines()) if r["source"] == "case"]
         self.assertEqual(ended, [("H-1", suite.FAIL), ("H-2", suite.PASS)])
         self.assertLess(seconds, 15)
+        first, second = (path.read_text(encoding="utf-8").split("\n", 1) for path in sorted(record.iterdir()))
+        self.assertIn("exit 0\n", second[-1])
+        # Windows gives no part of an output that is still open.
+        printed = "(not known: a program that the command started keeps it open)" if host.WINDOWS else "started\n"
+        self.assertIn(f"timed out\n--- stdout\n{printed}\n--- stderr\n", first[-1])
+
+
+class TimedOutLogTest(unittest.TestCase):
+    def test_a_step_that_hangs_leaves_its_output_in_the_record(self):
+        """The real command, on Windows too, where the step is killed at once."""
+        with tempfile.TemporaryDirectory() as root:
+            cases, record = Path(root) / "cases.toml", Path(root) / "record"
+            code = "import sys, time; print('waiting', flush=True); print('no headset', file=sys.stderr, flush=True); time.sleep(60)"
+            cases.write_text(f'[[case]]\nid = "T"\ntitle = "T"\nsteps = [{{ run = {json.dumps([sys.executable, "-c", code])}, timeout = 2 }}]\n',
+                             encoding="utf-8")
+            done = subprocess.run([sys.executable, "-m", "sergulath", "suite", "run", "--cases", str(cases), "--record", str(record)],
+                                  capture_output=True, text=True, encoding="utf-8", timeout=60)
+            self.assertEqual(done.returncode, output.NOT_MET, done.stderr)
+            self.assertIn("timed out after 2 s", done.stdout)
+            [log] = record.iterdir()
+            self.assertIn("\ntimed out\n--- stdout\nwaiting\n\n--- stderr\nno headset\n", log.read_text(encoding="utf-8"))
 
 
 class PhaseTest(unittest.TestCase):

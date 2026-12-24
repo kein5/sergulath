@@ -22,6 +22,7 @@ import socket
 import struct
 import threading
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -83,8 +84,8 @@ def _exact(sock: socket.socket, n: int) -> bytes:
     return data
 
 
-def read_frame(sock: socket.socket) -> tuple[int, bytes]:
-    """One frame from a client: (opcode, unmasked payload)."""
+def read_frame(sock: socket.socket) -> tuple[bool, int, bytes]:
+    """One frame from a client: (whether it ends its message, opcode, unmasked payload)."""
     b0, b1 = _exact(sock, 2)
     opcode, masked, n = b0 & 0x0F, b1 & 0x80, b1 & 0x7F
     if n == 126:
@@ -95,7 +96,23 @@ def read_frame(sock: socket.socket) -> tuple[int, bytes]:
     payload = bytearray(_exact(sock, n))
     for i in range(n):
         payload[i] ^= mask[i % 4]
-    return opcode, bytes(payload)
+    return bool(b0 & 0x80), opcode, bytes(payload)
+
+
+def messages(sock: socket.socket) -> Iterator[tuple[int, bytes]]:
+    """A client's messages: (opcode, payload). One sent in several frames, as Chromium
+    sends a large one, comes whole, after a ping, pong or close that came between its frames."""
+    kind, parts = 0x0, []
+    while True:
+        final, opcode, payload = read_frame(sock)
+        if opcode >= 0x8:  # about the connection: always a frame of its own
+            yield opcode, payload
+            continue
+        if opcode:  # 0: the message goes on
+            kind, parts = opcode, []
+        parts.append(payload)
+        if final:
+            yield kind, b"".join(parts)
 
 
 def session_asked(message: dict) -> dict:
@@ -214,11 +231,12 @@ class FakeSpeechServer:
 
         configured = threading.Event()
         unanswered: set[str] = set()  # types named once
+        received = messages(conn)
         send("session.created")
         threading.Thread(target=speak, daemon=True).start()
         try:
             while open_.is_set() and not self.stopped.is_set():
-                opcode, payload = read_frame(conn)
+                opcode, payload = next(received)
                 if opcode == 0x8:  # close
                     break
                 if opcode == 0x9:  # ping

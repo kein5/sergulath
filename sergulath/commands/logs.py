@@ -3,9 +3,9 @@
   logs [--minutes N] [--grep TEXT] [--source vrserver|vrcompositor|app ...]
 
 Reads vrserver.txt and vrcompositor.txt from Steam's logs folder and the app's log named in the
-profile ([app] log), puts every line on one clock (local time with its UTC offset) and prints
-them in order. SteamVR writes local time; ASTAROT's process.log writes UTC. Lines without a time
-(continuations) stay with the line before them.
+profile ([app] log), puts every line on one clock (local time with the UTC offset of that moment)
+and prints them in order. SteamVR writes local time; ASTAROT's process.log writes UTC. Lines
+without a time (continuations) stay with the line before them.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ STEAMVR_TIME = re.compile(
 UTC_TIME = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) UTC ")
 
 TAIL_BYTES = 8 * 1024 * 1024  # the first read from the end of a log
+OUT_OF_ORDER = timedelta(seconds=1)  # threads write to one log, so neighbouring lines can be swapped
 
 
 @dataclass
@@ -46,7 +47,7 @@ class Line:
     text: str
 
 
-def _parse_steamvr_time(match: re.Match[str], tz) -> datetime | None:
+def _parse_steamvr_time(match: re.Match[str]) -> datetime | None:
     month = _MONTHS.get(match.group(1).lower())
     if month is None:
         return None
@@ -56,36 +57,49 @@ def _parse_steamvr_time(match: re.Match[str], tz) -> datetime | None:
         return datetime(
             int(match.group(3)), month, int(match.group(2)),
             int(match.group(4)), int(match.group(5)), int(match.group(6)),
-            microsecond, tzinfo=tz,
-        )
-    except ValueError:
+            microsecond,
+        ).astimezone()
+    except (ValueError, OverflowError, OSError):  # Windows converts no time before 1970
         return None
+
+
+def _tell_repeated_hour_apart(lines: list[Line]) -> None:
+    """When the clocks go back, an hour of local time comes twice; `lines` have it as the first.
+    From the last line backwards, it is the second unless that is after the next line, or now."""
+    latest = datetime.now().astimezone()
+    for line in reversed(lines):
+        second = line.when.replace(tzinfo=None, fold=1).astimezone()
+        if line.when < second <= latest + OUT_OF_ORDER:
+            line.when = second
+        latest = line.when
 
 
 def parse(lines, source: str) -> list[Line]:
     """Timed lines from one log; untimed lines are joined to the line before them."""
-    local = datetime.now().astimezone().tzinfo
     found: list[Line] = []
+    from_local: list[Line] = []
     for raw in lines:
         raw = raw.rstrip("\r\n")
         m = STEAMVR_TIME.match(raw)
         if m:
-            when = _parse_steamvr_time(m, local)
+            when = _parse_steamvr_time(m)
             if when is not None:
                 found.append(Line(when, source, raw[m.end():].strip()))
+                from_local.append(found[-1])
                 continue
         m = UTC_TIME.match(raw)
         if m:
             try:
                 utc = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S,%f").replace(tzinfo=timezone.utc)
-                when = utc.astimezone(local)
-            except (ValueError, OverflowError):
+                when = utc.astimezone()
+            except (ValueError, OverflowError, OSError):
                 pass
             else:
                 found.append(Line(when, source, raw[m.end():].strip()))
                 continue
         if found and raw.strip():
             found[-1].text += " " + raw.strip()
+    _tell_repeated_hour_apart(from_local)
     return found
 
 

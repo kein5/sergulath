@@ -61,6 +61,24 @@ def _default_vrpath(env: dict[str, str] | None = None, home: Path | None = None)
     return (home or Path.home()) / ".config" / "openvr" / "openvrpaths.vrpath"
 
 
+def read_path_registry(path: Path) -> dict:
+    """SteamVR's openvrpaths.vrpath: its folders and the drivers added to it, each list possibly null.
+    SteamVR's own vrpathreg takes a byte order mark, which some editors on Windows add."""
+    try:
+        paths = json.loads(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(paths, dict):
+            raise ValueError("not a JSON object")
+        for name in ("config", "external_drivers", "runtime"):
+            folders = paths.get(name)
+            if folders is not None and not (isinstance(folders, list) and all(isinstance(f, str) for f in folders)):
+                raise ValueError(f"{name} is not a list of folders")
+    except ValueError as e:
+        raise RuntimeError(f"cannot read SteamVR's list of folders and drivers {path} ({e}). Try again. If it stays, "
+                           "repair the file or put back a good copy. `vrpathreg` would write a new one without the "
+                           "folders and drivers it listed") from e
+    return paths
+
+
 def _openvr_runtimes(
     vrpath: Path | None = None,
     *,
@@ -70,8 +88,8 @@ def _openvr_runtimes(
     """Runtime folders listed in openvrpaths.vrpath."""
     path = vrpath if vrpath is not None else _default_vrpath(env=env, home=home)
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = read_path_registry(path)
+    except (OSError, RuntimeError):
         return []
     return [Path(p) for p in (data.get("runtime") or []) if p]
 

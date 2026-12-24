@@ -182,7 +182,7 @@ def openvr_paths_file() -> Path:
 
 def openvr_paths() -> dict:
     path = openvr_paths_file()
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    return steamvr.read_path_registry(path) if path.is_file() else {}
 
 
 def registered_folders(paths: dict | None = None) -> list[str]:

@@ -217,7 +217,7 @@ def _registrations(findings: list[dict]) -> list[dict]:
         return []
     try:
         drivers = {_folder(f) for f in driver.registered_folders()}
-    except (OSError, ValueError, AttributeError, TypeError):
+    except (OSError, RuntimeError):
         drivers = None
     ours = drivers is None or any(Path(f).parts[-3:] == driver.STAGE.parts[-3:] for f in drivers)
     waiting = {f["snapshot"] for f in findings if f["kind"] == "hmd" and f["state"] == "pending"}

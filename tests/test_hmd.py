@@ -7,7 +7,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 from sergulath import cli, output
@@ -189,7 +188,7 @@ class HmdCommandTest(unittest.TestCase):
         with mock.patch.object(settings, "latest_snapshot", lambda **k: None), \
                 mock.patch.object(hmd, "switch_on", lambda *a, **kw: calls.append("on") or Path("x-hmd.json")), \
                 mock.patch.object(hmd, "switch_off", lambda **kw: calls.append("off")), \
-                mock.patch("subprocess.run", lambda *a, **k: SimpleNamespace(returncode=5)):
+                mock.patch("sergulath.core.host.run_attached", lambda *a, **k: 5):
             code, _, _ = _run(["hmd", "run", "--", sys.executable])
         self.assertEqual(code, 5)
         self.assertEqual(calls, ["on", "off"])

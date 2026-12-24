@@ -211,7 +211,7 @@ class SteamVRLaunchTest(unittest.TestCase):
         self.enterContext(mock.patch.object(settings, "apply", return_value=([], self.snapshot)))
         self.enterContext(mock.patch.object(settings, "restore", return_value=[]))
         self.latest = self.enterContext(mock.patch.object(settings, "latest_snapshot", return_value=None))
-        self.child = self.enterContext(mock.patch("subprocess.run"))
+        self.child = self.enterContext(mock.patch("sergulath.core.host.run_attached"))
 
     def test_help_lists_launches(self):
         help_text = cli.build_parser().format_help()
@@ -252,7 +252,7 @@ class SteamVRLaunchTest(unittest.TestCase):
         self.enterContext(mock.patch.object(chaperone, "pending", return_value=[self.snapshot]))
         self.enterContext(mock.patch.object(chaperone, "write_back", return_value=mock.Mock(is_file=lambda: False)))
         self.enterContext(mock.patch.object(chaperone, "mark_restored"))
-        self.child.return_value.returncode = CHILD_CODES["hmd run"]
+        self.child.return_value = CHILD_CODES["hmd run"]
         for command in cli.STEAMVR_STARTS:
             if command == "steamvr start":
                 continue  # covered with the stopped read-only commands above
@@ -282,7 +282,7 @@ class SteamVRLaunchTest(unittest.TestCase):
         self.latest.return_value = self.snapshot
         self.enterContext(mock.patch.object(settings, "is_sleep_trial", return_value=False))
         self.enterContext(mock.patch.object(settings, "check_restorable"))
-        self.child.return_value.returncode = CHILD_CODES["driver run"]
+        self.child.return_value = CHILD_CODES["driver run"]
         for command in cli.STEAMVR_RESTARTS:
             if command == "sleep run":
                 continue  # required flag and both verified restarts covered in test_sleep

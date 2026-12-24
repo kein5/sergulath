@@ -36,8 +36,7 @@ class RegistrationTest(unittest.TestCase):
         self.stop = self.enterContext(patch.object(driver, "quit_steamvr"))
         self.start = self.enterContext(patch.object(driver, "start_steamvr"))
         self.enterContext(patch.object(driver, "wait_loaded"))
-        self.child = self.enterContext(patch("subprocess.run"))
-        self.child.return_value.returncode = 0
+        self.child = self.enterContext(patch("sergulath.core.host.run_attached", return_value=0))
 
     def set_present(self, present):
         self.present = present
@@ -79,7 +78,7 @@ class RegistrationTest(unittest.TestCase):
                 for strict in (False, True):
                     self.present = False
                     self.remove.side_effect = RuntimeError("remove failed")
-                    self.child.return_value.returncode = child_exit
+                    self.child.return_value = child_exit
                     flags = ["--strict-restore"] if strict else []
                     code, _, err = _run(command.split() + flags + ["--", sys.executable])
                     self.assertEqual(code, 4 if strict else child_exit, err)
@@ -157,7 +156,7 @@ class RegistrationTest(unittest.TestCase):
                     lock.acquire(command)
 
     def test_run_refuses_replacement_snapshot(self):
-        def replace(command):
+        def replace(*_):
             settings.latest_snapshot(label="hmd").rename(settings.SNAPSHOTS / "other-hmd.json")
             return self.child.return_value
 
@@ -221,17 +220,14 @@ class RegistrationTest(unittest.TestCase):
             self.remove.assert_not_called()
 
     def test_nested_driver_failure_blocks_outer_restart_without_retry(self):
-        def nested(command):
+        def nested(*_):
             if restore_first:
                 settings.restore(settings.latest_snapshot(label="hmd"))
                 # The next lease writer prunes the renamed snapshot's hold.
                 lock._write(lock.live(lock.read()))
                 self.assertFalse(lock.read()["holds"])
-            with patch("subprocess.run") as inner:
-                inner.return_value.returncode = 7
-                result = self.child.return_value
-                result.returncode = driver_command.run(args)
-                return result
+            with patch("sergulath.core.host.run_attached", return_value=7):
+                return driver_command.run(args)
 
         for strict_inner, strict_outer, restore_first, expected in (
                 (False, False, False, 7), (True, False, False, 4), (False, True, False, 4),

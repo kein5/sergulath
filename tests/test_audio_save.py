@@ -26,7 +26,7 @@ class SaveTest(unittest.TestCase):
         self.enterContext(mock.patch.object(audio.host, "WINDOWS", False))
         self.enterContext(mock.patch.object(audio.host, "LINUX", True))
         self.sent = self.enterContext(mock.patch.object(
-            subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")))
+            audio.host, "run_within", return_value=subprocess.CompletedProcess([], 0, "", "")))
         self.record = self.enterContext(mock.patch.object(audio, "_record_pulse", side_effect=self.listen))
 
     def listen(self, device, seconds, during):

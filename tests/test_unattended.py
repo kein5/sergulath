@@ -290,6 +290,17 @@ class LogCommandTest(unittest.TestCase):
                 self.assertEqual(out, "")
                 self.assertIn("--minutes", err)
 
+    def test_a_blank_grep_is_a_usage_error_because_every_line_has_it(self):
+        (self.root / "vrserver.txt").write_bytes(b"Mon Nov 23 2026 08:05:08 [Info] - Ready\n")
+        for text in ("", " ", "\t"):
+            with self.subTest(grep=text):
+                code, out, err = _run(["logs", "--source", "vrserver", "--minutes", "0", "--grep", text])
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("--grep", err)
+        code, out, err = _run(["logs", "--source", "vrserver", "--minutes", "0", "--grep", "- ready"])
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Ready", out)
+
     def test_non_string_app_log_is_a_usage_error(self):
         profile = self.root / "profile.toml"
         for value in ("3", "false", '["main.log"]'):

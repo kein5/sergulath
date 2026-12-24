@@ -232,6 +232,9 @@ def run(args) -> int:
     if args.action == "save" and args.overlay is not None and not args.overlay.strip():
         output.note("--overlay requires a non-empty key")
         return output.USAGE
+    if args.action == "save" and any(not title.strip() for title in args.title or ()):
+        output.note("--title requires a non-empty title")
+        return output.USAGE
     if args.action == "screenshot" and (args.dir == "" or (host.WINDOWS and not args.dir.strip(" "))):
         output.note("--dir requires a non-empty folder")
         return output.USAGE

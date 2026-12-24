@@ -156,6 +156,23 @@ class ViewSaveOutTest(unittest.TestCase):
                     self.assertIn(message, err)
 
 
+class ViewSaveTitleTest(unittest.TestCase):
+    def test_a_blank_title_is_a_usage_error_and_saves_no_window_without_a_title(self):
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(window_capture, "require_supported"), \
+                mock.patch.object(window_capture, "windows", lambda process: [_window(""), _window("Mirror")]), \
+                mock.patch.object(window_capture, "capture_client", lambda hwnd: (2, 1, bytes(8))), \
+                mock.patch.object(window_capture, "vr_view_is_blank", return_value=False):
+            png = Path(root, "view.png")
+            for titles in ([""], [" "], ["Mirror", ""]):
+                with self.subTest(titles=titles):
+                    code, out, err = _run(["view", "save", "--out", str(png), *(f"--title={t}" for t in titles)])
+                    self.assertEqual((code, out, png.exists()), (output.USAGE, "", False))
+                    self.assertIn("--title", err)
+            code, out, err = _run(["view", "save", "--out", str(png), "--title=Mirror", "--format", "json"])
+            self.assertEqual((code, json.loads(out)["window"], png.exists()), (output.OK, "Mirror", True), err)
+
+
 class ViewSaveOverlayTest(unittest.TestCase):
     def test_an_empty_key_is_a_usage_error_that_keeps_the_output_file(self):
         scene = (100, 100, bytes(range(250)) * 160)

@@ -23,9 +23,16 @@ import struct
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import suppress
 from dataclasses import dataclass, field
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+MAX_HEADER_BYTES = 64 * 1024  # 64 KiB cap on HTTP handshake headers
+MAX_MESSAGE_BYTES = 4 * 1024 * 1024  # 4 MiB cap on a single WebSocket frame or reassembled message
+
+
+class MessageTooLarge(ValueError):
+    """A WebSocket frame or reassembled message exceeds MAX_MESSAGE_BYTES."""
 
 
 @dataclass
@@ -92,6 +99,8 @@ def read_frame(sock: socket.socket) -> tuple[bool, int, bytes]:
         n = struct.unpack(">H", _exact(sock, 2))[0]
     elif n == 127:
         n = struct.unpack(">Q", _exact(sock, 8))[0]
+    if n > MAX_MESSAGE_BYTES:
+        raise MessageTooLarge(f"frame is {n} bytes, above the {MAX_MESSAGE_BYTES} byte limit")
     mask = _exact(sock, 4) if masked else b"\0\0\0\0"
     payload = bytearray(_exact(sock, n))
     for i in range(n):
@@ -102,14 +111,17 @@ def read_frame(sock: socket.socket) -> tuple[bool, int, bytes]:
 def messages(sock: socket.socket) -> Iterator[tuple[int, bytes]]:
     """A client's messages: (opcode, payload). One sent in several frames, as Chromium
     sends a large one, comes whole, after a ping, pong or close that came between its frames."""
-    kind, parts = 0x0, []
+    kind, parts, total = 0x0, [], 0
     while True:
         final, opcode, payload = read_frame(sock)
         if opcode >= 0x8:  # about the connection: always a frame of its own
             yield opcode, payload
             continue
         if opcode:  # 0: the message goes on
-            kind, parts = opcode, []
+            kind, parts, total = opcode, [], 0
+        total += len(payload)
+        if total > MAX_MESSAGE_BYTES:
+            raise MessageTooLarge(f"message is at least {total} bytes, above the {MAX_MESSAGE_BYTES} byte limit")
         parts.append(payload)
         if final:
             yield kind, b"".join(parts)
@@ -168,7 +180,18 @@ class FakeSpeechServer:
                 if not chunk:
                     return
                 head += chunk
-            text = head.split(b"\r\n\r\n", 1)[0].decode("latin-1")
+                if b"\r\n\r\n" not in head and len(head) > MAX_HEADER_BYTES:
+                    self.log(f"refused a request: headers exceed {MAX_HEADER_BYTES} bytes")
+                    conn.sendall(b"HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Length: 0\r\n"
+                                 b"Connection: close\r\n\r\n")
+                    return
+            header_bytes = head.split(b"\r\n\r\n", 1)[0]
+            if len(header_bytes) > MAX_HEADER_BYTES:
+                self.log(f"refused a request: headers exceed {MAX_HEADER_BYTES} bytes")
+                conn.sendall(b"HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Length: 0\r\n"
+                             b"Connection: close\r\n\r\n")
+                return
+            text = header_bytes.decode("latin-1")
             line = text.split("\r\n", 1)[0]
             headers = {k.strip().lower(): v.strip() for k, _, v in
                        (h.partition(":") for h in text.split("\r\n")[1:]) if k}
@@ -258,6 +281,10 @@ class FakeSpeechServer:
                         self.log(f"no answer to a message of the type {kind!r}")
                 except ValueError as e:
                     self.log(f"left out a message that it cannot read ({e})")
+        except MessageTooLarge as e:
+            self.log(f"closed session: {e}")
+            with suppress(OSError), lock:
+                conn.sendall(frame(struct.pack(">H", 1009), 0x8))  # 1009: Message Too Big (RFC 6455)
         except (OSError, ConnectionError):
             pass
         finally:

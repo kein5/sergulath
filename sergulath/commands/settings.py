@@ -176,11 +176,13 @@ def run(args) -> int:
     if args.action == "set":
         with settings.steamvr_stopped(running):
             done, snapshot = settings.apply(changes, settings.settings_file(), reserve=True)
-        _emit_changes(done, args.format, snapshot)
     else:
         if running:
             driver.quit_steamvr()
-        _emit_changes(settings.restore(snapshot, allow_virtual_before=True), args.format, snapshot)
-    if args.restart:
-        _start(getattr(args, "timeout", None))
+        done = settings.restore(snapshot, allow_virtual_before=True)
+    try:
+        _emit_changes(done, args.format, snapshot)
+    finally:  # also when nobody takes the output: the change is made
+        if args.restart:
+            _start(getattr(args, "timeout", None))
     return output.OK

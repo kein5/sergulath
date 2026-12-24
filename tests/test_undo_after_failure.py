@@ -122,6 +122,24 @@ class UndoAfterFailureTest(unittest.TestCase):
                     self.assertEqual(self.file.read_text(), "{}")
                     self.assertIsNone(lock.live(lock.read()))
 
+    def test_a_change_whose_output_nobody_takes_still_restarts_steamvr(self):
+        """`settings set KEY=VALUE --restart | head -0` left SteamVR stopped."""
+        lost = mock.patch.object(output, "emit", side_effect=output.Lost("the reader has gone"))
+        for running in (True, False):
+            for argv, content in ((SET, {"power": {"turnOffScreensTimeout": 1800}}), (["settings", "restore", "--restart"], {})):
+                with self.subTest(argv, running=running):
+                    log = self.steamvr(running)
+                    with lost:
+                        self.fails(argv, "the reader has gone")
+                    self.assertEqual(log, ["stop", "start"] if running else ["start"])
+                    self.assertEqual(json.loads(self.file.read_text()), content)
+
+    def test_without_restart_a_lost_output_starts_nothing(self):
+        log = self.steamvr(False)
+        with mock.patch.object(output, "emit", side_effect=output.Lost("the reader has gone")):
+            self.fails(SET[:-1], "the reader has gone")
+        self.assertEqual(log, [])
+
     def test_an_earlier_change_that_waits_for_its_undo_does_not_keep_steamvr_stopped(self):
         self.steamvr(True)
         self.assertEqual(_run(SET)[0], output.OK)

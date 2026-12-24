@@ -5,7 +5,8 @@
 Serves GET /v1/models (a recognition model, and a diarization model when speakers are given)
 and the Realtime WebSocket at /v1/realtime. Once an app's session is set up, every S seconds it
 sends one utterance as a confirmed caption: the texts in turn, each with the next speaker label
-(A, B, ...). It recognises nothing and needs no model, microphone or sound.
+(A, B, ...). It recognises nothing and needs no model, microphone or sound. A message from the app
+that it cannot read or has no answer to is named on stderr, and the session goes on.
 
 The first line on stdout is the server's address ({"base_url": ...}); each utterance sent is a
 line after it. Stops after --duration seconds (default: until interrupted).

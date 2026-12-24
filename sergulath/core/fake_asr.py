@@ -98,6 +98,19 @@ def read_frame(sock: socket.socket) -> tuple[int, bytes]:
     return opcode, bytes(payload)
 
 
+def session_asked(message: dict) -> dict:
+    """The session of a `session.update`, with the field that this server fills in. A null is a part left out."""
+    part = message
+    for name in ("session", "audio", "input"):
+        if part.get(name) is None:
+            part[name] = {}
+        part = part[name]
+        if not isinstance(part, dict):
+            raise ValueError(f"its {name} is not a JSON object")
+    part.setdefault("diarization", None)
+    return message["session"]
+
+
 # ---- the server -----------------------------------------------------------------------------------
 
 class FakeSpeechServer:
@@ -200,6 +213,7 @@ class FakeSpeechServer:
                     self.log(f"said {text!r} as {speakers[0]['speaker'] if speakers else '-'}")
 
         configured = threading.Event()
+        unanswered: set[str] = set()  # types named once
         send("session.created")
         threading.Thread(target=speak, daemon=True).start()
         try:
@@ -215,13 +229,17 @@ class FakeSpeechServer:
                     continue
                 try:
                     message = json.loads(payload)
-                except ValueError:
-                    continue
-                if message.get("type") == "session.update":
-                    session = message.get("session", {})
-                    session.setdefault("audio", {}).setdefault("input", {}).setdefault("diarization", None)
-                    send("session.updated", session=session)
-                    configured.set()
+                    if not isinstance(message, dict):
+                        raise ValueError("not a JSON object")
+                    kind = message.get("type")
+                    if kind == "session.update":
+                        send("session.updated", session=session_asked(message))
+                        configured.set()
+                    elif not str(kind).startswith("input_audio_buffer.") and str(kind) not in unanswered:
+                        unanswered.add(str(kind))
+                        self.log(f"no answer to a message of the type {kind!r}")
+                except ValueError as e:
+                    self.log(f"left out a message that it cannot read ({e})")
         except (OSError, ConnectionError):
             pass
         finally:

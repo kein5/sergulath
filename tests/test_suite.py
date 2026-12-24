@@ -1189,7 +1189,7 @@ json = {value}
 [suite]
 setup = [["sergulath", "app", "--profile", "private.toml", "stop"]]
 teardown = [["sergulath", "app", "--profile=private.toml", "start"]]
-reset = [["sergulath", "app", "private"], ["sergulath", "private"], ["sergulath", "app", "--help"]]
+reset = [["sergulath", "app", "--help"]]
 """, encoding="utf-8")
             for fmt in ("json", "text"):
                 code, out, err = _run(["suite", "plan", "--cases", str(path), "--format", fmt])
@@ -1198,10 +1198,16 @@ reset = [["sergulath", "app", "private"], ["sergulath", "private"], ["sergulath"
                 self.assertNotIn("usage:", out + err)
                 if fmt == "json":
                     rows = [json.loads(line) for line in out.splitlines()]
-                    self.assertEqual([r["action"] for r in rows[:-1]], ["stop", "start", None, None, None])
+                    self.assertEqual([r["action"] for r in rows[:-1]], ["stop", "start", None])
                 else:
                     self.assertIn("app stop", out)
                     self.assertIn("app start", out)
+            for unknown in ('"app", "private"', '"private"'):
+                path.write_text(f'[suite]\nreset = [["sergulath", {unknown}]]', encoding="utf-8")
+                code, out, err = _run(["suite", "plan", "--cases", str(path)])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertNotIn("private", err)
+                self.assertNotIn("usage:", err)
 
     def test_plan_rejects_invalid_step_wait(self):
         with tempfile.TemporaryDirectory() as root:
@@ -1224,7 +1230,7 @@ wait = {wait}
             path = Path(root) / "demo.toml"
             path.write_text("""
 [suite]
-setup = [["sergulath", "app", "type", "private"], ["other", "private"]]
+setup = [["sergulath", "app", "--profile", "private", "start"], ["other", "private"]]
 [[case]]
 id = "A"
 title = "example"

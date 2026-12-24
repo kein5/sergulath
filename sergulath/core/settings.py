@@ -43,10 +43,7 @@ class Change:
 
 
 def settings_file() -> Path:
-    configs = driver.openvr_paths().get("config") or []
-    if not configs:
-        raise RuntimeError("SteamVR's config folder is not in openvrpaths.vrpath")
-    return Path(configs[0]) / "steamvr.vrsettings"
+    return driver.config_folder() / "steamvr.vrsettings"
 
 
 def split(key: str) -> tuple[str, str]:

@@ -43,10 +43,7 @@ class State:
 
 
 def chaperone_file() -> Path:
-    configs = driver.openvr_paths().get("config") or []
-    if not configs:
-        raise RuntimeError("SteamVR's config folder is not in openvrpaths.vrpath")
-    return Path(configs[0]) / "chaperone_info.vrchap"
+    return driver.config_folder() / "chaperone_info.vrchap"
 
 
 def _vec(v) -> list[float]:

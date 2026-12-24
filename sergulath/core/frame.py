@@ -38,6 +38,8 @@ def _run(args: list[str], stdin: str | None = None, timeout: float = 90) -> subp
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired:  # 255 is what ssh and scp return themselves when the connection fails
         return subprocess.CompletedProcess(args, 255, "", f"no answer within {timeout:g} s")
+    except FileNotFoundError as e:
+        raise RuntimeError(f"`{args[0]}` was not found: the headset is reached with OpenSSH, so install its client") from e
 
 
 def _reason(done: subprocess.CompletedProcess) -> str:

@@ -91,7 +91,8 @@ def normalize(name: str) -> str:
 
 
 def _tasklist() -> list[tuple[str, int]]:
-    out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, check=True,
+    out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, check=True,
+                         encoding="oem", errors="replace",  # what it writes, whatever Python's default is
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
     found = []
     for line in out.splitlines():

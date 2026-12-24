@@ -4,6 +4,9 @@ end with a clear "not available" instead of a traceback. Runs on Windows and Lin
 import contextlib
 import io
 import json
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -79,6 +82,31 @@ class ProcessTableTest(unittest.TestCase):
         roots = host.linux_steam_roots(Path("/home/u"))
         self.assertEqual(roots[0], Path("/home/u/.steam/steam"))
         self.assertIn(Path("/home/u/.var/app/com.valvesoftware.Steam/.local/share/Steam"), roots)
+
+
+@unittest.skipUnless(sys.platform == "win32", "reads the output of tasklist")
+class TasklistTest(unittest.TestCase):
+    def test_a_process_with_letters_outside_ascii_hides_no_other(self):
+        # tasklist writes the OEM code page: 0x81 for the "ü" on a Western Windows, which neither
+        # its ANSI code page nor UTF-8 can read.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            program = Path(folder) / "sergulath-Müller.exe"
+            shutil.copy(Path(os.environ["SystemRoot"], "System32", "PING.EXE"), program)
+            running = subprocess.Popen([str(program), "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL)
+            try:
+                for options in ([], ["-X", "utf8"]):
+                    with self.subTest(options=options):
+                        done = subprocess.run([sys.executable, *options, "-c", "import json; from sergulath.core import host; "
+                                               "print(json.dumps(host.process_table()))"], capture_output=True)
+                        self.assertEqual(done.returncode, 0, done.stderr.decode("utf-8", "replace")[-600:])
+                        names = {pid: name for name, pid in json.loads(done.stdout)}
+                        self.assertIn(running.pid, names)
+                        self.assertIn(os.getpid(), names)
+                        if "ü".encode("oem", "replace") != b"?":
+                            self.assertEqual(names[running.pid], "sergulath-müller.exe")
+            finally:
+                running.kill()
+                running.wait()
 
 
 class LinuxMemoryTest(unittest.TestCase):

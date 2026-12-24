@@ -71,7 +71,7 @@ def add_arguments(parser) -> None:
     stop = sub.add_parser("stop", help="end the app")
     output.add_format(stop)
     press = sub.add_parser("press", help="press buttons or check boxes by accessible name")
-    press.add_argument("names", nargs="+", metavar="NAME")
+    press.add_argument("names", nargs="+", metavar="NAME", help="accessible names of the controls, in the order to press them")
     press.add_argument("--prefix", action="store_true", help="match names that start with each non-empty NAME")
     press.add_argument("--timeout", type=float, default=8.0,
                        help="finite non-negative seconds per control (default 8, 0 to look once)")
@@ -81,7 +81,7 @@ def add_arguments(parser) -> None:
     output.add_format(home)
     typing = sub.add_parser("type", help="set the text of a field by its accessible name")
     typing.add_argument("--field", required=True, help="the field's accessible name")
-    typing.add_argument("--text", required=True)
+    typing.add_argument("--text", required=True, help="the field's new text")
     typing.add_argument("--then", action="append", default=[], metavar="NAME", help="press this button after (repeatable)")
     output.add_format(typing)
 

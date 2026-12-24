@@ -33,10 +33,11 @@ HELP = "show SteamVR settings, change them with a snapshot, and restore them"
 def add_arguments(parser) -> None:
     sub = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
     show = sub.add_parser("show", help="print settings (read-only)")
-    show.add_argument("keys", nargs="*", metavar="KEY")
+    show.add_argument("keys", nargs="*", metavar="KEY", help="a key as section.name (default: all keys)")
     output.add_format(show)
     change = sub.add_parser("set", help="snapshot, then change settings")
-    change.add_argument("pairs", nargs="+", metavar="KEY=VALUE")
+    change.add_argument("pairs", nargs="+", metavar="KEY=VALUE",
+                        help="a key as section.name and its new value: JSON, or else a string")
     change.add_argument("--restart", action="store_true", help="stop SteamVR first and start it after")
     output.add_format(change)
     restore = sub.add_parser("restore", help="put back a snapshot's keys")

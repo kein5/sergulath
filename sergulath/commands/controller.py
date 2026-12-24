@@ -6,6 +6,9 @@
   controller pose --hand H --position X Y Z [--look-at X Y Z | --rotation W X Y Z]
                                             Place it, in the standing universe apps read (metres;
                                             y up, -z forward). It points along its -z.
+  controller pose --hand H --show KEY [--distance M] [--below M]
+                                            Hold it so that the overlay KEY that follows it, such as
+                                            a wrist launcher, sits in front of the headset, facing it.
   controller button --hand H --button trigger|grip|menu|system --state down|up|click [--hold S]
                                             Press or release a button. A click holds it for S seconds
                                             (finite and non-negative, default 0.3). Pressing needs the
@@ -34,7 +37,7 @@ HELP = "move and press SERGULATH's virtual controllers"
 
 
 def _hand(p) -> None:
-    p.add_argument("--hand", choices=("left", "right"), required=True)
+    p.add_argument("--hand", choices=("left", "right"), required=True, help="which virtual controller")
 
 
 def add_arguments(parser) -> None:
@@ -63,8 +66,10 @@ def add_arguments(parser) -> None:
     output.add_format(pose)
     button = sub.add_parser("button", help="press or release a button")
     _hand(button)
-    button.add_argument("--button", choices=("trigger", "grip", "menu", "system"), required=True)
-    button.add_argument("--state", choices=("down", "up", "click"), default="click")
+    button.add_argument("--button", choices=("trigger", "grip", "menu", "system"), required=True,
+                        help="the button to press or release")
+    button.add_argument("--state", choices=("down", "up", "click"), default="click",
+                        help="press it, release it, or both (default click)")
     button.add_argument("--hold", type=float, default=0.3,
                         help="seconds a click holds the button, finite and non-negative (default 0.3)")
     output.add_format(button)

@@ -4,11 +4,13 @@
                    steamvr.showMirrorView=true and restart SteamVR through Steam. Nothing changes
                    when the window is already open.
   view close       restore that snapshot and restart SteamVR (only what `view open` changed)
-  view save        the VR View window: scene and overlays; with --headset, the virtual headset's
+  view save --out FILE
+                   the VR View window: scene and overlays; with --headset, the virtual headset's
                    window (`sergulath hmd on`), which needs no window opened by hand; with
                    --headset --overlay KEY, only where that overlay is in one eye
                    (docs/checks/headset-view.md)
-  view screenshot  SteamVR's screenshot API: the scene app's frame only, without overlays
+  view screenshot --dir DIR
+                   SteamVR's screenshot API: the scene app's frame only, without overlays
 
 SteamVR reads showMirrorView only when it starts: changing it while SteamVR runs does not open the
 window, so `view open` restarts SteamVR. While the headset is not tracking (a Steam Frame lying in

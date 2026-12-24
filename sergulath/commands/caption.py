@@ -35,7 +35,7 @@ def add_arguments(parser) -> None:
     parser.add_argument("--lang", default="ja", help="the app's UI language in the profile (default ja)")
     sub = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
     sample = sub.add_parser("sample", help="start or stop the app's caption sample")
-    sample.add_argument("state", choices=("start", "stop"))
+    sample.add_argument("state", choices=("start", "stop"), help="start it, or stop it and go back to the main page")
     sample.add_argument("--line", choices=("one", "multi"), default="one", help="which caption (default one)")
     output.add_format(sample)
     check = sub.add_parser("check", help="check that the caption overlay is shown and drawn")

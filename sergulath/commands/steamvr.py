@@ -40,7 +40,8 @@ def add_arguments(parser) -> None:
                        "again for it to take clients, finite and 0 or more (default 90)")
     output.add_format(start)
     wait = sub.add_parser("wait", help="wait for the headset")
-    wait.add_argument("--until", choices=("connected", "tracking"), default="connected")
+    wait.add_argument("--until", choices=("connected", "tracking"), default="connected",
+                      help="what to wait for: the headset is connected (default), or also has a pose")
     wait.add_argument("--timeout", type=float, default=60.0, help="seconds, finite and 0 or more (default 60); 0 looks once")
     output.add_format(wait)
     stop = sub.add_parser("stop", help="quit SteamVR")

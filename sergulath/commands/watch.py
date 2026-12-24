@@ -10,6 +10,10 @@ Frame, `XRService-CameraOverlay` shown means the "outside the play space" camera
 With --overlay KEY, each sample also reads that overlay of the app: shown, alpha, and what it
 follows and where (see `sergulath overlay --placement`), so a record shows whether, say, a
 launcher on the wrist ever attaches to the hand and fades in while the headset is worn.
+
+`watch summary --input FILE` reads such a record again, saved with --format json, and lists the
+intervals in which the headset had no valid pose. It works offline. Exit 1 when the record has no
+headset sample, 2 when it is damaged.
 """
 
 from __future__ import annotations

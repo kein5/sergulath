@@ -1,4 +1,14 @@
-"""sergulath profiles: list bundled profiles or check one offline."""
+"""sergulath profiles: list bundled profiles or check one offline.
+
+  profiles                          List the bundled profiles.
+  profiles check --profile NAME|FILE --for overlay|overlay-press|app-status|caption-sample
+                                    Whether the profile has what that command reads on this
+                                    system, and no key that SERGULATH does not know. For
+                                    caption-sample, --lang and --line choose the labels. Exit 1
+                                    when something is missing, invalid or unknown.
+
+Neither starts SteamVR or the app. See docs/profiles.md.
+"""
 
 from __future__ import annotations
 
@@ -16,7 +26,8 @@ def add_arguments(parser) -> None:
     sub = parser.add_subparsers(dest="action")
     inspect = sub.add_parser("check", help="check a profile offline for one command")
     inspect.add_argument("--profile", required=True, help="bundled name or TOML file path")
-    inspect.add_argument("--for", dest="target", required=True, choices=check.TARGETS)
+    inspect.add_argument("--for", dest="target", required=True, choices=check.TARGETS,
+                         help="the command that will use the profile (overlay-press: overlay press --button)")
     inspect.add_argument("--lang", default="ja", help="caption UI language (default ja)")
     inspect.add_argument("--line", choices=("one", "multi"), default="one", help="caption line (default one)")
     output.add_format(inspect, default=argparse.SUPPRESS)  # inherit the parent format

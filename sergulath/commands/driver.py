@@ -16,6 +16,8 @@
                                     A Steam Frame also has to be kept awake: `frame worn`.
   driver run [--restart] -- CMD ... Temporarily register for CMD. Refuse an existing registration.
                                     With --restart, CMD runs only once the driver answers.
+                                    Changes nothing (exit 2) when CMD cannot start: no such
+                                    program, or a `sergulath` command with a mistake in it.
 
 The driver adds its two controllers (left and right hand) only when asked
 (`sergulath controller connect`), so a driver left registered adds nothing. It is meant for a
@@ -30,7 +32,7 @@ import uuid
 
 from .. import output
 from ..core import driver, host, registration, settings
-from ._run import with_recovery
+from ._run import check_command, with_recovery
 
 NAME = "driver"
 HELP = "build, register, remove and check SERGULATH's virtual controller driver"
@@ -133,6 +135,9 @@ def run(args) -> int:
         output.emit(record, _status_text(record), args.format)
         return output.OK
     # run
+    refused = check_command(args.command)
+    if refused is not None:
+        return refused
     session = uuid.uuid4().hex
     registration.add(session)
 

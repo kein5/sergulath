@@ -69,6 +69,21 @@ def expand_path(text: str) -> Path:
 
 # ---- processes -----------------------------------------------------------------------------
 
+def program_found(name: str) -> bool:
+    """Whether `subprocess.run([name, ...])` finds a program to start."""
+    if not WINDOWS:
+        return shutil.which(name) is not None
+    # Not `shutil.which`: it also finds npm.cmd for `npm`, which CreateProcess does not, and it does
+    # not look in the folders that CreateProcess searches besides PATH.
+    import ctypes
+    from ctypes import wintypes
+
+    search = ctypes.WinDLL("kernel32").SearchPathW
+    search.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, wintypes.LPWSTR, ctypes.c_void_p]
+    search.restype = wintypes.DWORD
+    return search(None, name, ".exe", 0, None, None) != 0
+
+
 def normalize(name: str) -> str:
     """A process name in the form the package compares: lower case, ending in `.exe`."""
     name = name.strip().lower()

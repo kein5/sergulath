@@ -1,9 +1,29 @@
-"""Shared child and recovery exit semantics for driver run and hmd run."""
+"""What driver run, hmd run and frame worn run share: the check of CMD, and the child and recovery exit codes."""
 
 import subprocess
 import sys
 
 from .. import output
+from ..core import host
+
+
+def check_command(command: list[str]) -> int | None:
+    """None when CMD can start, else the exit code to leave with. For before anything is changed for CMD."""
+    if command[0] == "sergulath":
+        from .. import cli  # it imports the commands
+
+        try:
+            cli.build_parser().parse_args(command[1:])
+            return None
+        except SystemExit as left:  # argparse has printed the error, or the help that was asked for
+            if not left.code:
+                return output.OK
+    elif host.program_found(command[0]):
+        return None
+    else:
+        output.note(f"found no program {command[0]!r} that can be started")
+    output.note("the command cannot start, so nothing was changed for it")
+    return output.USAGE
 
 
 def with_recovery(args, setup, recover, advice: str) -> int:

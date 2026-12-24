@@ -13,6 +13,8 @@
   hmd status    Which headset SteamVR uses, and whether a virtual-headset snapshot is pending.
   hmd run [--with-driver] [--window X Y W H] [--strict-restore] -- CMD ...
       hmd on, run CMD, hmd off, also when CMD fails. Interrupted runs leave registration for manual review.
+      Changes nothing (exit 2) when CMD cannot start: no such program, or a `sergulath` command
+      with a mistake in it.
 
 While the virtual headset is on, the real headset is not SteamVR's headset: a Steam Frame shows
 nothing from the PC. `hmd off` brings it back.
@@ -27,7 +29,7 @@ from pathlib import Path
 
 from .. import output
 from ..core import chaperone, driver, lock, registration, settings, steamvr
-from ._run import with_recovery
+from ._run import check_command, with_recovery
 
 NAME = "hmd"
 HELP = "a virtual headset (the null driver) for unattended checks, with a snapshot and restore"
@@ -219,6 +221,9 @@ def run(args) -> int:
                     f"universe(s); headset: {record['headset'] or 'none'}", args.format)
         return output.OK
     # run
+    refused = check_command(args.command)
+    if refused is not None:
+        return refused
     if settings.latest_snapshot(label=LABEL):
         output.note("a virtual-headset snapshot is still pending; run `sergulath hmd off` first")
         return output.FAILED

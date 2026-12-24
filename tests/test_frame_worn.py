@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -138,7 +139,7 @@ class FrameWornTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 7)
 
         with mock.patch("sergulath.commands._run.subprocess.run", side_effect=child):
-            code, _, _ = _run(["frame", "worn", "run", "--", "check"])
+            code, _, _ = _run(["frame", "worn", "run", "--", sys.executable])
         self.assertEqual((code, seen), (7, [frame_worn.WORN]))
         self.assertEqual((headset.stored, self.pending()), ({}, []))
 
@@ -146,7 +147,7 @@ class FrameWornTest(unittest.TestCase):
         headset = self.use(Headset())
         headset.stays_asleep = True
         with mock.patch("sergulath.commands._run.subprocess.run") as child:
-            self.assertEqual(_run(["frame", "worn", "run", "--", "check"])[0], output.FAILED)
+            self.assertEqual(_run(["frame", "worn", "run", "--", sys.executable])[0], output.FAILED)
         child.assert_not_called()
         self.assertEqual((headset.stored, self.pending()), ({}, []))
 

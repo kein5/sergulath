@@ -13,7 +13,8 @@
       Keep a headset that lies on a desk awake, as if someone wore it. This CHANGES a setting of the
       headset's own SteamVR (a long standby timeout); `off` puts back the value from before, saved
       on the PC in records/frame/. `run` does on, CMD, off, also when CMD
-      fails. The displays stay lit meanwhile, so do not leave it on.
+      fails. It changes nothing (exit 2) when CMD cannot start: no such program, or a `sergulath`
+      command with a mistake in it. The displays stay lit meanwhile, so do not leave it on.
 
 Needs SSH on the headset and a registered key (default ~/.ssh/id_ed25519_steamframe for
 steamos@10.35.78.1; the address is the original author's Frame, pass --host for yours).
@@ -31,7 +32,7 @@ from pathlib import Path
 
 from .. import output
 from ..core import frame, frame_worn
-from ._run import with_recovery
+from ._run import check_command, with_recovery
 
 NAME = "frame"
 HELP = ("read a standalone headset's own SteamVR over SSH (system overlays, which the PC cannot see), or keep it "
@@ -117,6 +118,9 @@ def _worn(args, target) -> int:
             output.note(f"the headset did not stay awake within {args.timeout:g} s. {WORN_UNDO}")
             return output.NOT_MET
         return output.OK
+    refused = check_command(args.command)
+    if refused is not None:
+        return refused
     if snapshot:
         output.note("an earlier `frame worn on` is not undone; run `sergulath frame worn off` first")
         return output.FAILED

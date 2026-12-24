@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -77,7 +78,7 @@ class HmdCommandTest(unittest.TestCase):
               mock.patch.object(driver, "quit_steamvr", side_effect=[KeyboardInterrupt, None]) as stop,
               mock.patch.object(driver, "start_steamvr") as start,
               mock.patch.object(hmd, "switch_off") as off):
-            code, _, _ = _run(["hmd", "run", "--", "false"])
+            code, _, _ = _run(["hmd", "run", "--", sys.executable])
             self.assertEqual(code, output.FAILED)
             self.assertEqual(stop.call_count, 2)
             start.assert_called_once()
@@ -179,7 +180,7 @@ class HmdCommandTest(unittest.TestCase):
             with (mock.patch.object(settings, "latest_snapshot", side_effect=[None, pending]),
                   mock.patch.object(hmd, "switch_on", side_effect=PermissionError("setup")),
                   mock.patch.object(hmd, "switch_off") as off):
-                code, _, _ = _run(["hmd", "run", "--", "false"])
+                code, _, _ = _run(["hmd", "run", "--", sys.executable])
                 self.assertEqual(code, output.FAILED)
                 self.assertEqual(off.call_count, int(pending is not None))
 
@@ -189,13 +190,13 @@ class HmdCommandTest(unittest.TestCase):
                 mock.patch.object(hmd, "switch_on", lambda *a, **kw: calls.append("on") or Path("x-hmd.json")), \
                 mock.patch.object(hmd, "switch_off", lambda **kw: calls.append("off")), \
                 mock.patch("subprocess.run", lambda *a, **k: SimpleNamespace(returncode=5)):
-            code, _, _ = _run(["hmd", "run", "--", "false"])
+            code, _, _ = _run(["hmd", "run", "--", sys.executable])
         self.assertEqual(code, 5)
         self.assertEqual(calls, ["on", "off"])
 
     def test_run_refuses_while_a_snapshot_is_pending(self):
         with mock.patch.object(settings, "latest_snapshot", lambda **k: Path("x-hmd.json")):
-            code, _, err = _run(["hmd", "run", "--", "false"])
+            code, _, err = _run(["hmd", "run", "--", sys.executable])
         self.assertEqual(code, output.FAILED)
         self.assertIn("hmd off", err)
 

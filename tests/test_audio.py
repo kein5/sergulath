@@ -82,6 +82,21 @@ class FakeTtsTest(unittest.TestCase):
                         self.assertEqual((code, out), (output.FAILED, ""))
                         self.assertIn("Error: ", err)  # Windows: OSError or PermissionError
 
+    def test_ctrl_c_leaves_no_request_out_of_the_output(self):
+        with mock.patch.object(tts, "make_server") as make, mock.patch.object(tts.time, "sleep") as sleep:
+            make.return_value.server_port = 1234
+
+            def tick(seconds):
+                make.call_args.args[2]({"input": f"wait {sleep.call_count}"})
+                if sleep.call_count == 2:
+                    raise KeyboardInterrupt
+
+            sleep.side_effect = tick
+            make.return_value.server_close.side_effect = lambda: make.call_args.args[2]({"input": "while stopping"})
+            code, out, _ = _run(["tts", "serve", "--seconds", "0", "--format", "json"])
+        self.assertEqual(code, output.OK)
+        self.assertEqual([json.loads(line)["input"] for line in out.splitlines()[1:]], ["wait 1", "wait 2", "while stopping"])
+
     def test_a_port_can_be_served_again_at_once(self):
         port = 0
         for _ in range(2):

@@ -181,7 +181,7 @@ class FakeSpeechServer:
                 if not configured.wait(0.5):
                     continue
                 time.sleep(self.script.every_s)
-                if not open_.is_set():
+                if not open_.is_set() or self.stopped.is_set():
                     return
                 with self._lock:
                     n = self.utterances

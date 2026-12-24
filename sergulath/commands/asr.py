@@ -64,17 +64,23 @@ def run(args) -> int:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     shown = 0
+
+    def show_new():
+        nonlocal shown
+        while shown < len(script.sent):
+            sent = script.sent[shown]
+            output.emit(sent, f"{sent['time']} {sent['text']} ({sent['speakers'][0]['speaker'] if sent['speakers'] else '-'})",
+                        args.format)
+            shown += 1
+
     deadline = time.monotonic() + args.duration if args.duration > 0 else None
     try:
         while deadline is None or time.monotonic() < deadline:
             time.sleep(0.2)
-            while shown < len(script.sent):
-                sent = script.sent[shown]
-                output.emit(sent, f"{sent['time']} {sent['text']} ({sent['speakers'][0]['speaker'] if sent['speakers'] else '-'})",
-                            args.format)
-                shown += 1
+            show_new()
     except KeyboardInterrupt:
         pass
     finally:
         server.stop()
+        show_new()  # Ctrl+C cuts the last wait short
     return output.OK

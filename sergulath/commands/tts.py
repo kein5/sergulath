@@ -117,18 +117,24 @@ def run(args) -> int:
                 f"serving {url} ({len(pcm) / 2 / 48000:.1f} s of {'the WAV' if args.wav else 'tone'} per request)", args.format)
     threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     shown = 0
+
+    def show_new():
+        nonlocal shown
+        while shown < len(requests):
+            r = requests[shown]
+            output.emit({"time": time.strftime("%H:%M:%S"), "input": r.get("input"), "voice": r.get("voice")},
+                        f"{time.strftime('%H:%M:%S')} speak {r.get('input')!r}", args.format)
+            shown += 1
+
     deadline = time.monotonic() + args.duration if args.duration > 0 else None
     try:
         while deadline is None or time.monotonic() < deadline:
             time.sleep(0.2)
-            while shown < len(requests):
-                r = requests[shown]
-                output.emit({"time": time.strftime("%H:%M:%S"), "input": r.get("input"), "voice": r.get("voice")},
-                            f"{time.strftime('%H:%M:%S')} speak {r.get('input')!r}", args.format)
-                shown += 1
+            show_new()
     except KeyboardInterrupt:
         pass
     finally:
         server.shutdown()
         server.server_close()
+        show_new()  # Ctrl+C cuts the last wait short
     return output.OK

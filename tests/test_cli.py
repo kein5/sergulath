@@ -388,8 +388,9 @@ class WatchOverlayTest(unittest.TestCase):
             path.unlink()
             for csv in (existing, Path(root) / "new.csv"):
                 record = watch.CsvRecord(csv, protect=source)
+                record.add(watch.Round(0, "now", []))
                 record.close()
-                self.assertEqual(csv.read_text().splitlines(), [",".join(watch.FIELDS)])
+                self.assertEqual(csv.read_text().splitlines(), [",".join(watch.FIELDS), "now,0,,,,,,,"])
 
     def test_csv_follows_dangling_symlinks_but_protects_profile_links(self):
         import sys

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import csv
 import os
-import stat
 import time
 from collections.abc import Iterator
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -129,38 +129,42 @@ def _check_target(target: os.stat_result, protect: tuple[Path, os.stat_result]) 
 
 
 class CsvRecord:
-    """Appends samples to a CSV file, flushing each round so an interrupted watch keeps its rows."""
+    """Appends samples to a CSV file, flushing each round so an interrupted watch keeps its rows.
+    An earlier record there stays until the first round: SteamVR may not be running."""
+
+    fields = FIELDS
 
     def __init__(self, path: Path, *, protect: tuple[Path, os.stat_result] | None = None):
         path.parent.mkdir(parents=True, exist_ok=True)
-        mode = "w"
         if protect is not None:
-            try:
-                existing = path.stat()
-            except FileNotFoundError:
-                # Let the OS follow dangling links, preserving directory requirements
-                # such as a trailing slash. Check the opened target before truncation.
-                mode = "a" if path.is_symlink() else "x"
-            else:
-                # Report a conflicting read-only profile before attempting a writable open.
-                _check_target(existing, protect)
-                mode = "a"
-        self._file = path.open(mode, newline="", encoding="utf-8")
+            # Report a conflicting read-only profile before attempting a writable open.
+            with suppress(FileNotFoundError):
+                _check_target(path.stat(), protect)
+        # The OS follows dangling links and keeps directory requirements such as a trailing slash.
+        self._file = path.open("a", newline="", encoding="utf-8")
         try:
-            if protect is not None and mode == "a":
-                # Recheck the open file in case the destination changed before open.
-                target = os.fstat(self._file.fileno())
+            target = os.fstat(self._file.fileno())
+            self._earlier = target.st_size > 0
+            if protect is not None and self._earlier:
+                # Recheck the open file in case the destination changed before open. A new file is
+                # empty, and can have the inode number of a profile that was removed.
                 _check_target(target, protect)
-                if stat.S_ISREG(target.st_mode):
-                    self._file.truncate(0)
             self._writer = csv.writer(self._file)
-            self._writer.writerow(FIELDS)
+            if not self._earlier:
+                self._writer.writerow(self.fields)
         except Exception:
             self._file.close()
             raise
 
     def add(self, sampled: Round) -> None:
-        self._writer.writerows(sampled.rows())
+        self._write(sampled.rows())
+
+    def _write(self, rows: list[list]) -> None:
+        if self._earlier:
+            self._file.truncate(0)
+            self._writer.writerow(self.fields)
+            self._earlier = False
+        self._writer.writerows(rows)
         self._file.flush()
 
     def close(self) -> None:

@@ -27,7 +27,7 @@ from pathlib import Path
 from .. import output, profiles
 from ..core import app as app_core
 from ..core import soak as soak_core
-from ..core import host, steamvr
+from ..core import host, steamvr, watch
 from ..profiles import check
 
 NAME = "soak"
@@ -110,7 +110,7 @@ def run(args) -> int:
         output.note("--overlay requires a non-empty key")
         return output.USAGE
 
-    profile = profiles.load(args.profile)
+    profile, source = profiles.load_with_source(args.profile)
     pid = args.pid
     if pid is None:
         problems = check.unusable(profile, "caption-sample", *check.PROCESS_FIELDS)
@@ -126,7 +126,11 @@ def run(args) -> int:
             output.emit(record, f"soak FAIL: {process_label} is not running", args.format)
             return output.NOT_MET
 
-    csv_record = soak_core.CsvRecord(Path(args.csv)) if args.csv else None
+    try:
+        csv_record = soak_core.CsvRecord(Path(args.csv), protect=source) if args.csv else None
+    except watch.InputOverwriteError as e:
+        output.note(str(e))
+        return output.USAGE
     limits = {"warmup_s": args.warmup, "max_growth_mb": args.max_growth_mb, "max_slope_mb_per_hour": args.max_slope_mb_per_hour}
     taken: list[soak_core.SoakSample] = []
 

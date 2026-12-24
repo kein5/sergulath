@@ -7,7 +7,6 @@ existing SteamVR session.
 
 from __future__ import annotations
 
-import csv
 import ctypes
 import math
 import sys
@@ -18,7 +17,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import host
+from . import host, watch
 from . import overlay as overlay_core
 
 MB = 1024 * 1024
@@ -311,21 +310,13 @@ def sample_overlays(openvr, keys: list[str], min_alpha: float = 0.0) -> tuple[li
     return records, not any(r["problem"] for r in records)
 
 
-class CsvRecord:
-    """Appends soak samples to a CSV file, flushing each round so an interrupted run keeps its rows."""
+class CsvRecord(watch.CsvRecord):
+    """Appends soak samples to a CSV file."""
 
-    def __init__(self, path: Path):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self._file = path.open("w", newline="", encoding="utf-8")
-        self._writer = csv.writer(self._file)
-        self._writer.writerow(CSV_FIELDS)
+    fields = CSV_FIELDS
 
     def add(self, sample: SoakSample) -> None:
-        self._writer.writerow(sample.row())
-        self._file.flush()
-
-    def close(self) -> None:
-        self._file.close()
+        self._write([sample.row()])
 
 
 def planned_samples(duration_s: float, interval_s: float) -> int:

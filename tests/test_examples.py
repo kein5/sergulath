@@ -10,7 +10,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from sergulath import cli, output, profiles
+from sergulath.core import suite
 from sergulath.core.steamvr import ClientRefused, SteamVRNotRunning
+from tests.test_cli import _run
 
 EXAMPLES = Path(__file__).parents[1] / "examples"
 
@@ -108,6 +111,36 @@ class ListOverlaysExample(unittest.TestCase):
         code, out, _err = run("list_overlays.py", "--help")
         self.assertEqual(code, 0)
         self.assertIn("myapp-profile.toml", out)
+
+
+class StarterSuite(unittest.TestCase):
+    """`myapp-suite.toml` goes with `myapp-profile.toml`, which docs/profiles.md copies to ./myapp.toml."""
+
+    def setUp(self):
+        self.path = EXAMPLES / "myapp-suite.toml"
+        self.suite = suite.load(self.path)
+        commands = [*self.suite.setup, *self.suite.teardown, *self.suite.reset, *(s.run for c in self.suite.cases for s in c.steps)]
+        self.commands = [(argv, cli.build_parser().parse_args(argv[1:])) for argv in commands]
+
+    def test_it_can_be_planned_as_it_is(self):
+        code, out, err = _run(["suite", "plan", "--cases", str(self.path), "--format", "json"])
+        self.assertEqual((code, err), (output.OK, ""))
+        self.assertEqual(json.loads(out.splitlines()[-1]),
+                         {"source": "summary", "selected": 6, "planned": 4, "skipped": 1, "manual": 1, "unsupported": 0})
+
+    def test_no_command_acts_on_astarot(self):
+        named = [args.profile for _argv, args in self.commands if hasattr(args, "profile")]
+        self.assertEqual(set(named), {"./myapp.toml"})
+
+    def test_its_commands_only_read(self):
+        self.assertEqual({(args.command, getattr(args, "action", None)) for _argv, args in self.commands},
+                         {("steamvr", "status"), ("app", "status"), ("overlay", None), ("soak", None)})
+
+    def test_its_overlays_are_those_of_the_starter_profile(self):
+        keys = profiles.load(str(EXAMPLES / "myapp-profile.toml"))["overlays"]
+        used = {key for _argv, args in self.commands for key in [*(getattr(args, "key", None) or []), *(getattr(args, "overlay", None) or [])]}
+        self.assertEqual(used - set(keys), set())
+        self.assertTrue(used)
 
 
 if __name__ == "__main__":

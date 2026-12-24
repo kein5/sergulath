@@ -3,10 +3,13 @@
 import contextlib
 import io
 import json
+import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -116,7 +119,7 @@ class SuiteTest(unittest.TestCase):
 
     def test_empty_record_directory_stops_before_setup(self):
         for value in (("", " ", "   ") if host.WINDOWS else ("",)):
-            with self.subTest(value=value), mock.patch("subprocess.run", wraps=subprocess.run) as run:
+            with self.subTest(value=value), mock.patch.object(host, "run_within", wraps=host.run_within) as run:
                 code, out, err = _run(["suite", "run", "--cases", str(self.file), "--only", "A-01", "--record", value])
                 self.assertEqual(code, output.USAGE)
                 self.assertEqual(out, "")
@@ -127,7 +130,7 @@ class SuiteTest(unittest.TestCase):
         self.file.write_text('[suite]\nsetup = [["prepare"]]\n[[case]]\nid = "A"\ntitle = "demo"\nsteps = [{run = []}]\n',
                              encoding="utf-8")
         for action in ("list", "plan", "run"):
-            with self.subTest(action=action), mock.patch("subprocess.run") as run:
+            with self.subTest(action=action), mock.patch.object(host, "run_within") as run:
                 code, out, err = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("bad case file", err)
@@ -151,7 +154,7 @@ class SuiteTest(unittest.TestCase):
                                  'steps = [{run = ["check"]}]\n[[case]]\nid = "B"\ntitle = "probe"\n'
                                  f'steps = [{{run = {json.dumps(argv)}}}]\n', encoding="utf-8")
             for action in (["list"], ["plan"], ["run"], ["run", "--only", "A"]):
-                with self.subTest(argv=argv, action=action), mock.patch("subprocess.run", side_effect=child) as run:
+                with self.subTest(argv=argv, action=action), mock.patch.object(host, "run_within", side_effect=child) as run:
                     code, out, err = _run(["suite", *action, "--cases", str(self.file)])
                     self.assertEqual((code, out), (output.USAGE, ""))
                     self.assertNotIn("private", err)
@@ -163,7 +166,7 @@ class SuiteTest(unittest.TestCase):
             case = f'\n[[case]]\nid = "C"\ntitle = "bad command"\nsteps = [{{ run = {run} }}]\n'
             self.file.write_text(cases + case, encoding="utf-8")
             for args in (["list"], ["run"], ["run", "--only", "A-01"]):
-                with self.subTest(run=run, args=args), mock.patch("subprocess.run", side_effect=AssertionError) as launched:
+                with self.subTest(run=run, args=args), mock.patch.object(host, "run_within", side_effect=AssertionError) as launched:
                     code, out, _ = _run(["suite", *args, "--cases", str(self.file)])
                     self.assertEqual((code, out), (output.USAGE, ""))
                     launched.assert_not_called()
@@ -234,7 +237,7 @@ steps = [{{ run = {touch} }}]
                 self.file.write_text(text, encoding="utf-8")
                 for argv in (["list"], ["plan"], ["run"], ["run", "--only", "A"]):
                     with self.subTest(table=table, key=key, bad=bad, argv=argv), \
-                            mock.patch("subprocess.run", wraps=subprocess.run) as run:
+                            mock.patch.object(host, "run_within", wraps=host.run_within) as run:
                         code, out, _ = _run(["suite", *argv, "--cases", str(self.file)])
                         self.assertEqual((code, out), (output.USAGE, ""))
                         run.assert_not_called()
@@ -260,7 +263,7 @@ steps = [{{ run = {touch} }}]
         cases = self.file.read_text(encoding="utf-8")
         old = f'run = ["{PY}", "-c", "import sys; sys.exit(3)"]'
         for label, run in (("executable", "run = [42]"), ("argument", f'run = ["{PY}", true]')):
-            with self.subTest(label), mock.patch("subprocess.run", wraps=subprocess.run) as spawn:
+            with self.subTest(label), mock.patch.object(host, "run_within", wraps=host.run_within) as spawn:
                 self.file.write_text(cases.replace(old, run), encoding="utf-8")
                 code, out, err = _run(["suite", "run", "--cases", str(self.file)])
                 self.assertEqual((code, out), (output.USAGE, ""))
@@ -296,7 +299,7 @@ steps = [{run = ["next"]}]
         argv = ["suite", "run", "--cases", str(self.file), "--format", "json"]
         if strict:
             argv.append("--strict-cleanup")
-        with mock.patch("subprocess.run", side_effect=child) as run:
+        with mock.patch.object(host, "run_within", side_effect=child) as run:
             code, out, _ = _run(argv)
         records = [json.loads(line) for line in out.splitlines()]
         return code, records, [call.args[0][0] for call in run.call_args_list]
@@ -309,7 +312,7 @@ steps = [{run = ["next"]}]
                 # Deep enough that json.loads raises RecursionError, not ValueError.
                 stdout = "[" * 1_000_000 + "\n" + json.dumps({"ok": ok}) + "\n"
                 done = subprocess.CompletedProcess(["check"], exit_code, stdout, "")
-                with self.subTest(key=key, ok=ok), mock.patch("subprocess.run", return_value=done):
+                with self.subTest(key=key, ok=ok), mock.patch.object(host, "run_within", return_value=done):
                     code, out, _ = _run(["suite", "run", "--cases", str(self.file), "--format", "json"])
                     self.assertEqual(code, expected)
                     self.assertEqual(json.loads(out.splitlines()[0])["status"], status)
@@ -388,7 +391,7 @@ title = "empty executable"
 steps = [{{run = ["", "arg"]}}]
 """, encoding="utf-8")
         for action in ("list", "run"):
-            with self.subTest(action=action), mock.patch("subprocess.run", wraps=subprocess.run) as run:
+            with self.subTest(action=action), mock.patch.object(host, "run_within", wraps=host.run_within) as run:
                 code, out, err = _run(["suite", action, "--cases", str(self.file), "--format", "json"])
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("bad case file", err)
@@ -483,7 +486,7 @@ class ConditionNotMetTest(unittest.TestCase):
 
     def why(self, wanted, *lines):
         out = "\n".join(line if isinstance(line, str) else json.dumps(line) for line in lines)
-        with mock.patch("subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=out, stderr="")):
+        with mock.patch.object(host, "run_within", return_value=SimpleNamespace(returncode=0, stdout=out, stderr="")):
             result = suite.run_step(suite.Step(run=["tool"], json=wanted))
         self.assertFalse(result.ok)
         start = f"no output line with {wanted}; "
@@ -529,11 +532,69 @@ class RunStepTimeoutTest(unittest.TestCase):
         for timeout, shown in cases:
             with self.subTest(timeout=timeout):
                 expired = subprocess.TimeoutExpired(["sleep"], timeout)
-                with mock.patch.object(suite.subprocess, "run", side_effect=expired) as run:
+                with mock.patch.object(host, "run_within", side_effect=expired) as run:
                     result = suite.run_step(suite.Step(run=["sleep"], timeout=timeout))
                 self.assertEqual(run.call_args.kwargs["timeout"], timeout)
                 self.assertFalse(result.ok)
                 self.assertEqual(result.why, f"timed out after {shown} s")
+
+
+@unittest.skipUnless(host.LINUX, "a command is interrupted before it is killed on Linux only")
+class OverdueStepTest(unittest.TestCase):
+    """Real processes: what is left of a step whose time is up."""
+
+    BEAT = "import sys, time\nwhile True:\n open(sys.argv[1], 'a').write('.'); time.sleep(0.02)"
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.beat = self.root / "beat"
+        self.child = f"subprocess.run([sys.executable, '-c', {self.BEAT!r}, {str(self.beat)!r}])"
+
+    def overrun(self, code, cleanup=20.0):
+        with mock.patch.object(host, "CLEANUP_S", cleanup):
+            result = suite.run_step(suite.Step(run=[sys.executable, "-c", "import signal, subprocess, sys, time\n" + code], timeout=1.0))
+        self.assertEqual((result.ok, result.why), (False, "timed out after 1 s"))
+        return result.seconds
+
+    def assert_beat(self, running):
+        self.assertTrue(self.beat.exists())
+        before = self.beat.stat().st_size
+        time.sleep(0.2)
+        self.assertEqual(self.beat.stat().st_size > before, running)
+
+    def test_what_the_step_started_ends_with_it(self):
+        self.overrun(self.child)
+        self.assert_beat(running=False)
+
+    def test_the_step_can_undo_what_it_did(self):
+        undone = self.root / "undone"
+        self.overrun(f"try: {self.child}\nfinally: time.sleep(0.5); open({str(undone)!r}, 'w').close()")
+        self.assertTrue(undone.exists())
+        self.assert_beat(running=False)
+
+    def test_a_helper_finishes_its_cleanup_when_the_step_itself_is_gone(self):
+        undone = self.root / "undone"
+        helper = f"import time\ntry: time.sleep(60)\nfinally: time.sleep(0.5); open({str(undone)!r}, 'w').close()"
+        self.overrun(f"subprocess.Popen([sys.executable, '-c', {helper!r}]); signal.signal(signal.SIGINT, signal.SIG_DFL); time.sleep(60)")
+        self.assertTrue(undone.exists())
+
+    def test_what_does_not_end_is_killed(self):
+        seconds = self.overrun(f"signal.signal(signal.SIGINT, signal.SIG_IGN); {self.child}", cleanup=0.5)
+        self.assertLess(seconds, 10)
+        self.assert_beat(running=False)
+
+    def test_a_program_with_a_session_of_its_own_is_left_alone(self):
+        pid = self.root / "pid"
+        self.overrun(f"p = subprocess.Popen([sys.executable, '-c', {self.BEAT!r}, {str(self.beat)!r}], stdout=subprocess.DEVNULL,"
+                     f" stderr=subprocess.DEVNULL, start_new_session=True); open({str(pid)!r}, 'w').write(str(p.pid)); time.sleep(60)")
+        self.addCleanup(os.kill, int(pid.read_text()), signal.SIGKILL)
+        self.assert_beat(running=True)
+
+    def test_a_suite_started_in_the_background_can_interrupt_its_steps(self):
+        """A shell starts `sergulath suite run &` with SIGINT ignored, and children inherit that."""
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.SIG_IGN))
+        self.test_the_step_can_undo_what_it_did()
+        self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
 
 
 class PhaseTest(unittest.TestCase):
@@ -661,7 +722,7 @@ steps = [{{ run = {say("C")} }}]
                 path.write_text(f"[{table}]\n{key} = [{ok}, []]\n{case}", encoding="utf-8")
                 for action in ("run", "list", "plan"):
                     with self.subTest(table=table, key=key, action=action), \
-                            mock.patch("subprocess.run", wraps=subprocess.run) as run, \
+                            mock.patch.object(host, "run_within", wraps=host.run_within) as run, \
                             mock.patch("subprocess.Popen", wraps=subprocess.Popen) as popen:
                         code, out, err = _run(["suite", action, "--cases", str(path)])
                         self.assertEqual((code, out), (output.USAGE, ""))
@@ -693,7 +754,7 @@ steps = [{{ run = {say("C")} }}]
                 path.write_text(good.replace(old, new), encoding="utf-8")
                 for action in ("run", "list", "plan"):
                     with self.subTest(new=new, action=action), \
-                            mock.patch("subprocess.run", wraps=subprocess.run) as run:
+                            mock.patch.object(host, "run_within", wraps=host.run_within) as run:
                         code, out, err = _run(["suite", action, "--cases", str(path)])
                         self.assertEqual((code, out), (output.USAGE, ""))
                         self.assertIn("bad case file", err)
@@ -850,7 +911,7 @@ class SuitePlanTest(unittest.TestCase):
 
     def test_default_plan_is_offline(self):
         with (mock.patch("subprocess.Popen", side_effect=AssertionError),
-              mock.patch("subprocess.run", side_effect=AssertionError),
+              mock.patch.object(host, "run_within", side_effect=AssertionError),
               mock.patch("shutil.which", side_effect=AssertionError),
               mock.patch.object(cli.lock, "steamvr", side_effect=AssertionError)):
             rows, err = self.plan()

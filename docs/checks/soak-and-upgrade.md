@@ -86,7 +86,9 @@ What `upgrade check` does:
    SHA-256-verifies `v0.6.0`'s `VRCT-VOX.zip` into `--cache-dir`, into `<work-dir>/install`.
    ASTAROT 0.7.0 renamed the executable (`vrct-vox.exe` to `astarot.exe`) and the assets
    (`ASTAROT.zip`, `ASTAROT_setup.exe`); the profile lists the new names first and the old ones as
-   `legacy_*`, so an update across the rename finds the right file on both sides.
+   `legacy_*`, so an update across the rename finds the right file on both sides. An old name is
+   used only when the release does not have the new one: a package that is damaged or cannot be
+   downloaded fails the check.
    `<work-dir>/install` is cleared first, so a `--from` or `--to` package inside it is refused. A
    package folder that holds `<work-dir>` is refused too, because it would be copied into itself.
    If the folder holds files and an earlier check did not make it, nothing is deleted and the check

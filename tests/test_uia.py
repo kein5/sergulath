@@ -131,6 +131,7 @@ class AppTypeTest(unittest.TestCase):
 
 class AccessibilityProcessTest(unittest.TestCase):
     def setUp(self):
+        self.real_run = subprocess.run
         self.run = self.enterContext(mock.patch.object(subprocess, "run"))
         self.enterContext(mock.patch.object(uia, "require_supported"))
         self.enterContext(mock.patch.object(uia, "_PYTHON", None))
@@ -158,8 +159,26 @@ class AccessibilityProcessTest(unittest.TestCase):
                 request = json.loads(base64.b64decode(kwargs["env"]["SERGULATH_UIA"]))
                 self.assertEqual(request["windows"], [{"title": "設定", "role": "main"}])
                 self.assertEqual(request["steps"][0]["value"], "あ")
-                if not windows:
-                    self.assertEqual(kwargs["timeout"], 62.5)
+                self.assertEqual(kwargs["timeout"], 62.5)
+
+    def test_an_app_that_never_answers_fails_the_press_on_both_backends(self):
+        self.run.side_effect = subprocess.TimeoutExpired("helper", 68)
+        for windows in (True, False):
+            with self.subTest(windows=windows), mock.patch.object(uia.host, "WINDOWS", windows), \
+                    mock.patch.object(uia, "_PYTHON", "python"):
+                result = uia.press(42, "App", [uia.Step("Start", timeout=8)])
+                self.assertFalse(result["ok"])
+                self.assertIn("did not answer within 68 s", result["error"])
+
+    def test_a_very_long_wait_is_one_that_python_accepts(self):
+        self.run.return_value = subprocess.CompletedProcess([], 0, '{"ok": true}')
+        for windows in (True, False):
+            with self.subTest(windows=windows), mock.patch.object(uia.host, "WINDOWS", windows), \
+                    mock.patch.object(uia, "_PYTHON", "python"):
+                self.assertEqual(uia.press(42, "App", [uia.Step("Start", timeout=1e10)]), {"ok": True})
+                limit = self.run.call_args.kwargs["timeout"]
+                self.assertGreater(limit, 86400)
+                self.real_run([sys.executable, "-c", ""], capture_output=True, timeout=limit, check=True)
 
     def test_atspi_timeout_becomes_a_failed_step(self):
         self.run.side_effect = subprocess.TimeoutExpired("atspi", 30)

@@ -33,6 +33,7 @@ from . import host
 
 UNSUPPORTED = "it goes through Windows UI Automation (Windows) or AT-SPI (Linux)"
 WINDOWS_ONLY = UNSUPPORTED  # the old name, kept for callers
+LONGEST_WAIT_S = 1_000_000  # Python refuses to wait for a program for more than about 24 days
 
 _SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
@@ -394,20 +395,25 @@ def press(pid: int, windows: str | list[dict], steps: list[Step]) -> dict:
 
     `windows` is a main window's title, or a list from `windows_for`: each step uses the control
     in the first window that has it, and its result says which window ("window": the role).
-    The main window has to be there; the others may open and close as the steps go."""
+    The main window has to be there; the others may open and close as the steps go.
+    An app that does not answer fails the press 60 s after the steps' own waits have passed."""
     require_supported()
     if isinstance(windows, str):
         windows = [{"title": windows, "role": "main"}]
     request = {"pid": pid, "windows": windows, "steps": [s.to_dict() for s in steps]}
+    timeout = min(60 + sum(s.timeout + s.settle_ms / 1000 for s in steps), LONGEST_WAIT_S)
     if not host.WINDOWS:
-        return _run_atspi(request, timeout=60 + sum(s.timeout + s.settle_ms / 1000 for s in steps))
+        return _run_atspi(request, timeout)
     env = {"SERGULATH_UIA": base64.b64encode(json.dumps(request, ensure_ascii=False).encode("utf-8")).decode()}
 
-    completed = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", _SCRIPT],
-        capture_output=True, text=True, encoding="utf-8", env={**os.environ, **env},
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
+    try:
+        completed = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", _SCRIPT],
+            capture_output=True, text=True, encoding="utf-8", env={**os.environ, **env}, timeout=timeout,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"UI Automation did not answer within {timeout:.0f} s"}
     out = completed.stdout.strip().splitlines()
     if completed.returncode != 0 or not out:
         return {"ok": False, "error": (completed.stderr or "no output").strip()[:500]}

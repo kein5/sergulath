@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from contextlib import nullcontext
 
 from . import __version__, output, profiles
 from .commands import COMMANDS
@@ -69,6 +70,10 @@ LOCKED = {
     "controller": {"connect", "disconnect", "pose", "button", "dashboard"},
 }
 
+# These too have something to undo or to end when they are told to end. A read-only command ends on the spot,
+# also while a call into OpenVR hangs: Python would not get to undo anything then.
+UNDOING = {"frame": {"overlays", "worn"}, "upgrade": {"check"}, "audio": {"check"}}
+
 
 def _held() -> set[str]:
     """Snapshots of the changes that still hold the lease."""
@@ -107,8 +112,10 @@ def _run(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     try:
         args = build_parser().parse_args(argv)
+        undoes = getattr(args, "action", None) in LOCKED.get(args.tool, UNDOING.get(args.tool, ()))
         try:
-            return _answer(args)
+            with host.undone_when_told_to_end() if undoes else nullcontext():
+                return _answer(args)
         except output.Lost as e:
             output.note(str(e))
             _name_undo(args)

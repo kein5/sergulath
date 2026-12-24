@@ -13,8 +13,6 @@ from __future__ import annotations
 import argparse
 import math
 import platform
-import signal
-import threading
 import time
 from dataclasses import asdict
 from datetime import datetime
@@ -114,10 +112,6 @@ def _wait(args):
             index += 1
 
 
-def _interrupt(signum, frame):
-    raise KeyboardInterrupt
-
-
 def _trial(args, values):
     pending = _pending()
     if pending:
@@ -189,10 +183,4 @@ def run(args):
         return _status(args)
     if args.action == "wait":
         return _wait(args)
-    if threading.current_thread() is not threading.main_thread():
-        return _trial(args, values)
-    previous = signal.signal(signal.SIGTERM, _interrupt)
-    try:
-        return _trial(args, values)
-    finally:
-        signal.signal(signal.SIGTERM, previous)
+    return _trial(args, values)

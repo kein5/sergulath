@@ -20,7 +20,7 @@ import subprocess
 import sys
 import threading
 import time
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 WINDOWS = sys.platform == "win32"
@@ -399,6 +399,38 @@ def _signal(pids: list[int], number: int) -> None:
     for pid in pids:
         with suppress(ProcessLookupError, PermissionError):
             os.kill(pid, number)
+
+
+@contextmanager
+def undone_when_told_to_end():
+    """On Linux, `kill` and a closed terminal end what runs inside as Ctrl+C does, so that it can undo what it did.
+    By default they end a process on the spot. More of them do not stop the undoing. Another Ctrl+C does."""
+    told = False
+
+    def tell(number, _frame):
+        nonlocal told
+        again, told = told, True
+        # A closed terminal sends another SIGHUP, also to what the undoing starts, such as ssh. That inherits this.
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        if number != signal.SIGINT:
+            if again:
+                return
+            own = os.getpid()  # `kill` reached only this process, Ctrl+C the ones it runs too
+            _signal([pid for pid in _running_in(os.getpgrp(), tree(own, parent_map())) if pid != own], number)
+        raise KeyboardInterrupt
+
+    before = {}
+    if hasattr(signal, "SIGHUP") and threading.current_thread() is threading.main_thread():  # Windows has none
+        # What is ignored stays so: `nohup` does that to SIGHUP, and a shell's `command &` to SIGINT.
+        usual = {signal.SIGTERM: signal.SIG_DFL, signal.SIGHUP: signal.SIG_DFL, signal.SIGINT: signal.default_int_handler}
+        before = {number: handler for number, handler in usual.items() if signal.getsignal(number) is handler}
+    try:
+        for number in before:
+            signal.signal(number, tell)
+        yield
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
 
 
 # ---- Steam -----------------------------------------------------------------------------------

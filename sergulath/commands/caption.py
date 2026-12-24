@@ -118,8 +118,12 @@ def _check(args, profile) -> int:
     if not isinstance(key, str) or not key.strip() or "\0" in key:
         output.note(f"{args.profile!r}: expected a non-empty overlay key in captions.{args.line}")
         return output.USAGE
+    if args.save and (problems := check.unusable(profile, "overlay", "overlay_pixels")):
+        output.note(f"caption check --save cannot use profile {args.profile}: " + "; ".join(problems))
+        return output.USAGE
     with steamvr.background_client() as openvr:
-        state = overlay.capture(openvr, [key], Path(args.save) if args.save else None, read_pixels=True)[0]
+        state = overlay.capture(openvr, [key], Path(args.save) if args.save else None, read_pixels=True,
+                                bgra_keys=profiles.bgra_keys(profile) if args.save else frozenset())[0]
     rendered = state.found and state.visible and state.alpha > 0 and state.drawn_px > 0
     record = {"line": args.line, "rendered": rendered, **state.to_dict()}
     if args.view:

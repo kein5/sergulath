@@ -43,7 +43,7 @@ sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en -
 sergulath profiles check --profile ./myapp.toml --for upgrade
 ```
 
-- `overlay` は通常の一覧用に、キーと説明（文字列）が1組以上ある `[overlays]` を確認します。
+- `overlay` は通常の一覧用に、キーと説明（文字列）が1組以上ある `[overlays]` を確認します。書いてあれば `[legacy_overlays]` が表であることと、`overlay_pixels.bgra` が文字列のリストであることも確認します。`overlay` と `caption check --save` も自分が読む項目に同じ規則を当て、SteamVR に接続する前に終了コード 2 で止まります。
 - `overlay-press` は `overlay press --button` が読む項目を確認します。ボタンが1つ以上あり、座標がすべて 0 から 1 の `[u, v]` で、矩形がすべて同じ名前のボタンの座標を囲んでいる必要があります。対応するボタンのない矩形は実行時に無視されるため、ボタンの欠落として表示します。`laser.pitch_up_deg` は書く場合は有限の数値、`[holders]` の値は `left` か `right` です。`overlay press --at` にはボタンの記載は要りません。`overlay press` も、指定したオーバーレイとボタンに同じ規則を当てます。不正な値があれば、仮想の手を動かす前に終了コード 2 で止まります。
 - `app-status` は `app.process` と、環境変数 `SERGULATH_APP_EXE` で指定していない場合は `app.exe` を確認します。
 - `caption-sample` は `app.process`、`app.main_window_title` と、指定言語の開始・停止両方の名前を確認します。既定は `--lang ja --line one` です。`tab_one` と `tab_multi` は選んだ方だけが必要です。`back` は必須、`close_settings` は任意です。`[captions]` は不要です。メイン画面が隠れていると、再表示には開始時に `SERGULATH_APP_EXE`、停止時に同変数か `app.exe` が必要です。
@@ -121,7 +121,7 @@ MYAPP1 = "secondary overlay"
 | `[legacy_overlays]` | `overlay --legacy` | 同じく、旧版のキー。 |
 | `[captions]` | `caption check` | `one = "KEY"` と `multi = "KEY"`：1行字幕と複数行字幕がどのオーバーレイか。 |
 | `[ui.<言語>]` | `caption sample`、`app home` | その UI 言語でのボタンのアクセシビリティ名。アプリの表示どおり正確に。`open_settings`、`page`、`details_prefix`（この文字列で始まる名前）、`tab_one`、`tab_multi`、`sample_start`、`sample_stop`、`back`、`close_settings`。コマンドが実際にたどる名前だけでよい。 |
-| `[overlay_pixels]` | `overlay --save` | `bgra = ["KEY", ...]`：SteamVR が画素を BGRA で返すオーバーレイ。生の画素で設定されたオーバーレイは RGBA で、記載は要らない。 |
+| `[overlay_pixels]` | `overlay --save`、`caption check --save` | `bgra = ["KEY", ...]`：SteamVR が画素を BGRA で返すオーバーレイ。生の画素で設定されたオーバーレイは RGBA で、記載は要らない。 |
 | `[laser]` | `overlay press` | `pitch_up_deg`：アプリのレーザーがコントローラーの先端から何度上を向くか。 |
 | `[buttons.<キー>]` | `overlay press --button` | ボタン名＝`[u, v]`。そのオーバーレイ上の位置を、左と上から 0..1 で。 |
 | `[button_bounds.<キー>]` | `overlay press --button` | 省略可。ボタン内の矩形を座標と同じ単位で`[左, 上, 右, 下]`の順に指定します。矩形がない場合と`--at`を使う場合は、上下左右とも 0.01 までのずれを許容します。 |

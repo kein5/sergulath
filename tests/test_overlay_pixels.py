@@ -198,7 +198,7 @@ class SaveVerdictTest(unittest.TestCase):
                 return super().getOverlayImageData(handle, buffer, size) if self.images[handle] else (0, 0)
 
         openvr = SimpleNamespace(IVROverlay=lambda: Overlay(images), error_code=SimpleNamespace(OverlayError=LookupError))
-        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "asked"
+        self.saved_in = root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "asked"
         root.mkdir()
         for key in unwritable:
             (root / f"{key}.png").mkdir()
@@ -223,6 +223,50 @@ class SaveVerdictTest(unittest.TestCase):
         code, out, err, saved = self._run(["overlay", "--key", "a", "--key", "b"], {"a": InvalidTexture(), "b": AMBER_RGBA})
         self.assertEqual((code, err, saved), (0, "", ["b"]))
         self.assertIn("InvalidTexture", out)
+
+    PROFILE = {"overlays": {"KEY": "panel"}, "captions": {"one": "KEY"}, "overlay_pixels": {"bgra": ["KEY"]}}
+
+    def _with_profile(self, argv, save, **changes):
+        """The exit code, stderr, and the colour of the saved image, when the overlay hands out BGRA."""
+        profile = {key: value for key, value in {**self.PROFILE, **changes}.items() if value is not None}
+        with mock.patch.object(profiles, "load", return_value=profile):
+            code, _, err, saved = self._run(argv, {"KEY": AMBER_BGRA}, save=save)
+        return code, err, _read_png_pixel(self.saved_in / "KEY.png") if saved else None
+
+    def test_both_commands_save_the_colours_that_the_headset_shows(self):
+        for argv in (["overlay"], ["caption", "check"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(self._with_profile(argv, True), (0, "", AMBER_RGBA))
+                self.assertEqual(self._with_profile(argv, True, overlay_pixels=None), (0, "", AMBER_BGRA))
+
+    def test_a_profile_that_cannot_be_used_is_a_usage_error_and_saves_nothing(self):
+        for argv, changes, named in (
+            (["overlay"], {"overlay_pixels": {"bgra": "KEY"}}, "overlay_pixels.bgra"),
+            (["overlay"], {"overlay_pixels": {"bgra": [3]}}, "overlay_pixels.bgra"), (["overlay"], {"overlay_pixels": 3}, "overlay_pixels"),
+            (["overlay", "--key", "KEY"], {"overlay_pixels": {"bgra": "KEY"}}, "overlay_pixels.bgra"),
+            (["caption", "check"], {"overlay_pixels": {"bgra": "KEY"}}, "overlay_pixels.bgra"),
+            (["caption", "check"], {"overlay_pixels": []}, "overlay_pixels"),
+            (["overlay"], {"overlays": 3}, "overlays"), (["overlay"], {"overlays": ["KEY"]}, "overlays"),
+            (["overlay"], {"overlays": {}}, "overlays"), (["overlay"], {"overlays": None}, "overlays"),
+            (["overlay", "--key", "KEY"], {"overlays": 3}, "overlays"),
+            (["overlay", "--legacy"], {"legacy_overlays": "KEY"}, "legacy_overlays"),
+        ):
+            with self.subTest(argv=argv, changes=changes):
+                code, err, colour = self._with_profile(argv, True, **changes)
+                self.assertEqual((code, colour), (output.USAGE, None), err)
+                self.assertIn(f"{named}: expected", err)
+
+    def test_a_profile_part_that_is_not_read_stops_nothing(self):
+        text = {"overlay_pixels": {"bgra": "KEY"}}
+        for argv, save, changes in (
+            (["overlay"], False, text), (["overlay", "--pixels", "bgra"], True, text), (["caption", "check"], False, text),
+            (["caption", "check"], True, {"overlays": 3}), (["overlay"], True, {"legacy_overlays": 3}),
+            (["overlay", "--key", "KEY"], True, {"overlays": None}), (["overlay", "--key", "KEY"], True, {"overlays": {}}),
+            (["overlay", "--key", "KEY"], True, {"overlays": {"OTHER": 3}}),
+            (["overlay", "--legacy"], True, {"legacy_overlays": {"KEY": "old"}, "overlays": 3}),
+        ):
+            with self.subTest(argv=argv, save=save, changes=changes):
+                self.assertEqual(self._with_profile(argv, save, **changes), (0, "", AMBER_RGBA if save else None))
 
     def test_a_blank_key_is_refused_before_steamvr(self):
         for keys in (["--key", ""], ["--key="], ["--key", " "], ["--key", "ASTAROT0", "--key", ""]):

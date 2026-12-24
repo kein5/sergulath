@@ -124,6 +124,10 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
                     string(entry, section, prefix)
 
     if target == "overlay":
+        table(profile, "legacy_overlays", "legacy_overlays", optional=True)
+        pixels = table(profile, "overlay_pixels", "overlay_pixels", optional=True)
+        if pixels and "bgra" in pixels:
+            strings(pixels["bgra"], "overlay_pixels.bgra")
         overlays = table(profile, "overlays", "overlays")
         if overlays == {}:
             record("overlays", "at least one overlay", "missing")

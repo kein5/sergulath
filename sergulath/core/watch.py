@@ -144,11 +144,12 @@ class CsvRecord:
         self._file = path.open("a", newline="", encoding="utf-8")
         try:
             target = os.fstat(self._file.fileno())
-            if protect is not None:
-                # Recheck the open file in case the destination changed before open.
+            self._earlier = target.st_size > 0
+            if protect is not None and self._earlier:
+                # Recheck the open file in case the destination changed before open. A new file is
+                # empty, and can have the inode number of a profile that was removed.
                 _check_target(target, protect)
             self._writer = csv.writer(self._file)
-            self._earlier = target.st_size > 0
             if not self._earlier:
                 self._writer.writerow(self.fields)
         except Exception:

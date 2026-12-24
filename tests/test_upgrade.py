@@ -543,6 +543,14 @@ class LinuxPackageTest(unittest.TestCase):
         self.assertEqual((result.status, result.to_version), ("fail", ""))
         self.assertIn("expected 0.7.0", result.reason)
 
+    def test_a_version_may_be_written_with_the_v_of_its_tag(self):
+        for options in ({"expect_version": "v0.7.0"}, {"to_path": None, "channel": "beta"}):
+            with self.subTest(options=options), tempfile.TemporaryDirectory() as root:
+                new = _make_package_tar(Path(root) / "new.tar.gz", "ASTAROT", NEW_EXE, "0.7.0")
+                result = self._update_to_manifest(b'{"version": "0.7.0"}', fetch=lambda url: {"version": "v0.7.0"},
+                                                  method="zip", download=lambda url, dest, sha256_url=None: new, **options)
+                self.assertEqual((result.status, result.to_version, result.reason), ("pass", "0.7.0", ""))
+
     def test_without_an_expected_version_an_unread_one_passes_only_when_no_change_is_required(self):
         result = self._update_to_manifest(b"{}")
         self.assertEqual((result.status, result.to_version), ("fail", ""))
@@ -675,6 +683,21 @@ class UpgradeCommandTest(unittest.TestCase):
             code, out, _ = _run(["upgrade", "channel", "--channel", "beta", "--from-version", "0.6.0", "--format", "json"])
         self.assertEqual(code, output.OK)
         self.assertTrue(json.loads(out)["newer"])
+
+    def test_what_is_not_a_version_is_a_usage_error_before_anything_is_asked_for(self):
+        for action, option, value in (
+            *((action, "--from-version", value) for action in ("channel", "check") for value in ("", " ", "0.6", "latest")),
+            ("check", "--expect-version", ""), ("check", "--expect-version", " "),
+        ):
+            with self.subTest(action=action, option=option, value=value), \
+                    mock.patch.object(upgrade, "fetch_json", return_value={"version": "0.7.0"}) as fetch, \
+                    mock.patch.object(upgrade, "run_upgrade_check", return_value=upgrade.UpgradeResult("pass", True)) as check:
+                work = ["--work-dir", "work"] if action == "check" else []
+                code, out, err = _run(["upgrade", action, *work, option, value])
+                self.assertEqual((code, out), (output.USAGE, ""), err)
+                self.assertIn(option, err)
+                fetch.assert_not_called()
+                check.assert_not_called()
 
     def test_empty_cache_dir_is_rejected_before_the_sandbox_install_is_cleared(self):
         blank = (["--cache-dir", " "], ["--cache-dir", "   "]) if host.WINDOWS else ()

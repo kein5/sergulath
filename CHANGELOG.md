@@ -36,6 +36,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 - `upgrade check` no longer passes on a release whose package is damaged or cannot be downloaded. It went on with the package's older name (`VRCT-VOX...`) after any failure, so a bad `ASTAROT...` package went unnoticed, or the reason named only the older one. It now uses that name only when the release has no package under the current one.
 - `upgrade check` on Windows keeps the registry snapshot of a check that was killed while an installer ran, and exits 1 until the new `upgrade restore --work-dir DIR` has put the registry back. It took a new snapshot of the changed registry over it, so the real app's install path was lost, and the app's own updater would have used the check's folder.
 - `driver register --restart` and `driver run --restart` wait until the restarted SteamVR has loaded the driver, as `hmd on --with-driver` does, and exit 4 when it never answers. `driver register` used to exit 0, and `driver run` ran the command without the virtual controllers.
+- `upgrade` refuses a `--from-version` that is not a version and a blank `--expect-version` (exit 2). `upgrade check --to PATH --expect-version "$UNSET"` passed without comparing the version. `--expect-version` now also takes the `v` of a release tag (`v0.7.1`), as `--from-version` does.
 
 ## [0.2.0] - 2026-12-24
 

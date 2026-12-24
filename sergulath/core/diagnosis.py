@@ -3,9 +3,9 @@
 `_scan` reads the lease file, checks each process and snapshot it names, looks for pending snapshots
 it does not name in this folder and the folders it leads to, then for temporary driver registrations
 that were not removed. `_decide` turns that into one status and one next step. Nothing here takes the
-lease, writes a file or talks to SteamVR, and the one program it runs is Windows' own `tasklist`, for
-the list of processes. `lock.read()` and `lock.live()` stay out of it: the first accepts any JSON
-object as a lease, the second drops missing snapshots and probes the command markers.
+lease, writes a file, talks to SteamVR or runs another program. `lock.read()` and `lock.live()` stay
+out of it: the first accepts any JSON object as a lease, the second drops missing snapshots and
+probes the command markers.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ import json
 import os
 import re
 import stat
-import subprocess
 from pathlib import Path
 
 from . import chaperone, driver, lock, registration, settings, steamvr, watch_summary
@@ -317,7 +316,7 @@ def _steamvr_running() -> bool | None:
     """From the list of processes alone. It is often what an interrupted command left undone."""
     try:
         running = steamvr.running_processes()
-    except (OSError, subprocess.SubprocessError):
+    except OSError:
         return None
     return "vrserver.exe" in running if running else None  # an unreadable /proc gives an empty list
 

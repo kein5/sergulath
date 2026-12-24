@@ -50,8 +50,7 @@ driver. A receipt for another OpenVR registry cannot be checked and is skipped.
 A driver that `driver register` added is not reported.
 
 `steamvr_running` says whether SteamVR's server is in the list of processes, or
-is null when that cannot be read. On Windows the list comes from `tasklist`, the
-one program the diagnosis runs. It does not change the status. The text names
+is null when that cannot be read. It does not change the status. The text names
 `sergulath steamvr start` only when nothing must be undone or checked first,
 because SteamVR may have been stopped on purpose.
 
@@ -164,8 +163,7 @@ report cannot reserve the machine.
    `lock.read()` (it accepts any JSON object as a lease) and `live()` (it drops
    missing holds and may open a marker with `r+b` and attempt an exclusive lock).
    Use OS process queries only. Never initialize OpenVR, send UDP, invoke
-   vrpathreg, launch children other than `tasklist`, contact the Frame or start
-   or stop SteamVR.
+   vrpathreg, launch children, contact the Frame or start or stop SteamVR.
 
 ### Claims and interrupted writes
 

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from sergulath import output
+from sergulath import cli, output, profiles
 from sergulath.commands import suite as command
 from sergulath.core import suite
 from tests.test_cli import _run
@@ -90,6 +90,18 @@ class RefusedCommandTest(unittest.TestCase):
             with self.subTest(path.name):
                 loaded = suite.load(path)
                 self.assertEqual(list(command.refused(loaded, suite.select(loaded, None, True))), [])
+
+    def test_the_bundled_suites_press_buttons_that_their_profile_has(self):
+        parser, pressed = cli.build_parser(), []
+        for path in Path("suites").glob("*.toml"):
+            for item in suite.select(suite.load(path), None, True):
+                for number, step in enumerate(item.case.steps, 1):
+                    if item.state == suite.PLANNED and step.run[:3] == ["sergulath", "overlay", "press"]:
+                        args = parser.parse_args(step.run[1:])
+                        with self.subTest(path.name, case=item.case.id, step=number):
+                            self.assertIn(args.button, profiles.load(args.profile)["buttons"][args.overlay])
+                        pressed.append(args.button)
+        self.assertTrue(pressed)
 
 
 if __name__ == "__main__":

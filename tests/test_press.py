@@ -24,6 +24,8 @@ class PressTest(unittest.TestCase):
         self.overlay.getOverlayWidthInMeters.return_value = 2
         self.overlay.getOverlayTextureSize.return_value = (400, 100)
         self.overlay.getOverlayTextureBounds.return_value = SimpleNamespace(uMin=0, uMax=0.5, vMin=1, vMax=0)
+        self.overlay.getOverlayTexelAspect.return_value = 1.0
+        self.enterContext(mock.patch("time.sleep"))
         self.overlay.isOverlayVisible.return_value = True
         self.overlay.getOverlayAlpha.return_value = 1.0
         self.overlay.isDashboardVisible.return_value = False
@@ -62,10 +64,24 @@ class PressTest(unittest.TestCase):
         self.driver.send.assert_called_once_with("connect right")
         self.driver.click.assert_not_called()
 
-    def test_raw_pixels_and_empty_bounds_fall_back_to_square(self):
-        self.overlay.getOverlayTextureSize.side_effect = [RuntimeError(), (0, 100)]
-        for _ in range(2):
-            self.assertEqual(press.overlay_size(self.overlay, 1), (2, 2))
+    def test_a_size_steamvr_gives_at_the_second_call_is_the_one_aimed_with(self):
+        self.overlay.getOverlayTextureSize.side_effect = [LookupError("InvalidTexture"), (400, 100)]
+        self.assertEqual(press.press(self.vr, "key", 0, 1, dry_run=True).target_m, [-1, -0.5, 0])
+
+    def test_texels_twice_as_wide_as_tall_halve_the_height(self):
+        self.overlay.getOverlayTexelAspect.return_value = 2.0
+        self.assertEqual(press.press(self.vr, "key", 0, 1, dry_run=True).target_m, [-1, -0.25, 0])
+
+    def test_an_empty_texture_is_taken_for_square(self):
+        self.overlay.getOverlayTextureSize.return_value = (0, 100)
+        self.assertEqual(press.press(self.vr, "key", 0, 1, dry_run=True).target_m, [-1, -1, 0])
+
+    def test_without_a_size_the_whole_texture_not_the_shown_part_is_taken_for_square(self):
+        self.overlay.getOverlayTextureSize.side_effect = RuntimeError()
+        for u_max, bottom in ((1, -1), (0.5, -2)):
+            with self.subTest(u_max=u_max):
+                self.overlay.getOverlayTextureBounds.return_value = SimpleNamespace(uMin=0, uMax=u_max, vMin=0, vMax=1)
+                self.assertEqual(press.press(self.vr, "key", 0, 1, dry_run=True).target_m, [-1, bottom, 0])
 
     def test_missing_or_untracked_overlay_does_not_connect(self):
         self.overlay.findOverlay.side_effect = [LookupError("missing"), 1]

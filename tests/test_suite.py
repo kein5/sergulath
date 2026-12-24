@@ -994,8 +994,8 @@ class SuitePlanTest(unittest.TestCase):
               mock.patch.object(cli.lock, "steamvr", side_effect=AssertionError)):
             rows, err = self.plan()
         self.assertEqual(err, "")
-        self.assertEqual(rows[-1], {"source": "summary", "selected": 26, "planned": 21,
-                                    "skipped": 3, "manual": 1, "unsupported": 1})
+        self.assertEqual(rows[-1], {"source": "summary", "selected": 26, "planned": 20,
+                                    "skipped": 3, "manual": 1, "unsupported": 2})
         states = {r["id"]: r["state"] for r in rows if r["source"] == "case"}
         self.assertEqual(states["E26"], "planned")
         self.assertEqual({k for k, v in states.items() if v == "skipped"}, {"E18", "E21", "E25"})

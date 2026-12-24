@@ -226,7 +226,7 @@ class WristTest(unittest.TestCase):
 
         errors = []
         with patch.object(suite, "run_step", run):
-            results, _ = suite.run_suite(self.plan, only=["E16", "E17"], log=record, cleanup_errors=errors)
+            results, _ = suite.run_suite(self.plan, only=["E16", "E14"], log=record, cleanup_errors=errors)
         self.assertEqual([r.status for r in results], [suite.FAIL, suite.SKIPPED])
         self.assertIn("disk full", errors[0]["problem"])
         self.assertEqual(commands[-5:], [
@@ -337,7 +337,7 @@ class WristTest(unittest.TestCase):
     def test_failed_phase_setup_stops_before_next_phase(self):
         self.snapshot.side_effect = [Path("existing")]
         with patch.object(suite, "run_step", return_value=SimpleNamespace(ok=True)) as run:
-            results, _ = suite.run_suite(self.plan, only=["E16", "E17", "E22"])
+            results, _ = suite.run_suite(self.plan, only=["E16", "E14", "E22"])
         self.assertEqual([r.status for r in results], [suite.ERROR, suite.SKIPPED, suite.SKIPPED])
         self.assertFalse(any(c.args[0].run[1] == "view" for c in run.call_args_list))
 

@@ -94,13 +94,21 @@ class RefusedCommandTest(unittest.TestCase):
                 self.changed.unlink(missing_ok=True)
                 code, out, err = self.suite("run", *cases, options=(*options, "--format", "json"),
                                             head=f"teardown = [{json.dumps(self.setup_hook)}]")
-                self.assertEqual((code, self.changed.exists()), (output.OK, runs))
+                self.assertEqual((code, self.changed.exists()), (output.OK if runs else output.NOT_MET, runs))
                 self.assertEqual(json.loads(out.splitlines()[-1])["pass"], int(runs))
                 self.assertEqual("no case was run" in err, not runs)
                 self.assertEqual(len(out.splitlines()) - 1, 1 if options else len(cases))
-                _, out, err = self.suite("plan", *cases, options=(*options, "--format", "json"))
+                code, out, err = self.suite("plan", *cases, options=(*options, "--format", "json"))
+                self.assertEqual(code, output.OK)
                 self.assertEqual('"source": "setup"' in out, runs)
                 self.assertEqual("no case will run" in err, not runs)
+                self.assertEqual("exit 1" in err, not runs)
+
+    def test_a_case_that_found_the_feature_missing_was_run(self):
+        lacking = step([sys.executable, "-c", "print('{\"status\": \"unsupported\", \"unsupported_on\": \"this system\"}'); raise SystemExit(1)"])
+        code, out, err = self.suite("run", case("G", lacking), options=("--format", "json"))
+        self.assertEqual((code, json.loads(out.splitlines()[-1])["unsupported"]), (output.OK, 1))
+        self.assertNotIn("no case was run", err)
 
     def test_the_list_still_shows_the_cases(self):
         self.assertEqual(self.suite("list", case("B", step(TYPO)))[0], output.OK)

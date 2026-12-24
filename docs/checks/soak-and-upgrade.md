@@ -27,6 +27,9 @@ The samples are always `--interval` apart and cover at least `--duration`. If th
 number of intervals, the run goes on to the end of the last one: `--duration 110 --interval 60`
 takes 120 s.
 
+Ctrl+C ends the run early with a summary of the samples taken so far (`interrupted = true`). It says
+what they showed, but `ok` is false and the exit code is 4, because the run did not cover `--duration`.
+
 What it checks:
 
 1. **Process liveness (`alive`)**: the initial PID stays alive across every sample (a crash or
@@ -38,7 +41,7 @@ What it checks:
    (default 120 MiB/h) alongside at least 16 MiB of net growth. If fewer than two samples are
    left after the warmup, all samples are judged, because one sample cannot show growth. The
    summary's `evaluated_samples` says how many were used.
-3. **Caption overlay continuity (`overlay_ok`)**: every `--overlay` key stays `found = true`,
+3. **Overlay continuity (`overlay_ok`)**: every `--overlay` key stays `found = true`,
    `visible = true`, and `alpha >= --min-alpha` in every sample. Pixel reads are omitted so the
    check works both on GPU-texture builds and while a real headset sits in standby. Each sample's line
    says `ok`, `not found`, `hidden` or `below --min-alpha` per overlay (`problem` in JSON, empty when

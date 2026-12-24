@@ -12,6 +12,8 @@ Pass criteria:
   leaves fewer than two samples after --warmup is judged on all of them.
 - Every --overlay key stays found, visible, and at alpha >= --min-alpha in every sample.
 
+Ctrl+C ends the run with a summary of the samples taken so far, which never passes (exit 4).
+
 Exit codes: 0 passed, 1 app not running or a check failed, 2 usage error, 3 SteamVR is not
 running (when --overlay is used), 4 failed.
 """
@@ -66,7 +68,7 @@ def _format_sample(sample: soak_core.SoakSample) -> str:
 
 
 def _format_summary(summary: soak_core.SoakSummary) -> str:
-    verdict = "PASS" if summary.ok else "FAIL"
+    verdict = "PASS" if summary.ok else "INTERRUPTED" if summary.interrupted else "FAIL"
     text = (
         f"soak {verdict}: pid={summary.pid} samples={summary.samples} elapsed={summary.elapsed_s:.0f}s "
         f"alive={summary.alive} private={summary.baseline_mb:.1f}->{summary.final_mb:.1f} MiB "
@@ -125,8 +127,14 @@ def run(args) -> int:
             return output.NOT_MET
 
     csv_record = soak_core.CsvRecord(Path(args.csv)) if args.csv else None
+    limits = {"warmup_s": args.warmup, "max_growth_mb": args.max_growth_mb, "max_slope_mb_per_hour": args.max_slope_mb_per_hour}
+    taken: list[soak_core.SoakSample] = []
+
+    def emit_summary(summary: soak_core.SoakSummary) -> None:
+        output.emit({"source": "summary", **summary.to_dict()}, _format_summary(summary), args.format)
 
     def emit_sample(sample: soak_core.SoakSample) -> None:
+        taken.append(sample)
         if csv_record:
             csv_record.add(sample)
         output.emit({"source": "sample", **sample.to_dict()}, _format_sample(sample), args.format)
@@ -139,17 +147,19 @@ def run(args) -> int:
                 pid=pid,
                 duration_s=args.duration,
                 interval_s=args.interval,
-                warmup_s=args.warmup,
-                max_growth_mb=args.max_growth_mb,
-                max_slope_mb_per_hour=args.max_slope_mb_per_hour,
+                **limits,
                 overlay_keys=args.overlay,
                 min_alpha=args.min_alpha,
                 read_overlays=read_ov,
                 on_sample=emit_sample,
             )
+    except KeyboardInterrupt:
+        if taken:
+            emit_summary(soak_core.summarize(taken, soak_core.planned_samples(args.duration, args.interval), **limits))
+        raise
     finally:
         if csv_record:
             csv_record.close()
 
-    output.emit({"source": "summary", **summary.to_dict()}, _format_summary(summary), args.format)
+    emit_summary(summary)
     return output.OK if summary.ok else output.NOT_MET

@@ -8,6 +8,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `audio check` refuses to listen for less time than `--min-active` (exit 2) unless a command follows `--`. It answered silence whatever was playing, so `--expect silence` passed.
 - `--help` names every action, every option that a command needs, and what each option and argument is for. `watch summary`, `profiles check` and `controller pose --show` were missing from the notes of their commands, and 14 options and arguments had no explanation.
+- `soak` ended by Ctrl+C prints a summary of the samples taken so far, marked `interrupted`. It still exits 4 and never passes. A run of 30 minutes stopped after 25 said nothing about its memory or its overlays.
 
 ### Fixed
 
@@ -25,6 +26,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 - `caption sample stop` checks that the app is back on its main page, as `app home` does, and exits 1 when it is not. With the app's UI in another language than `--lang` it found no button, said "sample stopped" and exited 0 while the sample went on. It now also says when no sample was being sent (`was_sending` in JSON).
 - `steamvr start` ends only when SteamVR stays up and takes clients, and exits 4 when it does not. It used to report a start after 8 seconds without looking again. Every command that restarts SteamVR now also tries once more when SteamVR quits in those seconds.
 - On Windows, a running program with a letter such as "ü" in its name no longer makes the commands that look at SteamVR's or the app's processes fail (`app status`, `steamvr status`, `lock diagnose` and others, exit 4). They read the list from `tasklist` in Python's default encoding, not in the one it is written in.
+- `soak` no longer calls every overlay a caption when it says why a run failed.
 - `watch --profile` names the keys given with `--overlay` that the profile lacks. It left them out of the record without a word, so a misspelled key showed only afterwards.
 - `hmd run`, `driver run` and `frame worn run` check the command after `--` before they change anything, and exit 2 when it cannot start: no such program, or a `sergulath` command with a mistake in it. A misspelled command restarted SteamVR twice, or changed the headset's settings and back, before it failed.
 - `controller pose --show` refuses a `--distance` of 0 or less (exit 2). It held the overlay at the head or behind it and reported success.

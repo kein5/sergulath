@@ -134,6 +134,7 @@ def switch_off(*, expected: str = "", deferred: bool = True, remove_driver: bool
     if snapshot:
         settings.check_restorable(snapshot)  # before SteamVR stops: a suspect snapshot changes nothing
     chaperone.check_universes(LABEL)
+    driver.openvr_paths()  # read again once SteamVR has stopped: a damaged one would leave it stopped
     target = snapshot or (settings.SNAPSHOTS / expected if expected else settings.restored_snapshot_name(LABEL))
     owned = None
     error = None

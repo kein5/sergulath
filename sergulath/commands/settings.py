@@ -9,6 +9,7 @@
                                           Put back the keys of the latest (or the named) snapshot.
   settings pending                        Snapshots not restored yet (a check that did not finish).
 
+The section of one app's settings is its app key: steam.app.438100.DominantHand=1.
 Values are JSON (300, false, "null"); other text is a string. A number must be finite. Snapshots
 are kept in records/settings/ (ignored by git); a restored one is renamed *.restored.json.
 
@@ -112,9 +113,9 @@ def _emit_changes(changes, fmt, snapshot=None) -> None:
 def run(args) -> int:
     if args.action == "show":
         data = settings.read()
-        keys = args.keys or [f"{s}.{n}" for s, values in data.items() if isinstance(values, dict) for n in values]
-        for key in keys:
-            value = settings.get(data, key)
+        shown = [(key, settings.get(data, key)) for key in args.keys] or [
+            (f"{section}.{name}", value) for section, values in data.items() if isinstance(values, dict) for name, value in values.items()]
+        for key, value in shown:
             output.emit({"key": key, "value": None if value == settings.MISSING else value,
                          "present": value != settings.MISSING},
                         f"{key} = {'(absent)' if value == settings.MISSING else value}", args.format)

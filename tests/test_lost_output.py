@@ -15,6 +15,7 @@ from sergulath import output
 from sergulath.core import lock, steamvr
 
 CLOSED = "sergulath: the reader of the output has gone, so the command stopped there"
+NO_STDOUT = "sergulath: there is no output to write to, so the command stopped there"
 
 
 class LostOutputTest(unittest.TestCase):
@@ -109,6 +110,30 @@ class LostOutputTest(unittest.TestCase):
         """pythonw has none."""
         with mock.patch.object(sys, "stdout", None), mock.patch.object(sys, "stderr", None):
             output.drop_unwritten()
+            output.note("restarting SteamVR")
+            for fmt in output.FORMATS:
+                with self.subTest(fmt), mock.patch.object(sys, "stdout", None):
+                    with self.assertRaises(output.Lost) as raised:
+                        output.emit({}, "applied", fmt)
+                    self.assertEqual(f"sergulath: {raised.exception}", NO_STDOUT)
+                    self.addCleanup(sys.stdout.close)
+                    output.emit({}, "restored", fmt)  # while the command undoes its change
+
+    @unittest.skipIf(os.name == "nt", "a POSIX shell closes them")
+    def test_closed_outputs_keep_the_exit_code(self):
+        """`2>&-`: every answer that was said on stderr ended with exit 1, as if something had not been found."""
+        def closed(how, *command):
+            done = subprocess.run(["sh", "-c", f'exec "$@" {how}', "sh", sys.executable, "-m", "sergulath", *command], cwd=self.root,
+                                  env=self.env, capture_output=True, text=True, encoding="utf-8", timeout=60)
+            return done.returncode, done.stderr.strip()
+
+        for how, said in ((">&-", NO_STDOUT), (">&- 2>&-", "")):
+            with self.subTest(how):
+                self.assertEqual(closed(how, "settings", "show"), (output.FAILED, said))
+        self.assertEqual(closed("2>&-", "settings", "show"), (output.OK, ""))
+        self.assertEqual(closed("2>&-", "settings", "set", "x"), (output.USAGE, ""))
+        (self.root / "openvrpaths.vrpath").unlink()  # where SteamVR keeps its settings is not known now
+        self.assertEqual(closed("2>&-", "settings", "show"), (output.FAILED, ""))
 
 
 if __name__ == "__main__":

@@ -94,6 +94,7 @@ def parse(lines, source: str, latest: datetime | None = None) -> list[Line]:
     """Timed lines from one log; untimed lines are joined to the line before them. The log ends by `latest`."""
     found: list[Line] = []
     from_local: list[Line] = []
+    untimed: dict[int, list[str]] = {}  # joined at the end: one at a time, a long dump would take minutes
     for raw in lines:
         raw = raw.rstrip("\r\n")
         m = STEAMVR_TIME.match(raw)
@@ -110,7 +111,9 @@ def parse(lines, source: str, latest: datetime | None = None) -> list[Line]:
                 found.append(Line(when, source, raw[m.end():].strip()))
                 continue
         if found and raw.strip():
-            found[-1].text += " " + raw.strip()
+            untimed.setdefault(len(found) - 1, []).append(raw.strip())
+    for number, more in untimed.items():
+        found[number].text = " ".join([found[number].text, *more])
     _tell_repeated_hour_apart(from_local, latest)
     return found
 

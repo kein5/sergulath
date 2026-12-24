@@ -154,6 +154,9 @@ def run(args) -> int:
     if args.save == "" or (os.name == "nt" and args.save is not None and not args.save.strip(" ")):
         output.note("--save requires a non-empty folder")
         return output.USAGE
+    if args.key and any(not key.strip() for key in args.key):
+        output.note("--key requires a non-empty key")
+        return output.USAGE
     target = frame.Target(args.host, args.user, Path(args.identity))
     records = frame.overlay_states(target, args.key or SYSTEM_OVERLAYS, Path(args.save) if args.save else None,
                                    _note_left)

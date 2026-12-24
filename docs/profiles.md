@@ -105,7 +105,7 @@ Top level:
 | `exe` | string | `app status`, `app start`, `app press`, `app type`, `app home`, `caption sample stop` | Install path of the executable. |
 | `legacy_exe` | list of string | the same | Older install paths, tried in order when `exe` does not exist. |
 | `main_window_title` | string | `app press`, `app type`, `app home`, `upgrade`, `caption sample` | The main window's title. |
-| `log` | string | `logs` | The app's log file. |
+| `log` | string | `logs` | The app's log file. Its lines start with the date, the time and the zone, such as `2026-12-25T10:00:00.123Z`, `2026-12-25 19:00:00 +09:00` or `2026-12-25 10:00:00,123 UTC`. |
 | `legacy_log` | list of string | `logs` | Older log paths. |
 | `other_windows` | table of strings or lists | `app press`, `app type`, `app home`, `caption sample` | Other top-level windows to search for buttons, by role: `settings = ["Settings", "設定"]` (titles in any UI language). |
 | `check_settings` | table | `app start --fresh`, `upgrade` | Settings seeded into the isolated settings folder a check starts the app with, so a check needs no first-run setup. The keys are the app's own setting names. |

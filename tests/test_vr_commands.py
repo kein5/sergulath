@@ -202,6 +202,25 @@ class ControllerTest(unittest.TestCase):
                 steamvr.background_client.assert_not_called()
                 self.driver.set_pose.assert_not_called()
 
+    def test_show_needs_a_place_in_front_of_the_head(self):
+        """At 0 or less the overlay would be held at the head or behind it, and the command would still succeed."""
+        with mock.patch.object(controller, "_holding_to_show", return_value=controller.aim.IDENTITY) as holding:
+            self.driver.read_pose.return_value = controller.aim.IDENTITY
+            for option in (["--distance", "0"], ["--distance=-0.0"], ["--distance=-0.45"], ["--distance", "0", "--below", "0"]):
+                with self.subTest(option=option):
+                    code, out, err = _run(["controller", "pose", "--hand", "left", "--show", "key", *option])
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("--distance", err)
+                    self.assertIn("positive", err)
+            steamvr.background_client.assert_not_called()
+            self.driver.set_pose.assert_not_called()
+            for option, wanted in (([], (0.45, 0.10)), (["--distance", "0.05"], (0.05, 0.10)),
+                                   (["--below", "0"], (0.45, 0)), (["--below=-0.1"], (0.45, -0.1))):  # below eye level or above it
+                with self.subTest(option=option):
+                    code, _, _ = _run(["controller", "pose", "--hand", "left", "--show", "key", *option])
+                    self.assertEqual(code, output.OK)
+                    self.assertEqual(holding.call_args.args[2:], wanted)
+
     def test_show_rejects_an_orientation_before_connecting(self):
         for option in (["--look-at", "1", "0", "0"], ["--rotation", "0", "0", "1", "0"]):
             with self.subTest(option=option[0]), \

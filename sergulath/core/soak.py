@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import host, watch
+from . import host, lock, watch
 from . import overlay as overlay_core
 
 MB = 1024 * 1024
@@ -37,6 +37,7 @@ class ProcessMemory:
     main_working_set_mb: float
     tree_private_mb: float
     tree_working_set_mb: float
+    created: str = ""  # see lock.created
 
 
 @dataclass
@@ -224,6 +225,7 @@ def sample_process_tree(root_pid: int) -> ProcessMemory | None:
         main_working_set_mb=round(main_ws / MB, 2),
         tree_private_mb=round(tree_priv / MB, 2),
         tree_working_set_mb=round(tree_ws / MB, 2),
+        created=lock.created(root_pid),
     )
 
 
@@ -350,11 +352,14 @@ def run_soak(
     count = planned_samples(duration_s, interval_s)
     started = clock()
     samples: list[SoakSample] = []
+    created = ""
 
     for n in range(count):
         now_iso = datetime.now().astimezone().isoformat(timespec="seconds")
         elapsed = round(clock() - started, 1)
         mem = read_process(pid)
+        if mem and created and mem.created not in ("", created):
+            mem = None  # the process has ended and its PID was given to another one
         if mem is None or not mem.alive:
             sample = SoakSample(time=now_iso, sample=n, elapsed_s=elapsed, pid=pid, alive=False, overlay_ok=False)
             samples.append(sample)
@@ -362,6 +367,7 @@ def run_soak(
                 on_sample(sample)
             break
 
+        created = created or mem.created
         ov_records: list[dict] | None = None
         ov_ok = True
         if overlay_keys and read_overlays is not None:

@@ -160,6 +160,11 @@ def alive(pid: int) -> bool:
     return _process(pid)[0]
 
 
+def created(pid: int) -> str:
+    """Tells a process from a later one with the same PID; "" when this system does not say."""
+    return _process(pid)[1] or ""
+
+
 def read() -> dict | None:
     """The lease, or None without a file. One that cannot be read may still hold a change, so it is an error."""
     path = lease_file()

@@ -93,6 +93,29 @@ class ExamplesTest(unittest.TestCase):
                 self.assertRegex(" ".join(paragraph.split()), pattern)
 
 
+def outline(path):
+    """The levels of the headings and the languages of the code blocks, in order."""
+    found, code = [], False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("```"):
+            code = not code
+            if code:
+                found.append(line)
+        elif not code and re.match(r"#+ ", line):
+            found.append(line.split()[0])
+    return found
+
+
+class TranslationsTest(unittest.TestCase):
+    def test_each_japanese_document_has_the_sections_and_examples_of_the_english_one(self):
+        translations = sorted((ROOT / "docs").glob("*.ja.md"))
+        self.assertIn(READMES[1], translations)
+        for path in translations:
+            english = READMES[0] if path == READMES[1] else path.with_name(path.name.replace(".ja.md", ".md"))
+            with self.subTest(path=path.relative_to(ROOT)):
+                self.assertEqual(outline(path), outline(english))
+
+
 # Public numbers are independent of sergulath.output. Keep both translations together.
 EXIT_CODES = (
     (0, "for success", "が完了"),

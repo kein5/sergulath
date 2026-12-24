@@ -26,6 +26,9 @@ from pathlib import Path
 WINDOWS = sys.platform == "win32"
 LINUX = sys.platform.startswith("linux")
 CLEANUP_S = 180.0  # an interrupted command may have to restart SteamVR to undo what it did
+# After Ctrl+C. Less than CLEANUP_S: who waits here may be a suite's step, and has its own change to undo after this.
+INTERRUPTED_S = CLEANUP_S / 2
+SAY_AFTER_S = 2.0  # how long that goes on without a word
 
 
 def system_name() -> str:
@@ -289,9 +292,37 @@ def end_group(proc: subprocess.Popen, force: bool = False) -> None:
         pass
 
 
-def run_within(command: list[str], *, timeout: float, env: dict | None = None) -> subprocess.CompletedProcess:
+def _communicate(process: subprocess.Popen, timeout: float | None = None, waiting=None) -> tuple[str | None, str | None]:
+    """`process.communicate`, but Ctrl+C, which the command got too, leaves it INTERRUPTED_S to undo what it did.
+    `waiting` is called when that takes a while. Another Ctrl+C ends the wait."""
+    try:
+        return process.communicate(timeout=timeout)
+    except KeyboardInterrupt:
+        interrupted = time.monotonic()
+        while process.poll() is None and (waited := time.monotonic() - interrupted) < INTERRUPTED_S:
+            if waiting and waited > SAY_AFTER_S:
+                waiting()
+                waiting = None
+            with suppress(subprocess.TimeoutExpired):
+                process.communicate(timeout=0.1)  # a full pipe would stop its cleanup
+        raise
+
+
+def run_attached(command: list[str], waiting=None) -> int:
+    """`subprocess.run(command).returncode`, but the command can undo what it did after Ctrl+C: see `_communicate`."""
+    with subprocess.Popen(command) as process:
+        try:
+            _communicate(process, waiting=waiting)
+        except BaseException:
+            process.kill()
+            raise
+    return process.returncode
+
+
+def run_within(command: list[str], *, timeout: float | None, env: dict | None = None) -> subprocess.CompletedProcess:
     """`subprocess.run` with the output captured as text; after `timeout` seconds, TimeoutExpired
     with what the command printed (on Windows None while a program that it started keeps it open).
+    After Ctrl+C the command can undo what it did: see `_communicate`.
 
     On Linux a command whose time is up is first interrupted as by Ctrl+C, together with what it
     started, so that it can undo what it did (`frame worn run`). What is left after CLEANUP_S is
@@ -311,7 +342,7 @@ def run_within(command: list[str], *, timeout: float, env: dict | None = None) -
             signal.signal(signal.SIGINT, signal.SIG_IGN)
     with process:
         try:
-            stdout, stderr = process.communicate(timeout=timeout)
+            stdout, stderr = _communicate(process, timeout)
         except subprocess.TimeoutExpired as expired:
             if LINUX:
                 _end_overdue(process)
@@ -325,7 +356,7 @@ def run_within(command: list[str], *, timeout: float, env: dict | None = None) -
                     # to the reader threads, which end with it.
                     process.stdout = process.stderr = None
             raise
-        except BaseException:  # Ctrl+C: the command got it too, and `communicate` gave it a moment
+        except BaseException:
             process.kill()
             raise
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)

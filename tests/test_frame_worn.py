@@ -134,11 +134,11 @@ class FrameWornTest(unittest.TestCase):
         headset = self.use(Headset())
         seen = []
 
-        def child(command):
+        def child(command, *_):
             seen.append(dict(headset.stored))
-            return subprocess.CompletedProcess(command, 7)
+            return 7
 
-        with mock.patch("sergulath.commands._run.subprocess.run", side_effect=child):
+        with mock.patch("sergulath.core.host.run_attached", side_effect=child):
             code, _, _ = _run(["frame", "worn", "run", "--", sys.executable])
         self.assertEqual((code, seen), (7, [frame_worn.WORN]))
         self.assertEqual((headset.stored, self.pending()), ({}, []))
@@ -146,7 +146,7 @@ class FrameWornTest(unittest.TestCase):
     def test_run_does_not_start_the_command_on_a_headset_in_standby(self):
         headset = self.use(Headset())
         headset.stays_asleep = True
-        with mock.patch("sergulath.commands._run.subprocess.run") as child:
+        with mock.patch("sergulath.core.host.run_attached") as child:
             self.assertEqual(_run(["frame", "worn", "run", "--", sys.executable])[0], output.FAILED)
         child.assert_not_called()
         self.assertEqual((headset.stored, self.pending()), ({}, []))

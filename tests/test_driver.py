@@ -12,7 +12,6 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 from sergulath import cli, output
@@ -434,7 +433,7 @@ class CommandsTest(unittest.TestCase):
         with mock.patch.object(driver, "is_registered", side_effect=[False, True]), \
                 mock.patch.object(driver, "register", lambda *a: calls.append("register")), \
                 mock.patch.object(driver, "unregister", lambda *a: calls.append("unregister")), \
-                mock.patch("subprocess.run", lambda *a, **k: SimpleNamespace(returncode=7)):
+                mock.patch("sergulath.core.host.run_attached", lambda *a, **k: 7):
             code, _, _ = _run(["driver", "run", "--", sys.executable])
         self.assertEqual(code, 7)
         self.assertEqual(calls, ["register", "unregister"])
@@ -456,7 +455,7 @@ class CommandsTest(unittest.TestCase):
                 mock.patch.object(driver.time, "monotonic", side_effect=itertools.count()), \
                 mock.patch.object(driver.time, "sleep"), \
                 mock.patch.object(lock, "steamvr", lambda command: contextlib.nullcontext()), \
-                mock.patch("subprocess.run", lambda *a, **k: done.append("command") or SimpleNamespace(returncode=7)):
+                mock.patch("sergulath.core.host.run_attached", lambda *a, **k: done.append("command") or 7):
             code, out, err = _run(argv)
         return code, out, err, done
 

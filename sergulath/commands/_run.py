@@ -1,6 +1,5 @@
 """What driver run, hmd run and frame worn run share: the check of CMD, and the child and recovery exit codes."""
 
-import subprocess
 import sys
 
 from .. import output
@@ -34,7 +33,8 @@ def with_recovery(args, setup, recover, advice: str) -> int:
     failed = interrupted = False
     try:
         setup()
-        child_exit = subprocess.run(command).returncode
+        child_exit = host.run_attached(command, lambda: output.note(
+            f"interrupted: waiting up to {host.INTERRUPTED_S:.0f} s for the command to end. Ctrl+C again ends it now"))
     except KeyboardInterrupt:
         interrupted = True
         raise

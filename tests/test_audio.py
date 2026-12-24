@@ -380,7 +380,7 @@ class AudioCommandTest(unittest.TestCase):
 
     def test_during_command_is_deferred_until_recording_and_uses_the_same_python(self):
         self.check.return_value = audio.level_of(self.device, b"", 1, -50, 300, None)
-        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
+        with mock.patch.object(audio.host, "run_within", return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
             code, _, _ = _run(["audio", "check", "--device", "Cable", "--", "sergulath", "profiles"])
             self.assertEqual(code, output.NOT_MET)
             run.assert_not_called()

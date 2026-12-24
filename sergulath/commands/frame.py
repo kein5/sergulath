@@ -50,7 +50,7 @@ def add_arguments(parser) -> None:
     sub = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
     o = sub.add_parser("overlays", help="list the headset's own system overlays, optionally saving readable images")
     o.add_argument("--key", action="append", help="overlay key to read instead of the default system set (repeatable)")
-    o.add_argument("--save", metavar="DIR", help="copy readable overlay images to DIR/<key>.png")
+    o.add_argument("--save", metavar="DIR", help="copy readable overlay images to DIR/<key>.png (characters a file name cannot hold as %%XX)")
     output.add_format(o)
     worn = sub.add_parser("worn", help="keep the headset awake as if worn (changes a setting on it), and undo that")
     worn_sub = worn.add_subparsers(dest="worn", required=True, metavar="ACTION")

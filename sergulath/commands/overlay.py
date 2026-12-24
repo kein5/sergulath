@@ -32,7 +32,7 @@ def add_arguments(parser) -> None:
     parser.add_argument("--profile", default="astarot", help="app profile: a bundled name or a TOML file path (default astarot; see `sergulath profiles` and docs/profiles.md)")
     parser.add_argument("--legacy", action="store_true", help="use the profile's older overlay keys")
     parser.add_argument("--key", action="append", help="overlay key to read instead of the profile's (repeatable)")
-    parser.add_argument("--save", metavar="DIR", help="save each overlay's pixels as DIR/<key>.png")
+    parser.add_argument("--save", metavar="DIR", help="save each overlay's pixels as DIR/<key>.png (characters a file name cannot hold as %%XX)")
     parser.add_argument("--pixels", choices=("profile", "rgba", "bgra"), default="profile",
                         help="byte order of the overlays' images for --save: from the profile's [overlay_pixels] "
                              "(default), or every key as rgba (SetOverlayRaw) or bgra (a B8G8R8A8 texture)")

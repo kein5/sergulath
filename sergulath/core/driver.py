@@ -30,7 +30,22 @@ from . import host, steamvr, steamvr_status
 
 PORT = 39581
 NAME = "sergulath"
-REPO = Path(__file__).resolve().parents[2]
+
+
+def _checkout() -> Path:
+    """Where the driver's sources and its build are: the checkout that this package is part of or, after
+    `pip install .`, the one that the command runs in."""
+    own = Path(__file__).resolve().parents[2]
+    try:
+        for folder in (own, Path.cwd()):
+            if (folder / "driver" / NAME / "driver.vrdrivermanifest").is_file():
+                return folder
+    except OSError:  # the working folder is gone or closed to us
+        pass
+    return own
+
+
+REPO = _checkout()
 SOURCE = REPO / "driver"
 STAGE = REPO / "build" / "driver" / NAME
 TARGET = REPO / "build" / "driver-target"
@@ -275,7 +290,7 @@ def build(cargo: str = "cargo", toolchain: str | None = None, target_dir: Path |
     `target_dir` is cargo's build folder (default build/driver-target, or CARGO_TARGET_DIR)."""
     require_supported()
     if not SOURCE.is_dir():
-        raise DriverError(f"no driver sources at {SOURCE}: run from a checkout of the repository")
+        raise DriverError(f"no driver sources at {SOURCE}: run this in the folder of the cloned repository")
     if steamvr_holds(STAGE):
         raise DriverError("SteamVR has the staged driver loaded; quit SteamVR (or `driver unregister --restart`) first")
     command = [cargo] + ([f"+{toolchain}"] if toolchain else []) + [

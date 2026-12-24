@@ -5,6 +5,9 @@ import csv
 import ctypes
 import io
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,7 +15,7 @@ from unittest import mock
 
 from sergulath import cli, output
 from sergulath.core import app as app_core
-from sergulath.core import host, overlay, soak, steamvr
+from sergulath.core import host, lock, overlay, soak, steamvr
 
 
 def _run(argv):
@@ -120,6 +123,36 @@ class SoakLoopTest(unittest.TestCase):
         self.assertFalse(summary.ok)
         self.assertFalse(summary.alive)
         self.assertIn("exited", summary.reason)
+
+    def test_another_process_with_the_same_id_is_not_the_app(self):
+        for created, samples, ok in ((["1", "1", "2", "2"], 3, False),  # the app ended, its number was given out again
+                                     (["1", "", "2", "2"], 3, False),
+                                     (["1", "1", "1", "1"], 4, True),
+                                     (["1", "", "1", ""], 4, True),  # not every system says when a process started
+                                     (["", "2", "2", "2"], 4, True)):
+            with self.subTest(created=created):
+                left = iter(created)
+                taken, summary = soak.run_soak(
+                    pid=99, duration_s=3.0, interval_s=1.0, warmup_s=0.0, sleep=lambda _s: None,
+                    read_process=lambda pid: soak.ProcessMemory(pid, True, 1, 1.0, 1.0, 1.0, 1.0, created=next(left)))
+                self.assertEqual((len(taken), summary.ok, summary.alive), (samples, ok, ok))
+                if not ok:
+                    self.assertFalse(taken[-1].alive)
+                    self.assertIn("process 99 exited at sample 2", summary.reason)
+
+    def test_a_process_is_told_apart_by_when_it_started(self):
+        own = soak.sample_process_tree(os.getpid())
+        self.assertTrue(own.created)
+        self.assertEqual(soak.sample_process_tree(os.getpid()).created, own.created)
+        with subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL) as other:
+            try:
+                self.assertNotIn(soak.sample_process_tree(other.pid).created, ("", own.created))
+            finally:
+                other.kill()
+        for known, created in (("then", "then"), (None, "")):
+            with self.subTest(known=known), mock.patch.object(lock, "_process", return_value=(True, known)):
+                self.assertEqual(soak.sample_process_tree(os.getpid()).created, created)
 
     def test_overlay_dropping_below_min_alpha_fails(self):
         ticks = [0.0]

@@ -4,6 +4,7 @@ min_version = "2026.11.14"
 
 [tools]
 rust = { version = "1.100.1", profile = "minimal", components = "clippy,rustfmt" }
-python = "3.14.10"
+# The first is the one that `python` runs. The second is the oldest that pyproject.toml allows: CI runs the unit tests on both.
+python = ["3.14.10", "3.11.18"]
 cocogitto = "7.0.0"
 cargo-deny = "0.22.2"

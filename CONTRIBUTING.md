@@ -20,7 +20,7 @@ python -m unittest discover -s tests -t .       # Python unit tests
 cargo test --manifest-path driver/Cargo.toml    # virtual controller driver (Rust toolchain)
 ```
 
-CI runs the Python unit tests and a package install on Windows and Linux for every pull request.
+CI runs the Python unit tests and a package install on Windows and Linux for every pull request. The unit tests run on both versions of Python that `mise.toml` pins: the one we develop with, and the oldest one that `pyproject.toml` allows.
 
 ## Ground rules for changes
 

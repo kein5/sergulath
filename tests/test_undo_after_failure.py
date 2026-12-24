@@ -122,6 +122,24 @@ class UndoAfterFailureTest(unittest.TestCase):
                     self.assertEqual(self.file.read_text(), "{}")
                     self.assertIsNone(lock.live(lock.read()))
 
+    def test_an_earlier_change_that_waits_for_its_undo_does_not_keep_steamvr_stopped(self):
+        self.steamvr(True)
+        self.assertEqual(_run(SET)[0], output.OK)
+        with mock.patch.object(settings, "apply", side_effect=OSError("disk full")):
+            self.fails(SET, "disk full")
+        self.assertTrue(self.running)
+        self.assertEqual(len(settings.pending()), 1)
+
+    def test_a_running_steamvr_is_stopped_only_with_restart(self):
+        self.steamvr(False)
+        self.assertEqual(_run(SET[:-1])[0], output.OK)
+        before = self.file.read_text()
+        log = self.steamvr(True)
+        for argv in (SET[:-1], ["settings", "restore"]):
+            with self.subTest(argv):
+                self.fails(argv, "--restart")
+                self.assertEqual((log, self.file.read_text()), ([], before))
+
     def test_an_interruption_before_the_change_starts_steamvr_again(self):
         for argv in (SET, ["view", "open"], ["hmd", "on"]):
             with self.subTest(argv, interrupted="the change"):

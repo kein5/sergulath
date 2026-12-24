@@ -25,7 +25,7 @@ import os
 import re
 
 from .. import output
-from ..core import chaperone, driver, lock, steamvr
+from ..core import chaperone, driver, lock, settings, steamvr
 
 NAME = "chaperone"
 HELP = "show the play area, change it with a snapshot, and restore it"
@@ -107,9 +107,8 @@ def _restore(args) -> int:
     token = os.environ.pop("SERGULATH_BOUNDARY_TOKEN", "")
     if re.fullmatch(r"[0-9a-f]{32}", token):
         (snapshot.parent / f"{token}.restoring").write_bytes(bytes(snapshot.resolve()))
-    if "vrserver.exe" in steamvr.running_processes():
-        driver.quit_steamvr()
-    path = chaperone.write_back(snapshot)
+    with settings.steamvr_stopped("vrserver.exe" in steamvr.running_processes()):
+        path = chaperone.write_back(snapshot)
     driver.start_steamvr()
     now = path.read_text(encoding="utf-8") if path.is_file() else None
     same = chaperone.same_areas(now, kept["content"])

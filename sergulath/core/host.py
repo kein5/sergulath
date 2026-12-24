@@ -1,5 +1,5 @@
 """What differs between Windows and Linux: the process list, Steam's folders, starting Steam and
-ending processes. The rest of the package asks here instead of calling `tasklist` or the registry.
+ending processes. The rest of the package asks here instead of the system's own calls or the registry.
 
 Process names keep the Windows spelling on both systems (lower case, ending in `.exe`), so
 callers compare one name: on Linux `vrserver` is listed as `vrserver.exe`.
@@ -90,16 +90,36 @@ def normalize(name: str) -> str:
     return name if name.endswith(".exe") else name + ".exe"
 
 
-def _tasklist() -> list[tuple[str, int]]:
-    out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, check=True,
-                         encoding="oem", errors="replace",  # what it writes, whatever Python's default is
-                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
-    found = []
-    for line in out.splitlines():
-        parts = [p.strip('"') for p in line.split('","')]
-        if len(parts) > 1 and parts[1].isdigit():
-            found.append((parts[0].lower(), int(parts[1])))
-    return found
+def windows_processes() -> list[tuple[str, int, int]]:
+    """(name, pid, parent pid) of every process on Windows, from the system itself: `tasklist` writes "?" for each
+    letter of a name that its code page lacks."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):  # PROCESSENTRY32W
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", wintypes.WCHAR * wintypes.MAX_PATH)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snapshot == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        found, entry = [], Entry(dwSize=ctypes.sizeof(Entry))
+        more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            found.append((entry.szExeFile, entry.th32ProcessID, entry.th32ParentProcessID))
+            more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+        return found
+    finally:
+        kernel32.CloseHandle(snapshot)
 
 
 def _linux_name(proc: Path) -> str | None:
@@ -151,7 +171,7 @@ def _proc_table(root: Path = Path("/proc")) -> list[tuple[str, int]]:
 
 def process_table() -> list[tuple[str, int]]:
     """(name, pid) of every running process, names normalized (see `normalize`)."""
-    return _tasklist() if WINDOWS else _proc_table()
+    return [(name.lower(), pid) for name, pid, _ in windows_processes()] if WINDOWS else _proc_table()
 
 
 def running_names() -> set[str]:

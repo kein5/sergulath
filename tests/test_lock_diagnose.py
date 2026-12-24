@@ -647,7 +647,6 @@ class DiagnoseTest(unittest.TestCase):
 
     def test_the_diagnosis_goes_on_without_a_list_of_processes(self):
         for name, unreadable in (("denied", {"side_effect": OSError("denied")}),
-                                 ("tasklist failed", {"side_effect": subprocess.CalledProcessError(1, "tasklist")}),
                                  ("no /proc", {"return_value": set()})):
             with self.subTest(name), mock.patch.object(steamvr, "running_processes", **unreadable):
                 record, text = self.diagnose("clear_in_scope", output.OK)

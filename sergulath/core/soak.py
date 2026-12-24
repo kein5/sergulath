@@ -116,70 +116,6 @@ class SoakSummary:
         return asdict(self)
 
 
-def _win_process_tree_pids(root_pid: int) -> list[int]:
-    """Return [root_pid, ...descendants] on Windows, or [] if root_pid is not running."""
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    TH32CS_SNAPPROCESS = 0x00000002
-    INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
-    MAX_PATH = 260
-
-    class PROCESSENTRY32W(ctypes.Structure):
-        _fields_ = [
-            ("dwSize", ctypes.c_uint32),
-            ("cntUsage", ctypes.c_uint32),
-            ("th32ProcessID", ctypes.c_uint32),
-            ("th32DefaultHeapID", ctypes.c_size_t),
-            ("th32ModuleID", ctypes.c_uint32),
-            ("cntThreads", ctypes.c_uint32),
-            ("th32ParentProcessID", ctypes.c_uint32),
-            ("pcPriClassBase", ctypes.c_long),
-            ("dwFlags", ctypes.c_uint32),
-            ("szExeFile", ctypes.c_wchar * MAX_PATH),
-        ]
-
-    kernel32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
-    kernel32.CreateToolhelp32Snapshot.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
-    kernel32.Process32FirstW.restype = ctypes.c_int
-    kernel32.Process32FirstW.argtypes = [ctypes.c_void_p, ctypes.POINTER(PROCESSENTRY32W)]
-    kernel32.Process32NextW.restype = ctypes.c_int
-    kernel32.Process32NextW.argtypes = [ctypes.c_void_p, ctypes.POINTER(PROCESSENTRY32W)]
-    kernel32.CloseHandle.restype = ctypes.c_int
-    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
-
-    snap = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
-    if not snap or snap == INVALID_HANDLE_VALUE:
-        return []
-    children: dict[int, list[int]] = {}
-    present: set[int] = set()
-    try:
-        entry = PROCESSENTRY32W()
-        entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
-        if kernel32.Process32FirstW(snap, ctypes.byref(entry)):
-            while True:
-                pid = int(entry.th32ProcessID)
-                ppid = int(entry.th32ParentProcessID)
-                present.add(pid)
-                children.setdefault(ppid, []).append(pid)
-                if not kernel32.Process32NextW(snap, ctypes.byref(entry)):
-                    break
-    finally:
-        kernel32.CloseHandle(snap)
-
-    if root_pid not in present:
-        return []
-    tree = [root_pid]
-    seen = {root_pid}
-    stack = [root_pid]
-    while stack:
-        current = stack.pop()
-        for child in children.get(current, ()):
-            if child not in seen:
-                seen.add(child)
-                tree.append(child)
-                stack.append(child)
-    return tree
-
-
 def _win_memory_bytes(pid: int) -> tuple[int, int] | None:
     """Return (private_bytes, working_set_bytes) for one running PID on Windows, or None."""
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -263,9 +199,10 @@ def _kb_fields(text: str) -> dict:
 def sample_process_tree(root_pid: int) -> ProcessMemory | None:
     """Read memory of `root_pid` and its descendants; None when `root_pid` is no longer alive."""
     if sys.platform == "win32":
-        pids, memory = _win_process_tree_pids(root_pid), _win_memory_bytes
+        parents, memory = {pid: parent for _, pid, parent in host.windows_processes()}, _win_memory_bytes
     else:
-        pids, memory = host.tree(root_pid, host.parent_map()), _linux_memory_bytes
+        parents, memory = host.parent_map(), _linux_memory_bytes
+    pids = host.tree(root_pid, parents)
     if not pids:
         return None
     main = memory(root_pid)

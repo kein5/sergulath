@@ -121,3 +121,8 @@ def load_with_source(name: str) -> tuple[dict, tuple[Path, os.stat_result] | Non
 def overlay_keys(profile: dict, legacy: bool = False) -> list[str]:
     table = profile.get("legacy_overlays" if legacy else "overlays", {})
     return list(table)
+
+
+def bgra_keys(profile: dict) -> set[str]:
+    """The overlays whose pixels SteamVR hands back as BGRA."""
+    return set(profile.get("overlay_pixels", {}).get("bgra", []))

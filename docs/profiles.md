@@ -42,7 +42,7 @@ sergulath profiles check --profile astarot --for app-status --format json
 sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en --line one
 ```
 
-- `overlay` checks for at least one key and string description in `[overlays]` for the default listing.
+- `overlay` checks for at least one key and string description in `[overlays]` for the default listing. If present, `[legacy_overlays]` must be a table and `overlay_pixels.bgra` a list of strings. `overlay` and `caption check --save` apply the same rules to what they read, and exit with 2 before they connect to SteamVR.
 - `overlay-press` checks the fields behind `overlay press --button`. It needs at least one button, every point as `[u, v]` from 0 to 1, and every rectangle around the point of the same name. A rectangle without a matching button shows up as a missing button, because the press would ignore it. If present, `laser.pitch_up_deg` must be a finite number and each `[holders]` value must be `left` or `right`. `overlay press --at` needs no buttons. `overlay press` applies the same rules to the overlay and button you name, and exits with 2 before it moves the hand if a value is invalid.
 - `app-status` checks `app.process` and, unless `SERGULATH_APP_EXE` overrides it, `app.exe`.
 - `caption-sample` checks `app.process`, `app.main_window_title` and the selected language's labels for both start and stop. Defaults are `--lang ja --line one`. Only the selected tab (`tab_one` or `tab_multi`) is required. Stop needs `back`, while `close_settings` is optional. You can omit `[captions]`. If the main window is hidden, bringing it back requires `SERGULATH_APP_EXE` on start and either that variable or `app.exe` on stop.
@@ -119,7 +119,7 @@ Optional sections:
 | `[legacy_overlays]` | `overlay --legacy` | The same, for an older version's keys. |
 | `[captions]` | `caption check` | `one = "KEY"` and `multi = "KEY"`: which overlay shows the one-line and the multi-line caption. |
 | `[ui.<lang>]` | `caption sample`, `app home` | The accessible names of the app's buttons in that UI language, exactly as the app shows them: `open_settings`, `page`, `details_prefix` (a name that starts with this), `tab_one`, `tab_multi`, `sample_start`, `sample_stop`, `back`, `close_settings`. Only the names a command actually walks to are needed. |
-| `[overlay_pixels]` | `overlay --save` | `bgra = ["KEY", ...]`: overlays whose pixels SteamVR hands back as BGRA. Overlays the app sets as raw pixels are RGBA and need no entry. |
+| `[overlay_pixels]` | `overlay --save`, `caption check --save` | `bgra = ["KEY", ...]`: overlays whose pixels SteamVR hands back as BGRA. Overlays the app sets as raw pixels are RGBA and need no entry. |
 | `[laser]` | `overlay press` | `pitch_up_deg`: how far the app's laser tilts up from the controller's tip, in degrees. |
 | `[buttons.<KEY>]` | `overlay press --button` | Button name = `[u, v]`, the spot on that overlay in 0..1 from the left and the top. |
 | `[button_bounds.<KEY>]` | `overlay press --button` | Optional inner rectangle per button as `[left, top, right, bottom]` in the same UV coordinates. Without one, including `--at`, the tolerance is 0.01 on each axis. |

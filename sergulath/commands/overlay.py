@@ -129,7 +129,16 @@ def _bgra_keys(args, profile: dict, keys: list[str]) -> set[str]:
         return set(keys)
     if args.pixels == "rgba":
         return set()
-    return set(profile.get("overlay_pixels", {}).get("bgra", []))
+    return profiles.bgra_keys(profile)
+
+
+def _fields(args, profile: dict) -> list[str]:
+    """What the listing reads from the profile."""
+    table = "legacy_overlays" if args.legacy else "overlays"
+    fields = [table]
+    if args.key:  # only for their labels, which a profile need not have
+        fields = [f"{table}.{key}" for key in args.key] if profile.get(table, {}) != {} else []
+    return [*fields, *(["overlay_pixels"] if args.save and args.pixels == "profile" else [])]
 
 
 def run(args) -> int:
@@ -143,6 +152,9 @@ def run(args) -> int:
         output.note("--key requires a non-empty key")
         return output.USAGE
     profile = profiles.load(args.profile)
+    if problems := check.unusable(profile, "overlay", *_fields(args, profile)):
+        output.note(f"overlay cannot use profile {args.profile}: " + "; ".join(problems))
+        return output.USAGE
     labels = profile.get("legacy_overlays" if args.legacy else "overlays", {})
     keys = args.key or list(labels)
     with steamvr.background_client() as openvr:

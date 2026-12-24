@@ -6,6 +6,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- `overlay press` aims right on an overlay whose size SteamVR gives only when asked again, and on one whose pixels are not square. It took such an overlay for square and missed any spot away from its centre.
 - `frame worn on` and `frame worn run` refuse a `--timeout` below 10 seconds (exit 2). The headset has to stay awake for 10 seconds, so a shorter one changed its setting and then failed, also on a headset that woke at once.
 
 ## [0.2.0] - 2026-12-24

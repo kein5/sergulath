@@ -90,6 +90,14 @@ class LostOutputTest(unittest.TestCase):
                 output.emit({}, "", fmt, stream)
             self.assertEqual(f"sergulath: {raised.exception}", CLOSED)
 
+    def test_what_is_printed_while_a_command_undoes_its_change_does_not_stop_it(self):
+        reader, writer = os.pipe()
+        os.close(reader)
+        with open(writer, "w", encoding="utf-8") as stream:
+            with self.assertRaises(output.Lost):
+                output.emit({}, "applied", "text", stream)
+            output.emit({}, "restored", "text", stream)
+
     def test_a_note_that_nobody_reads_does_not_stop_a_command(self):
         reader, writer = os.pipe()
         os.close(reader)

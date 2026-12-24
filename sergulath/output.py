@@ -82,7 +82,7 @@ def emit(record: dict[str, Any], text: str, fmt: str, stream=None, *, ensure_asc
                 stream.write(text.encode(encoding, "backslashreplace").decode(encoding) + "\n")
         stream.flush()
     except OSError as e:
-        _drop(stream)
+        _drop(stream)  # the command may still print while it undoes what it did
         gone = isinstance(e, BrokenPipeError) or e.errno == errno.EINVAL  # EINVAL: a closed pipe on Windows
         raise Lost(("the reader of the output has gone" if gone else f"cannot write the output ({e.strerror or e})")
                    + ", so the command stopped there") from e

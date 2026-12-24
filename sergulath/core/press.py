@@ -11,7 +11,7 @@ import math
 import time
 from dataclasses import asdict, dataclass
 
-from . import aim, driver, placement
+from . import aim, driver, headset_view, placement
 
 
 @dataclass
@@ -31,21 +31,6 @@ class PressResult:
 
     def to_dict(self) -> dict:
         return asdict(self)
-
-
-def overlay_size(overlay, handle) -> tuple[float, float]:
-    """Width and height in metres of what the overlay shows (its texture bounds' share)."""
-    width = float(overlay.getOverlayWidthInMeters(handle))
-    try:
-        tw, th = overlay.getOverlayTextureSize(handle)
-        b = overlay.getOverlayTextureBounds(handle)
-        shown_w = abs(b.uMax - b.uMin) * tw
-        shown_h = abs(b.vMax - b.vMin) * th
-        if shown_w > 0 and shown_h > 0:
-            return width, width * shown_h / shown_w
-    except Exception:  # noqa: BLE001 - a raw-pixel overlay has no texture size; assume square
-        pass
-    return width, width
 
 
 def _to_overlay_uv(overlay, handle, raw_u: float, raw_v: float) -> list[float]:
@@ -109,7 +94,7 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
     if world is None:
         result.error = "the overlay has no pose now (it follows a device that is not tracked?)"
         return result
-    width, height = overlay_size(overlay, handle)
+    width, height = headset_view.overlay_size(openvr, overlay, handle)
     target = aim.point_on(world, width, height, u, v)
     ray = aim.ray_at(world, target, distance_m)
     body = aim.body_for_ray(ray, pitch_up_deg)

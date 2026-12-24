@@ -35,6 +35,11 @@ class WristTest(unittest.TestCase):
         overlay.findOverlay.side_effect = {"ASTAROT3": 3, "ASTAROT2": 2}.__getitem__
         overlay.getOverlayTransformType.return_value = 1
         overlay.getOverlayTransformTrackedDeviceRelative.return_value = (1, aim.IDENTITY)
+        overlay.getOverlayWidthInMeters.return_value = 0.1
+        overlay.getOverlayTextureSize.return_value = (2128, 1136)
+        overlay.getOverlayTextureBounds.return_value = SimpleNamespace(
+            uMin=10 / 2128, uMax=890 / 2128, vMin=708 / 1136, vMax=836 / 1136)
+        overlay.getOverlayTexelAspect.return_value = 1.0
         overlay.getOverlayAlpha.return_value = 1.0
         overlay.isDashboardVisible.return_value = False
         self.visible = False

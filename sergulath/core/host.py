@@ -84,7 +84,8 @@ def program_found(name: str) -> bool:
     search = ctypes.WinDLL("kernel32").SearchPathW
     search.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, wintypes.LPWSTR, ctypes.c_void_p]
     search.restype = wintypes.DWORD
-    return search(None, name, ".exe", 0, None, None) != 0
+    found = ctypes.create_unicode_buffer(32768)  # room for the longest path
+    return search(None, name, ".exe", len(found), found, None) != 0 and not os.path.isdir(found.value)
 
 
 def normalize(name: str) -> str:

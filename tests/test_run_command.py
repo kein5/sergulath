@@ -78,8 +78,8 @@ class FoundTest(unittest.TestCase):
             python = Path(sys.executable)
             programs = [(str(python), "--version"), (str(python.with_suffix("")), "--version"), (python.name, "--version"),
                         (python.stem, "--version"), ("no-such-program",), (str(Path(folder) / "none"),),
-                        (str(batch),), (str(batch.with_suffix("")),), (batch.name,), (batch.stem,)]
-            programs += [("cmd", "/c", "exit"), ("cmd.exe", "/c", "exit")] if host.WINDOWS else [("sh", "-c", ""), (folder,)]
+                        (str(batch),), (str(batch.with_suffix("")),), (batch.name,), (batch.stem,), (folder,)]
+            programs += [("cmd", "/c", "exit"), ("cmd.exe", "/c", "exit")] if host.WINDOWS else [("sh", "-c", "")]
             for path in (os.environ["PATH"], folder):  # Windows finds some of them without PATH
                 for program in programs:
                     with self.subTest(program=program[0], path=path == folder), mock.patch.dict(os.environ, PATH=path):

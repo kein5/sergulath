@@ -22,6 +22,7 @@ exe = "%LOCALAPPDATA%\\MyApp\\myapp.exe"  # where the app is installed (Windows 
 main_window_title = "My App"     # the main window's title
 
 # The app's log file, for `sergulath logs`. Delete if the app keeps no log there.
+# Its lines have to start with the date, the time and the zone (2026-12-25T10:00:00.123Z).
 log = "%LOCALAPPDATA%\\MyApp\\logs\\app.log"
 
 # Linux paths, if the app has a Linux build. A [app.linux] table replaces the

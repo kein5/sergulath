@@ -105,7 +105,7 @@ MYAPP1 = "secondary overlay"
 | `exe` | 文字列 | `app status`、`app start`、`app press`、`app type`、`app home`、`caption sample stop` | 実行ファイルのインストール先。 |
 | `legacy_exe` | 文字列のリスト | 同上 | 旧版のインストール先。`exe` が無ければ順に試す。 |
 | `main_window_title` | 文字列 | `app press`、`app type`、`app home`、`upgrade`、`caption sample` | メイン画面のタイトル。 |
-| `log` | 文字列 | `logs` | アプリのログファイル。 |
+| `log` | 文字列 | `logs` | アプリのログファイル。各行の先頭に日付、時刻、時差が必要（例：`2026-12-25T10:00:00.123Z`、`2026-12-25 19:00:00 +09:00`、`2026-12-25 10:00:00,123 UTC`）。 |
 | `legacy_log` | 文字列のリスト | `logs` | 旧版のログの場所。 |
 | `other_windows` | 文字列またはリストの表 | `app press`、`app type`、`app home`、`caption sample` | ボタンを探す対象の、メイン画面以外のトップレベル画面。役割ごと：`settings = ["Settings", "設定"]`（UI言語ごとのタイトル）。 |
 | `check_settings` | 表 | `app start --fresh`、`upgrade` | 確認用に隔離した設定フォルダーへ最初に入れる設定。初回設定なしで確認を始められるようにするもの。キーはアプリ自身の設定名。 |

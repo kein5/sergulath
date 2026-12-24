@@ -4,7 +4,8 @@
 
 Reads vrserver.txt and vrcompositor.txt from Steam's logs folder and the app's log named in the
 profile ([app] log), puts every line on one clock (local time with the UTC offset of that moment)
-and prints them in order. SteamVR writes local time; ASTAROT's process.log writes UTC. Lines
+and prints them in order. SteamVR writes local time. An app's lines have to start with the date, the
+time and the zone (2026-12-25T10:00:00.123Z, or ASTAROT's 2026-12-25 10:00:00,123 UTC). Lines
 without a time (continuations) stay with the line before them. When SteamVR starts, it moves a log that
 has grown aside (vrserver.previous.txt): that one is read too when the period goes back so far.
 """
@@ -15,7 +16,7 @@ import math
 import os
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from .. import output, profiles
@@ -35,7 +36,11 @@ STEAMVR_TIME = re.compile(
     r"^[A-Za-z]{3} ([A-Za-z]{3})\s+(\d{1,2}) (\d{4}) (\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))? ",
     re.ASCII,
 )
-UTC_TIME = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) UTC ")
+# An app's log: ISO 8601 with the zone, which ASTAROT writes as "2026-12-25 10:00:00,123 UTC".
+ZONED_TIME = re.compile(
+    r"^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:[.,](\d{1,9}))? ?(?:Z|UTC|([+-]\d{2}):?(\d{2}))(?=\s|$)",
+    re.ASCII,
+)
 
 TAIL_BYTES = 8 * 1024 * 1024  # the first read from the end of a log
 OUT_OF_ORDER = timedelta(seconds=1)  # threads write to one log, so neighbouring lines can be swapped
@@ -64,6 +69,15 @@ def _parse_steamvr_time(match: re.Match[str]) -> datetime | None:
         return None
 
 
+def _parse_zoned_time(match: re.Match[str]) -> datetime | None:
+    day, clock, fraction, hours, minutes = match.groups()
+    zone = f"{hours}:{minutes}" if hours else "+00:00"
+    try:
+        return datetime.fromisoformat(f"{day}T{clock}.{(fraction or '')[:6].ljust(6, '0')}{zone}").astimezone()
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
 def _tell_repeated_hour_apart(lines: list[Line], latest: datetime | None) -> None:
     """When the clocks go back, an hour of local time comes twice; `lines` have it as the first.
     From the last line backwards, it is the second unless that is after the next line, or after
@@ -89,14 +103,10 @@ def parse(lines, source: str, latest: datetime | None = None) -> list[Line]:
                 found.append(Line(when, source, raw[m.end():].strip()))
                 from_local.append(found[-1])
                 continue
-        m = UTC_TIME.match(raw)
+        m = ZONED_TIME.match(raw)
         if m:
-            try:
-                utc = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S,%f").replace(tzinfo=timezone.utc)
-                when = utc.astimezone()
-            except (ValueError, OverflowError, OSError):
-                pass
-            else:
+            when = _parse_zoned_time(m)
+            if when is not None:
                 found.append(Line(when, source, raw[m.end():].strip()))
                 continue
         if found and raw.strip():
@@ -114,6 +124,11 @@ def _read(path: Path, since: datetime | None, source: str) -> list[Line]:
         output.note(f"no {source} log at {path}")
         return []
     lines = _read_back(path, since, source)
+    if not lines:
+        with path.open("rb") as f:
+            if any(raw.strip() for raw in f):
+                output.note(f"none of the {source} log {path} is shown: no line starts with a time that can be read. "
+                            "An app has to write the time zone too, as in 2026-12-25T10:00:00.123Z")
     aside = path.with_name(f"{path.stem}.previous.txt")
     if source != "app" and (since is None or not lines or lines[0].when >= since) and aside.is_file():
         lines = _read_back(aside, since, source, lines[0].when if lines else None) + lines

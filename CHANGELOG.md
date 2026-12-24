@@ -7,6 +7,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 ### Fixed
 
 - `frame worn on` and `frame worn run` refuse a `--timeout` below 10 seconds (exit 2). The headset has to stay awake for 10 seconds, so a shorter one changed its setting and then failed, also on a headset that woke at once.
+- `steamvr start` ends only when SteamVR stays up and takes clients, and exits 4 when it does not. It used to report a start after 8 seconds without looking again. Every command that restarts SteamVR now also tries once more when SteamVR quits in those seconds.
 
 ## [0.2.0] - 2026-12-24
 

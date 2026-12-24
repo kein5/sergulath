@@ -24,7 +24,7 @@ sergulath steamvr start      # Steam 経由で SteamVR を起動する（これ�
 sergulath steamvr wait       # ヘッドセットの接続かトラッキングまで待つ
 ```
 
-SteamVR は、プロセスが起動してから接続を受け付けるまでに数秒かかります。`steamvr wait` はその間も待ちます。ほかのコマンドは、早すぎると終了コード 4 で終わり、SteamVR がまだ起動の途中かもしれないと表示します。
+SteamVR は、プロセスが起動してから接続を受け付けるまでに数秒かかります。`steamvr start` と `steamvr wait` はその間も待ちます。ほかのコマンドは、早すぎると終了コード 4 で終わり、SteamVR がまだ起動の途中かもしれないと表示します。
 
 Linux では、先に Steam 自体が起動してサインインしている必要があります。Linux の SteamVR は Steam Linux Runtime の中で動き、compositor は Steam の起動サービス経由で立ち上がります。`vrstartup.sh` を直接起動しても動きません。
 

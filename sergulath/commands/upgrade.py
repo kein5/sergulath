@@ -42,9 +42,15 @@ from pathlib import Path
 from .. import output, profiles
 from ..core import host
 from ..core import upgrade as core
+from ..profiles import check
 
 NAME = "upgrade"
 HELP = "ASTAROT only for now: check update channels and upgrade paths (0.6.0 -> beta or local package) in an isolated folder"
+
+# What `upgrade check` reads from the profile whatever its options are.
+CHECK_FIELDS = ("app.process", "app.legacy_process", "app.main_window_title", "app.check_settings",
+                *(f"upgrade.{key}" for key in ("repository", "package_asset", "legacy_package_assets", "models_dir",
+                                               "registry_keys", "sentinel_settings")))
 
 
 def add_arguments(parser) -> None:
@@ -102,8 +108,20 @@ def _no_from_version(args) -> bool:
     return False
 
 
+def _unusable_profile(args, profile: dict, *fields: str) -> bool:
+    """Whether the profile has no usable value in these fields, the base version or the channel's address, if read."""
+    if args.from_version is None:
+        fields += ("upgrade.base_version",)
+    if args.action == "channel" or not (args.to_path or os.environ.get("SERGULATH_UPGRADE_TO", "").strip()):
+        fields += (f"upgrade.{args.channel}_manifest",)
+    problems = check.unusable(profile, "upgrade", *fields)
+    if problems:
+        output.note(f"upgrade {args.action} cannot use profile {args.profile}: " + "; ".join(problems))
+    return bool(problems)
+
+
 def _run_channel(args, profile: dict) -> int:
-    if _no_from_version(args):
+    if _no_from_version(args) or _unusable_profile(args, profile):
         return output.USAGE
     up_info = profile.get("upgrade", {})
     from_ver = args.from_version or up_info.get("base_version", "0.6.0")
@@ -163,6 +181,8 @@ def _run_check(args, profile: dict) -> int:
         return output.USAGE
     if args.check_overlay is not None and not args.check_overlay.strip():
         output.note("--check-overlay must not be blank")
+        return output.USAGE
+    if _unusable_profile(args, profile, *CHECK_FIELDS):
         return output.USAGE
     up_info = profile.get("upgrade", {})
     from_ver = args.from_version or up_info.get("base_version", "0.6.0")

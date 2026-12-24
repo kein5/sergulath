@@ -606,6 +606,79 @@ class LinuxPackageTest(unittest.TestCase):
         self.assertEqual(raw["upgrade"]["sentinel_settings"]["TRANSPARENCY"], 87, "subtables survive the merge")
 
 
+class UpgradeProfileTest(unittest.TestCase):
+    """A mistake in the profile is named before the check asks for, clears or writes anything."""
+
+    GOOD = {"app": {"process": "a.exe", "legacy_process": ["b.exe"], "main_window_title": "A", "check_settings": {"X": 1}},
+            "upgrade": {"base_version": "0.6.0", "repository": "a/b", "package_asset": "A.zip",
+                        "legacy_package_assets": ["B.zip"], "stable_manifest": "https://example.invalid/stable.json",
+                        "beta_manifest": "https://example.invalid/beta.json", "models_dir": "data/models",
+                        "registry_keys": ["Software\\A"], "sentinel_settings": {"Y": 2}}}
+
+    def _run(self, action, *options, table="upgrade", **changes):
+        """The exit code, stderr, and whether the work began, with these values in the table (None: left out)."""
+        profile = {name: dict(content) for name, content in self.GOOD.items()}
+        profile[table].update(changes)
+        profile[table] = {key: value for key, value in profile[table].items() if value is not None}
+        status = upgrade.ChannelStatus("beta", "", "0.6.0", "0.7.1", True)
+        with mock.patch.object(profiles, "load", return_value=profile), \
+                mock.patch.object(host, "WINDOWS", False), mock.patch.object(host, "LINUX", True), \
+                mock.patch.object(upgrade, "check_channel", return_value=status) as asked, \
+                mock.patch.object(upgrade, "run_upgrade_check", return_value=upgrade.UpgradeResult("pass", True)) as checked:
+            code, _, err = _run(["upgrade", action, *(["--work-dir", "work"] if action == "check" else []), *options])
+        return code, err, asked.called or checked.called
+
+    def test_a_value_that_the_check_cannot_use_is_a_usage_error(self):
+        outside = [str(Path("models").resolve()), "../models", "a/../../models", ".", "", 3]
+        for table, key, values in (
+            ("upgrade", "models_dir", outside),
+            ("upgrade", "registry_keys", ["Software\\A", ["HKCU\\Software\\A"], ["HKEY_CURRENT_USER\\Software\\A"],
+                                          ["hklm\\Software\\A"], ["\\Software\\A"], ["Software\\A", ""], [3], 3]),
+            ("upgrade", "legacy_package_assets", ["B.zip", [3], 3]), ("upgrade", "package_asset", ["", 3]),
+            ("upgrade", "repository", ["", 3]), ("upgrade", "sentinel_settings", [3, "Y", ["Y"]]),
+            ("upgrade", "base_version", ["latest", "0.6", "", 3]), ("upgrade", "beta_manifest", ["example.invalid/beta.json", 3]),
+            ("app", "process", [None, "", 3]), ("app", "legacy_process", ["b.exe", 3]),
+            ("app", "main_window_title", [None, 3]), ("app", "check_settings", [3, ["X"]]),
+        ):
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    code, err, began = self._run("check", table=table, **{key: value})
+                    self.assertEqual((code, began), (output.USAGE, False), err)
+                    self.assertIn(f"{table}.{key}", err)
+
+    def test_a_value_that_is_not_read_stops_nothing(self):
+        for action, options, table, changes in (
+            ("check", [], "upgrade", {}), ("channel", [], "upgrade", {}),
+            ("check", [], "upgrade", dict.fromkeys(self.GOOD["upgrade"])),  # ASTAROT's facts stand in
+            ("check", [], "upgrade", {"beta_manifest": ""}),  # no such channel, which the check reports itself
+            ("check", ["--to", "new.zip"], "upgrade", {"beta_manifest": 3}),
+            ("check", ["--from-version", "0.6.0"], "upgrade", {"base_version": 3}),
+            ("check", [], "upgrade", {"stable_manifest": 3}), ("channel", [], "upgrade", {"stable_manifest": 3}),
+            ("channel", ["--from-version", "0.6.0"], "upgrade", {"base_version": 3}),
+            ("channel", [], "upgrade", {"registry_keys": 3}), ("channel", [], "app", {"process": None}),
+        ):
+            with self.subTest(action=action, options=options, changes=changes):
+                code, err, began = self._run(action, *options, table=table, **changes)
+                self.assertEqual((code, began), (output.OK, True), err)
+
+    def test_the_channel_names_what_it_cannot_use(self):
+        for key, value in (("beta_manifest", "example.invalid/beta.json"), ("beta_manifest", 3), ("base_version", "latest")):
+            with self.subTest(key=key, value=value):
+                code, err, began = self._run("channel", **{key: value})
+                self.assertEqual((code, began), (output.USAGE, False), err)
+                self.assertIn(f"upgrade.{key}", err)
+
+    def test_profiles_check_covers_upgrade_and_the_bundled_profile_fits(self):
+        self.assertEqual({item["status"] for item in check.requirements(self.GOOD, "upgrade")}, {"ok"})  # without app.exe
+        for system in ("windows", "linux"):
+            with self.subTest(system=system), mock.patch.object(profiles, "platform", return_value=system):
+                code, out, err = _run(["profiles", "check", "--profile", "astarot", "--for", "upgrade", "--format", "json"])
+                self.assertEqual(code, output.OK, err)
+                found = {item["path"] for item in json.loads(out)["items"]}
+                values = set(check.SCHEMA["upgrade"]) - {"sentinel_settings"}  # a table is listed only when it is wrong
+                self.assertLessEqual({f"upgrade.{key}" for key in values}, found)
+
+
 class UpgradeCommandTest(unittest.TestCase):
     def test_empty_work_dir_preserves_current_install(self):
         for value in (("", " ") if host.WINDOWS else ("",)):

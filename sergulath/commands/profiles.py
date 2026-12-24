@@ -1,7 +1,7 @@
 """sergulath profiles: list bundled profiles or check one offline.
 
   profiles                          List the bundled profiles.
-  profiles check --profile NAME|FILE --for overlay|overlay-press|app-status|caption-sample
+  profiles check --profile NAME|FILE --for overlay|overlay-press|app-status|caption-sample|upgrade
                                     Whether the profile has what that command reads on this
                                     system, and no key that SERGULATH does not know. For
                                     caption-sample, --lang and --line choose the labels. Exit 1

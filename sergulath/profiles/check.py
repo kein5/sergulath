@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
-from ..core import app
+from ..core import app, upgrade
 
-TARGETS = ("overlay", "overlay-press", "app-status", "caption-sample")
+TARGETS = ("overlay", "overlay-press", "app-status", "caption-sample", "upgrade")
 # What commands read from [app] to find the app's process, and to work in its windows.
 PROCESS_FIELDS = ("app.process", "app.legacy_process")
 WINDOW_FIELDS = (*PROCESS_FIELDS, "app.main_window_title", "app.other_windows", "app.exe", "app.legacy_exe")
@@ -42,6 +43,31 @@ def _surrounds(value, point) -> bool:
         return False
     left, top, right, bottom = value
     return left <= point[0] <= right and top <= point[1] <= bottom
+
+
+def _is_inside(value) -> bool:
+    """A folder below another one. A path that leaves it would have `upgrade check` write elsewhere."""
+    path = Path(value) if isinstance(value, str) and value.strip() else Path()
+    return bool(path.parts) and not path.anchor and ".." not in path.parts
+
+
+def _are_registry_keys(value) -> bool:
+    """Keys below HKEY_CURRENT_USER. One that names the root is not found there, so nothing would put it back."""
+    return isinstance(value, list) and all(
+        isinstance(key, str) and key.strip() and not key.upper().startswith(("\\", "HKEY_", "HKCU\\", "HKLM\\"))
+        for key in value)
+
+
+def _is_address(value) -> bool:
+    """A web address, or "" for none."""
+    return isinstance(value, str) and (not value or value.startswith(("https://", "http://")))
+
+
+def _is_version(value) -> bool:
+    try:
+        return isinstance(value, str) and bool(upgrade.parse_semver(value))
+    except ValueError:
+        return False
 
 
 def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one") -> list[dict]:
@@ -138,6 +164,20 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
 
     if target not in TARGETS:
         raise ValueError(f"unknown profile check: {target}")
+    if target == "upgrade":
+        facts = table(profile, "upgrade", "upgrade", optional=True) or {}  # ASTAROT's stand in for what is left out
+        for key in ("repository", "package_asset"):
+            string(facts, key, "upgrade", optional=True)
+        if "legacy_package_assets" in facts:
+            strings(facts["legacy_package_assets"], "upgrade.legacy_package_assets")
+        table(facts, "sentinel_settings", "upgrade.sentinel_settings", optional=True)
+        for key, expected, fits in (
+                ("base_version", "version such as 1.2.0", _is_version),
+                ("stable_manifest", "http(s) address", _is_address), ("beta_manifest", "http(s) address", _is_address),
+                ("models_dir", "folder inside the app's folder", _is_inside),
+                ("registry_keys", "list of keys below HKEY_CURRENT_USER, such as Software\\MyApp", _are_registry_keys)):
+            if key in facts:
+                record(f"upgrade.{key}", expected, "ok" if fits(facts[key]) else "invalid")
     info = table(profile, "app", "app")
     if info is not None:
         string(info, "process", "app")
@@ -145,12 +185,15 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
             strings(info["legacy_process"], "app.legacy_process")
         # Status always resolves the executable. Sample stop only needs this fallback
         # when the main window is hidden, and start requires an explicit override then.
-        if app.given_executable() is None:
+        if target != "upgrade" and app.given_executable() is None:
             string(info, "exe", "app", optional=target == "caption-sample")
             if "legacy_exe" in info:
                 strings(info["legacy_exe"], "app.legacy_exe")
-        if target == "caption-sample":
+        if target in ("caption-sample", "upgrade"):
             string(info, "main_window_title", "app")
+        if target == "upgrade":
+            table(info, "check_settings", "app.check_settings", optional=True)
+        if target == "caption-sample":
             windows = table(info, "other_windows", "app.other_windows", optional=True)
             for role, titles in (windows or {}).items():
                 if isinstance(titles, str):

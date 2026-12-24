@@ -302,6 +302,20 @@ class WatchOverlayTest(unittest.TestCase):
                 else:
                     capture.assert_not_called()
 
+    def test_an_overlay_that_the_profile_lacks_is_named(self):
+        """It is left out of the record, which can take 20 minutes: a misspelled key went unnoticed until then."""
+        from sergulath.core import overlay, watch
+
+        for keys, code, absent in ((["ASTAROT0", "ASTAROT33", "astarot1", "ASTAROT33"], output.OK, "'ASTAROT33', 'astarot1'"),
+                                   (["ASTAROT33"], output.NOT_MET, "'ASTAROT33'"), (["ASTAROT0"], output.OK, "")):
+            with self.subTest(keys=keys), mock.patch.object(steamvr, "background_client", _fake_client), \
+                    mock.patch.object(watch, "sample_devices", return_value=[]), \
+                    mock.patch.object(overlay, "capture", return_value=[]):
+                got, _, err = _run(["watch", "--profile", "astarot", "--count", "1", *(a for key in keys for a in ("--overlay", key))])
+                self.assertEqual(got, code, err)
+                expected = f"sergulath: not in the [overlays] of profile 'astarot', so not watched: {absent}"
+                self.assertEqual(err.splitlines()[:1], [expected] if absent else [])
+
     def test_blank_overlay_without_profile_preserves_csv(self):
         with tempfile.TemporaryDirectory() as root, mock.patch.object(steamvr, "background_client"):
             csv = Path(root) / "devices.csv"

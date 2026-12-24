@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
+from . import png
+
 
 @dataclass
 class Target:
@@ -88,7 +90,7 @@ def overlay_states(target: Target, keys: list[str], save_to: Path | None,
             save_to.mkdir(parents=True, exist_ok=True)
             for rec in records:
                 if rec.get("remote_file"):
-                    local = save_to / Path(rec["remote_file"]).name
+                    local = save_to / png.file_name(rec["key"])
                     copied = _run(target.ssh_base("scp") + [f"{target.login}:{rec['remote_file']}", str(local)])
                     rec["file"] = str(local) if copied.returncode == 0 else None
                     if copied.returncode:

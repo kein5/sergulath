@@ -198,7 +198,8 @@ class SaveVerdictTest(unittest.TestCase):
                 return super().getOverlayImageData(handle, buffer, size) if self.images[handle] else (0, 0)
 
         openvr = SimpleNamespace(IVROverlay=lambda: Overlay(images), error_code=SimpleNamespace(OverlayError=LookupError))
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "asked"
+        root.mkdir()
         for key in unwritable:
             (root / f"{key}.png").mkdir()
         with mock.patch.object(steamvr, "background_client", return_value=contextlib.nullcontext(openvr)), \
@@ -222,6 +223,18 @@ class SaveVerdictTest(unittest.TestCase):
         code, out, err, saved = self._run(["overlay", "--key", "a", "--key", "b"], {"a": InvalidTexture(), "b": AMBER_RGBA})
         self.assertEqual((code, err, saved), (0, "", ["b"]))
         self.assertIn("InvalidTexture", out)
+
+    def test_an_overlay_is_saved_in_the_folder_whatever_its_key(self):
+        """A key is any text: `/` failed, `../` wrote outside the folder, and Windows hides what follows a `:`."""
+        for keys, saved in ((["app/main"], ["app%2Fmain"]), (["../a"], ["..%2Fa"]), (["app:main"], ["app%3Amain"]),
+                            (['<a>|"b"?*\\\n'], ["%3Ca%3E%7C%22b%22%3F%2A%5C%0A"]), (["a/b", "a%2Fb"], ["a%252Fb", "a%2Fb"]),
+                            (["app.main 字幕"], ["app.main 字幕"])):
+            with self.subTest(keys=keys):
+                argv = ["overlay", "--format", "json", *(arg for key in keys for arg in ("--key", key))]
+                code, out, err, written = self._run(argv, dict.fromkeys(keys, AMBER_RGBA))
+                self.assertEqual((code, err, written), (0, "", saved))
+                named = [Path(json.loads(line)["image"]).stem for line in out.splitlines()]
+                self.assertEqual(sorted(named), saved)
 
     def test_overlay_save_without_any_overlay_says_nothing_about_pixels(self):
         self.assertEqual(self._run(["overlay", "--key", "a"], {"a": None})[::2], (1, ""))

@@ -56,7 +56,7 @@ def write_png(path, w, h, rgba):
 
 MAX_BYTES = 4096 * 4096 * 4
 ARRAY_TOO_SMALL = 22
-for key in KEYS:
+for number, key in enumerate(KEYS, 1):
     handle = H(0)
     e = find(key.encode(), ctypes.byref(handle))
     if e:
@@ -79,7 +79,7 @@ for key in KEYS:
     if not e and data:
         rec["drawn_px"] = len(data[3::4]) - data[3::4].count(0)
         if SAVE_DIR and rec["drawn_px"]:
-            path = os.path.join(SAVE_DIR, key + ".png")
+            path = os.path.join(SAVE_DIR, f"{number}.png")  # a key may hold "/"
             write_png(path, w.value, h.value, data)
             rec["remote_file"] = path
     print(json.dumps(rec), flush=True)

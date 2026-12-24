@@ -37,7 +37,7 @@ def add_arguments(parser) -> None:
     output.add_format(sample)
     check = sub.add_parser("check", help="check that the caption overlay is shown and drawn")
     check.add_argument("--line", choices=("one", "multi"), default="one", help="which caption (default one)")
-    check.add_argument("--save", metavar="DIR", help="save the caption overlay's pixels as DIR/<key>.png")
+    check.add_argument("--save", metavar="DIR", help="save the caption overlay's pixels as DIR/<key>.png (characters a file name cannot hold as %%XX)")
     check.add_argument("--view", metavar="FILE", help="also save the VR View as this PNG file")
     output.add_format(check)
 

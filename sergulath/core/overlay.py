@@ -111,7 +111,7 @@ def capture(openvr, keys: list[str], out_dir: Path | None = None, retries: int =
             read_pixels: bool | None = None, read_placement: bool = False,
             bgra_keys: frozenset[str] | set[str] = frozenset()) -> list[OverlayState]:
     """Look up each key. With `read_pixels` (on when `out_dir` is given), count each overlay's
-    drawn pixels; with `out_dir`, also save them as `<key>.png`. With `read_placement`, also
+    drawn pixels; with `out_dir`, also save them as `<key>.png` (png.file_name). With `read_placement`, also
     read where each overlay sits (core.placement).
 
     GetOverlayImageData hands back an overlay's pixels in the order its image was given:
@@ -184,7 +184,7 @@ def capture(openvr, keys: list[str], out_dir: Path | None = None, retries: int =
             state.headset = STANDBY
         return states
     for state, width, height, rgba in pending:
-        path = out_dir / f"{state.key}.png"
+        path = out_dir / png.file_name(state.key)
         try:
             png.write_rgba(path, width, height, rgba)
             state.image = path

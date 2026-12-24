@@ -36,7 +36,8 @@ interrupted as by Ctrl+C, with what it started, and has 3 minutes to undo what i
 killed; on Windows it is killed at once, and what it started goes on. A case with `unsupported`
 (no means yet) or `manual` (needs a person) is not run and is counted apart from failures, with
 its reason. A key that is not part of the format makes the whole file bad (exit 2), so a
-misspelled `teardown` or `manual` is found before anything runs.
+misspelled `teardown` or `manual` is found before anything runs. So does a `sergulath` command with
+an action or option that it does not have, among those to be run, unless the step's `exit` has 2.
 """
 
 from __future__ import annotations

@@ -160,6 +160,16 @@ class FrameWornTest(unittest.TestCase):
             self.assertEqual(stopped.exception.code, output.USAGE)
         self.assertEqual(headset.writes, [])
 
+    def test_a_timeout_shorter_than_the_required_10_seconds_awake_exits_2_before_reaching_the_headset(self):
+        headset = self.use(Headset())
+        for command in (["on", "--timeout", "9.9"], ["run", "--timeout", "5", "--", "check"]):
+            with self.subTest(command):
+                with self.assertRaises(SystemExit) as stopped:
+                    _run(["frame", "worn", *command])
+                self.assertEqual(stopped.exception.code, output.USAGE)
+        self.assertEqual((headset.hosts, self.pending()), ([], []))
+        self.assertEqual(_run(["frame", "worn", "on", "--timeout", "10"])[0], output.OK)
+
 
 if __name__ == "__main__":
     unittest.main()

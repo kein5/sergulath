@@ -4,6 +4,10 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- A starter suite for your own app, `examples/myapp-suite.toml`, to go with the starter profile. Its cases only read, and [docs/profiles.md](docs/profiles.md#write-a-suite-for-your-app) says how to use it.
+
 ### Changed
 
 - `audio check` refuses to listen for less time than `--min-active` (exit 2) unless a command follows `--`. It answered silence whatever was playing, so `--expect silence` passed.

@@ -1,0 +1,66 @@
+# A starter suite for your own OpenVR overlay app. It goes with myapp-profile.toml:
+# copy both, replace the MYAPP / myapp placeholders, and run them from the same folder.
+#
+#   cp examples/myapp-profile.toml ./myapp.toml
+#   cp examples/myapp-suite.toml ./myapp-suite.toml
+#   sergulath suite plan --cases ./myapp-suite.toml
+#   sergulath suite run --cases ./myapp-suite.toml
+#
+# These cases only read: start SteamVR and your app first. Nothing here starts, stops or
+# changes anything.
+#
+# Name your profile in every command that takes --profile. Without it, `app`, `overlay`,
+# `caption`, `logs`, `soak` and `upgrade` act on ASTAROT: a setup of
+# ["sergulath", "app", "stop"] would end the ASTAROT on this PC, not your app.
+#
+# docs/checks/e2e-suite.md explains the format. suites/astarot-e2e.toml is a full suite, with
+# setup and teardown, the virtual headset and buttons pressed on an overlay.
+
+[suite]
+name = "myapp-e2e"
+
+[[case]]
+id = "M-01"
+group = "startup"
+title = "SteamVR runs"
+steps = [{ run = ["sergulath", "steamvr", "status", "--no-devices"] }]
+
+[[case]]
+id = "M-02"
+group = "startup"
+title = "The app runs"
+steps = [{ run = ["sergulath", "app", "--profile", "./myapp.toml", "status"] }]
+
+[[case]]
+id = "M-03"
+group = "overlay"
+title = "The app has made its overlays"
+steps = [
+    { run = ["sergulath", "overlay", "--profile", "./myapp.toml", "--key", "MYAPP0", "--format", "json"], json = { key = "MYAPP0", found = true } },
+    { run = ["sergulath", "overlay", "--profile", "./myapp.toml", "--key", "MYAPP1", "--format", "json"], json = { key = "MYAPP1", found = true } },
+]
+
+[[case]]
+id = "M-04"
+group = "overlay"
+title = "The main overlay is shown and not transparent"
+steps = [
+    { run = ["sergulath", "overlay", "--profile", "./myapp.toml", "--key", "MYAPP0", "--format", "json"], json = { key = "MYAPP0", visible = true, alpha = { gt = 0 } } },
+]
+
+# Runs only with --slow. Give a step more time than it needs: `timeout` is 300 seconds by default.
+[[case]]
+id = "M-05"
+group = "stability"
+title = "For 30 minutes the app stays alive, its memory stays bounded and the main overlay stays shown"
+slow = true
+steps = [
+    { run = ["sergulath", "soak", "--profile", "./myapp.toml", "--duration", "1800", "--overlay", "MYAPP0", "--format", "json"], json = { source = "summary", ok = true }, timeout = 2100 },
+]
+
+# Not run, but listed and counted, so that the summary does not hide what nobody checked.
+[[case]]
+id = "M-06"
+group = "overlay"
+title = "The text on the main overlay can be read in the headset"
+manual = "a person has to wear the headset and look"

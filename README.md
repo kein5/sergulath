@@ -448,7 +448,7 @@ We still haven't measured anything that requires a running compositor on Linux. 
 
 ## Documentation
 
-- [Write an app profile](docs/profiles.md) · [Starter TOML](examples/myapp-profile.toml)
+- [Write an app profile](docs/profiles.md) · [Starter profile](examples/myapp-profile.toml) and [starter suite](examples/myapp-suite.toml)
 - [Set up Steam Frame over SSH](docs/frame-setup.md) · [Troubleshooting](docs/troubleshooting.md)
 - [Choose a capture method](#what-the-pc-can-see) · [Read the headset image](docs/checks/headset-view.md)
 - [Run the ASTAROT suite](docs/checks/e2e-suite.md) · [Check cleanup and recovery](#ground-rules)
@@ -462,7 +462,7 @@ SERGULATH brings these checks together so you can repeat them and run them unatt
 
 SERGULATH's first target app is [ASTAROT](https://github.com/kein5/astarot). Each app's profile lists its overlay keys, log paths and the lines to look for in its logs. Settings isolation and upgrade have ASTAROT-specific limits.
 
-To write a profile for your app, follow [docs/profiles.md](docs/profiles.md) and use the starter template [examples/myapp-profile.toml](examples/myapp-profile.toml). Pass the file path to `--profile`.
+To write a profile for your app, follow [docs/profiles.md](docs/profiles.md) and use the starter template [examples/myapp-profile.toml](examples/myapp-profile.toml). Pass the file path to `--profile`. To check your app the same way every time, copy the starter suite [examples/myapp-suite.toml](examples/myapp-suite.toml) as well.
 
 **Sergulath's Emulation, Recording, Gauging & Unattended-Launch Automation Testing Harness**
 

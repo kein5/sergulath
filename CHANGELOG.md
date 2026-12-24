@@ -4,6 +4,10 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Fixed
+
+- `frame worn on` and `frame worn run` refuse a `--timeout` below 10 seconds (exit 2). The headset has to stay awake for 10 seconds, so a shorter one changed its setting and then failed, also on a headset that woke at once.
+
 ## [0.2.0] - 2026-12-24
 
 This release contains source only. It passed the ASTAROT 0.9.0 wrist checks (I1, 6/6) and the Steam Frame recordings (S1, three conditions of 930 s, unattended with the headset held awake by software). See the [Windows checks](docs/checks/astarot-090.md) for how each was measured.

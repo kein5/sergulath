@@ -62,14 +62,16 @@ def add_arguments(parser) -> None:
     run_.add_argument("--strict-restore", action="store_true", help="return 4 if recovery fails")
     for p in (on, run_):
         p.add_argument("--timeout", type=_timeout, default=30.0,
-                       help="seconds to wait until it stays awake (default 30)")
+                       help=f"seconds to wait until it has stayed awake for {frame_worn.HOLD_S:g} s "
+                            f"({frame_worn.HOLD_S:g} to 600, default 30)")
     run_.add_argument("command", nargs="+", help="the command to run, after --")
 
 
 def _timeout(text: str) -> float:
     value = float(text)
-    if not math.isfinite(value) or not 0 < value <= 600:
-        raise argparse.ArgumentTypeError("expected more than 0 and at most 600 seconds")
+    if not math.isfinite(value) or not frame_worn.HOLD_S <= value <= 600:
+        raise argparse.ArgumentTypeError(f"expected {frame_worn.HOLD_S:g} to 600 seconds: the headset has to stay "
+                                         f"awake for {frame_worn.HOLD_S:g} s")
     return value
 
 

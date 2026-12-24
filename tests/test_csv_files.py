@@ -1,6 +1,7 @@
 """`watch --csv` and `soak --csv` replace an earlier record once there is a new one, and never the profile."""
 
 import csv
+import os
 import tempfile
 import unittest
 from contextlib import nullcontext
@@ -81,6 +82,22 @@ class CsvFilesTest(unittest.TestCase):
         with mock.patch.object(Path, "open", swap_and_open), self.assertRaises(watch.InputOverwriteError):
             watch.CsvRecord(path, protect=source)
         self.assertEqual(self.profile.read_bytes(), PROFILE)
+
+    def test_a_new_file_with_the_number_of_a_removed_profile_is_a_record(self):
+        """ext4 gives the inode number of a removed file to the next new one."""
+        source = (self.profile, self.profile.stat())
+        self.profile.unlink()
+        path, really_fstat = self.root / "new.csv", os.fstat
+
+        def reused(fd):
+            found = list(really_fstat(fd))
+            found[1:3] = source[1].st_ino, source[1].st_dev
+            return os.stat_result(found)
+
+        with mock.patch.object(watch.os, "fstat", reused):
+            record = watch.CsvRecord(path, protect=source)
+        record.close()
+        self.assertEqual(self.rows(path), [watch.FIELDS])
 
     def test_every_sample_is_in_the_file_before_the_next(self):
         """A run that is killed keeps them. The folder is made when it is not there."""

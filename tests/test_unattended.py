@@ -46,8 +46,43 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(settings.parse_value("null-driver"), "null-driver")
         self.assertEqual(settings.parse_value('"NaN"'), "NaN")
         self.assertEqual(settings.parse_value("nan"), "nan")
-        with self.assertRaises(ValueError):
-            settings.split("nosection")
+        for key in ("nosection", ".name", "section.", "./devices/x"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                settings.split(key)
+
+    def test_an_app_has_a_section_with_dots_in_its_name(self):
+        """SteamVR keeps the settings of one app under its app key; the names under `trackers` are device paths."""
+        for section, name in (("power", "turnOffScreensTimeout"), ("steam.app.438100", "DominantHand"),
+                              ("system.generated.game.exe", "blockOculusSDK"), ("trackers", "/devices/htc/vive_tracker.v3LHR-1"),
+                              ("steam.app.1", "/devices/a.b/c.d")):
+            with self.subTest(section=section, name=name):
+                self.assertEqual(settings.split(f"{section}.{name}"), (section, name))
+
+    def test_the_settings_of_an_app_are_changed_and_restored(self):
+        before = {"steam": {"x": 1}, "steam.app.438100": {"DominantHand": 1}, "steamvr": {"mirrorViewEye": 0}}
+        changes = {"steam.app.438100.DominantHand": 2, "steam.app.620980.resolutionScale": 80}
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "steamvr.vrsettings"
+            path.write_text(json.dumps(before))
+            done, snapshot = settings.apply(changes, path, Path(root) / "snapshots")
+            self.assertEqual([change.before for change in done], [1, settings.MISSING])
+            self.assertEqual(json.loads(path.read_text()), {**before, "steam.app.438100": {"DominantHand": 2},
+                                                            "steam.app.620980": {"resolutionScale": 80}})
+            settings.restore(snapshot)
+            self.assertEqual(json.loads(path.read_text()), before)
+
+    def test_every_key_shown_has_its_value(self):
+        data = {"steamvr": {"mirrorViewEye": 0}, "steam.app.438100": {"DominantHand": 1}, "trackers": {"/devices/a.b/c": "TrackerRole_Waist"},
+                "odd": {"a.b": None}}
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(settings, "settings_file", return_value=Path(root) / "steamvr.vrsettings"):
+            settings.settings_file().write_text(json.dumps(data))
+            wanted = [{"key": f"{section}.{name}", "value": value, "present": True} for section, names in data.items() for name, value in names.items()]
+            code, out, err = _run(["settings", "show", "--format", "json"])
+            self.assertEqual((code, [json.loads(line) for line in out.splitlines()]), (output.OK, wanted), err)
+            code, out, err = _run(["settings", "show", *(row["key"] for row in wanted[:3]), "steam.app.1.DominantHand", "--format", "json"])
+            self.assertEqual((code, [json.loads(line) for line in out.splitlines()]),
+                             (output.OK, [*wanted[:3], {"key": "steam.app.1.DominantHand", "value": None, "present": False}]), err)
 
 
 class SettingsSetCommandTest(unittest.TestCase):
@@ -92,6 +127,11 @@ class SettingsSetCommandTest(unittest.TestCase):
             with self.subTest(pair=pair):
                 code, _, err, stops, starts, data = self._set(pair)
                 self.assertEqual((code, stops, starts, data), (output.OK, 1, 1, {"demo": {"key": value}}), err)
+
+    def test_a_setting_of_one_app_goes_into_the_section_steamvr_reads(self):
+        code, out, err, _, _, data = self._set("steam.app.438100.DominantHand=1")
+        self.assertEqual((code, data), (output.OK, {"steam.app.438100": {"DominantHand": 1}}), err)
+        self.assertEqual(json.loads(out)["key"], "steam.app.438100.DominantHand")
 
 
 class LogsTest(unittest.TestCase):

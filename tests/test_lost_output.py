@@ -1,0 +1,102 @@
+"""When nobody takes the output any more (`| head`, a full disk), a command ends with a documented exit code and one line that says so."""
+
+import errno
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from sergulath import output
+from sergulath.core import lock, steamvr
+
+CLOSED = "sergulath: the reader of the output has gone, so the command stopped there"
+
+
+class LostOutputTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.file = self.root / "steamvr.vrsettings"
+        self.file.write_text(json.dumps({"a": {"b": 1}}))
+        registry = self.root / "openvrpaths.vrpath"
+        registry.write_text(json.dumps({"config": [str(self.root)]}))
+        self.env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1]), "SERGULATH_OWNER": "A",
+                    "SERGULATH_STATE_DIR": str(self.root / "state"), "VR_PATHREG_OVERRIDE": str(registry)}
+
+    def lose(self, *command, both=False, to=None):
+        """The exit code and stderr of a real command whose stdout, or `both` outputs, cannot be written."""
+        if to is None:
+            reader, writer = os.pipe()
+            os.close(reader)
+        else:
+            writer = os.open(to, os.O_WRONLY)
+        try:
+            done = subprocess.run([sys.executable, "-m", "sergulath", *command], cwd=self.root, env=self.env, stdout=writer,
+                                  stderr=writer if both else subprocess.PIPE, text=True, encoding="utf-8", timeout=60)
+        finally:
+            os.close(writer)
+        return done.returncode, (done.stderr or "").strip()
+
+    def test_a_reader_that_has_gone_ends_the_command_with_one_line(self):
+        for command in (["settings", "show"], ["settings", "show", "--format", "json"]):
+            with self.subTest(command):
+                self.assertEqual(self.lose(*command), (output.FAILED, CLOSED))
+                self.assertEqual(self.lose(*command, both=True), (output.FAILED, ""))
+
+    def test_a_change_still_names_its_undo(self):
+        if "vrserver.exe" in steamvr.running_processes():
+            self.skipTest("SteamVR is running")
+        code, err = self.lose("settings", "set", "a.b=2")
+        self.assertEqual((code, err.splitlines()[0]), (output.FAILED, CLOSED))
+        self.assertIn("`sergulath settings restore --snapshot ", err)
+        self.assertEqual(json.loads(self.file.read_text()), {"a": {"b": 2}})
+
+    def test_an_answer_that_was_not_on_stdout_keeps_its_exit_code(self):
+        for both in (False, True):
+            with self.subTest(both=both):
+                self.assertEqual(self.lose("settings", "set", "x", both=both)[0], output.USAGE)
+                self.assertEqual(self.lose("settings", "nonsense", both=both)[0], output.USAGE)
+                self.assertEqual(self.lose("--help", both=both), (output.OK, ""))
+
+    def test_a_refusal_in_json_that_nobody_takes(self):
+        """It is written after the command has ended with an error of its own."""
+        state = self.root / "state"
+        state.mkdir()
+        (state / lock.LEASE_NAME).write_text(json.dumps({
+            "owner": "another", "command": "hmd on", "since": "t", "holds": [], "pids": [os.getpid()],
+            "starts": {str(os.getpid()): lock._process(os.getpid())[1]}}))
+        code, err = self.lose("settings", "set", "a.b=2", "--format", "json")
+        self.assertEqual((code, err.splitlines()[-1]), (output.FAILED, CLOSED))
+        self.assertIn("in use by another sergulath", err.splitlines()[0])
+        self.assertEqual(len(err.splitlines()), 2)
+
+    @unittest.skipUnless(Path("/dev/full").exists(), "needs /dev/full")
+    def test_a_full_disk_is_named(self):
+        self.assertEqual(self.lose("settings", "show", to="/dev/full"),
+                         (output.FAILED, "sergulath: cannot write the output (No space left on device), so the command stopped there"))
+        self.assertEqual(self.lose("settings", "show", to="/dev/full", both=True), (output.FAILED, ""))
+
+    def test_windows_reports_a_closed_pipe_as_an_invalid_argument(self):
+        stream = mock.Mock(spec=io.TextIOWrapper, flush=mock.Mock(side_effect=OSError(errno.EINVAL, "Invalid argument")))
+        stream.fileno.side_effect = io.UnsupportedOperation
+        for fmt in output.FORMATS:
+            with self.subTest(fmt), self.assertRaises(output.Lost) as raised:
+                output.emit({}, "", fmt, stream)
+            self.assertEqual(f"sergulath: {raised.exception}", CLOSED)
+
+    def test_a_note_that_nobody_reads_does_not_stop_a_command(self):
+        reader, writer = os.pipe()
+        os.close(reader)
+        with open(writer, "w", encoding="utf-8", buffering=1) as stream, mock.patch.object(sys, "stderr", stream):
+            output.note("restarting SteamVR")
+            output.note("SteamVR runs")
+
+
+if __name__ == "__main__":
+    unittest.main()

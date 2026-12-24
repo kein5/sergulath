@@ -148,6 +148,9 @@ def run(args) -> int:
             return output.USAGE
         keys = profiles.overlay_keys(profile)
         if args.overlay:
+            absent = [key for key in dict.fromkeys(args.overlay) if key not in keys]
+            if absent:
+                output.note(f"not in the [overlays] of profile {args.profile!r}, so not watched: {', '.join(map(repr, absent))}")
             selected = set(args.overlay)
             keys = [key for key in keys if key in selected]
         if not keys:

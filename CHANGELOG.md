@@ -15,6 +15,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 - `overlay press` aims right on an overlay whose size SteamVR gives only when asked again, and on one whose pixels are not square. It took such an overlay for square and missed any spot away from its centre.
 - `frame worn on` and `frame worn run` refuse a `--timeout` below 10 seconds (exit 2). The headset has to stay awake for 10 seconds, so a shorter one changed its setting and then failed, also on a headset that woke at once.
 - `steamvr start` ends only when SteamVR stays up and takes clients, and exits 4 when it does not. It used to report a start after 8 seconds without looking again. Every command that restarts SteamVR now also tries once more when SteamVR quits in those seconds.
+- `watch --profile` names the keys given with `--overlay` that the profile lacks. It left them out of the record without a word, so a misspelled key showed only afterwards.
 - `controller pose --show` refuses a `--distance` of 0 or less (exit 2). It held the overlay at the head or behind it and reported success.
 - `driver register --restart` and `driver run --restart` wait until the restarted SteamVR has loaded the driver, as `hmd on --with-driver` does, and exit 4 when it never answers. `driver register` used to exit 0, and `driver run` ran the command without the virtual controllers.
 

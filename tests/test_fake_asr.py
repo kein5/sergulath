@@ -17,11 +17,11 @@ from sergulath.core.fake_asr import FakeSpeechServer, Script, accept_key, frame,
 from tests.test_cli import _run
 
 
-def client_frame(payload: bytes) -> bytes:
-    """A masked client text frame."""
+def client_frame(payload: bytes, opcode: int = 0x1, final: bool = True) -> bytes:
+    """A masked client frame."""
     mask = os.urandom(4)
     n = len(payload)
-    head = bytes([0x81])
+    head = bytes([0x80 * final | opcode])
     if n < 126:
         head += bytes([0x80 | n])
     elif n < 65536:
@@ -91,7 +91,8 @@ class ClientMessageTest(unittest.TestCase):
     SETUP = {"type": "session.update", "session": {"audio": {"input": {"language": "ja"}}}}
 
     def _answers(self, *messages) -> tuple[list[dict], list[str]]:
-        """What a session answers to the messages, up to the first caption, and the server's log."""
+        """What a session answers to the messages, up to the first caption, and the server's log.
+        A tuple holds the frames of one message."""
         log = []
         server = FakeSpeechServer(Script(["one"], [], every_s=0), log=log.append)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -102,7 +103,9 @@ class ClientMessageTest(unittest.TestCase):
             while b"\r\n\r\n" not in head:
                 head += sock.recv(1)
             for message in messages:
-                sock.sendall(client_frame(message if isinstance(message, bytes) else json.dumps(message).encode()))
+                if not isinstance(message, tuple):
+                    message = (client_frame(message if isinstance(message, bytes) else json.dumps(message).encode()),)
+                sock.sendall(b"".join(message))
             answers = []
             while not answers or not answers[-1]["type"].endswith(".completed"):
                 answers.append(read_server_frame(sock))
@@ -134,6 +137,36 @@ class ClientMessageTest(unittest.TestCase):
         _, log = self._answers(audio, {"type": "session.updaet"}, {"type": "session.updaet"}, {}, self.SETUP)
         self.assertEqual([entry for entry in log if "no answer" in entry],
                          ["no answer to a message of the type 'session.updaet'", "no answer to a message of the type None"])
+
+    def test_a_message_split_into_frames_is_read_as_one(self):  # Chromium splits one above about 65,000 bytes
+        setup = {"type": "session.update", "session": {"audio": {"input": {"language": "日本語"}}}}
+        whole = json.dumps(setup, ensure_ascii=False).encode()
+        inside = whole.index("本".encode()) + 1  # in the middle of a character
+        ping = client_frame(b'{"type": "pong"}', 0x9)  # comes back as it is
+        for name, cuts, between in (("two", [inside], b""), ("three", [1, inside], b""), ("an empty last one", [len(whole)], b""),
+                                    ("a ping in between", [1, inside], ping)):
+            with self.subTest(frames=name):
+                parts = [whole[a:b] for a, b in zip([0, *cuts], [*cuts, len(whole)])]
+                frames = [client_frame(part, 0x0 if i else 0x1, i == len(parts) - 1) for i, part in enumerate(parts)]
+                answers, log = self._answers((between.join(frames),))
+                kinds = [a["type"] for a in answers if a["type"] != "pong"]
+                self.assertEqual(kinds[:2], ["session.created", "session.updated"])
+                self.assertEqual(len(answers) - len(kinds), 2 if between else 0)
+                updated, = [a for a in answers if a["type"] == "session.updated"]
+                self.assertEqual(updated["session"]["audio"]["input"]["language"], "日本語")
+                self.assertFalse([entry for entry in log if "cannot read" in entry])
+
+    def test_split_audio_is_not_called_unreadable(self):
+        audio = json.dumps({"type": "input_audio_buffer.append", "audio": "A" * 90000}).encode()
+        answers, log = self._answers((client_frame(audio[:65000], final=False), client_frame(audio[65000:], 0x0)), self.SETUP)
+        self.assertEqual([a["type"] for a in answers][:2], ["session.created", "session.updated"])
+        self.assertFalse([entry for entry in log if "cannot read" in entry or "no answer" in entry])
+
+    def test_the_rest_of_a_binary_message_is_not_taken_for_text(self):
+        setup = json.dumps(self.SETUP).encode()
+        answers, log = self._answers((client_frame(b"\0", 0x2, final=False), client_frame(setup, 0x0)), self.SETUP)
+        self.assertEqual([a["type"] for a in answers].count("session.updated"), 1)
+        self.assertFalse([entry for entry in log if "cannot read" in entry])
 
 
 class FramingTest(unittest.TestCase):

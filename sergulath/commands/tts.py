@@ -22,6 +22,7 @@ import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .. import output
+from ..core import host
 
 NAME = "tts"
 HELP = "a stand-in speech.cpp server that answers text to speech with a tone or a WAV file"
@@ -89,7 +90,10 @@ def make_server(pcm: bytes, port: int, on_request) -> ThreadingHTTPServer:
         def log_message(self, *args):
             pass
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    class Server(ThreadingHTTPServer):
+        allow_reuse_address = not host.WINDOWS  # there it would share a port in use, not only reuse a closed one
+
+    return Server(("127.0.0.1", port), Handler)
 
 
 def run(args) -> int:

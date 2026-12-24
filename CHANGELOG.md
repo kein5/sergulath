@@ -21,6 +21,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 - `watch --profile` names the keys given with `--overlay` that the profile lacks. It left them out of the record without a word, so a misspelled key showed only afterwards.
 - `controller pose --show` refuses a `--distance` of 0 or less (exit 2). It held the overlay at the head or behind it and reported success.
 - `upgrade check` deletes nothing when `<work-dir>/install` holds files that it did not put there: it exits 1 and says to move them or pass another `--work-dir`. It cleared that folder whatever it held, so `--work-dir .` in a folder with an `install` of your own deleted that and passed.
+- `upgrade check` on Windows keeps the registry snapshot of a check that was killed while an installer ran, and exits 1 until the new `upgrade restore --work-dir DIR` has put the registry back. It took a new snapshot of the changed registry over it, so the real app's install path was lost, and the app's own updater would have used the check's folder.
 - `driver register --restart` and `driver run --restart` wait until the restarted SteamVR has loaded the driver, as `hmd on --with-driver` does, and exit 4 when it never answers. `driver register` used to exit 0, and `driver run` ran the command without the virtual controllers.
 
 ## [0.2.0] - 2026-12-24

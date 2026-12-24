@@ -58,6 +58,9 @@ MANIFEST_PLATFORM = "windows-x86_64" if sys.platform == "win32" else "linux-x86_
 # Left in the install folder by this check, so that its next run knows that it may clear the folder.
 OWN_INSTALL = ".sergulath-upgrade-check"
 
+# In the work folder: the registry before the old version's installer and before the update's.
+REGISTRY_OLD, REGISTRY_UPDATE = "registry-old.json", "registry-update.json"
+
 DEFAULT_MODEL_FIXTURES: dict[str, bytes] = {
     "e2e-upgrade-sentinel/rev1/model.bin": b"ASTAROT-UPGRADE-SENTINEL-MODEL-V1\n" * 64,
     "e2e-upgrade-sentinel/rev1/manifest.json": b'{"id":"e2e-upgrade-sentinel","revision":"rev1","synthetic":true}\n',
@@ -371,8 +374,16 @@ def snapshot_hkcu_registry(keys: list[str], snapshot_path: Path) -> dict:
         for key_path in keys:
             record["keys"][key_path] = {"exists": False, "values": []}
     snapshot_path.parent.mkdir(parents=True, exist_ok=True)
-    snapshot_path.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+    partial = snapshot_path.with_suffix(".tmp")
+    partial.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+    partial.replace(snapshot_path)
     return record
+
+
+def pending_registry(work_dir: Path) -> list[Path]:
+    """The registry snapshots of a check that was killed before it could put them back, newest first."""
+    found = [path for name in (REGISTRY_OLD, REGISTRY_UPDATE) if (path := work_dir / name).is_file()]
+    return sorted(found, key=lambda path: path.stat().st_mtime, reverse=True)
 
 
 def restore_hkcu_registry(snapshot_path: Path) -> None:
@@ -816,6 +827,13 @@ def run_upgrade_check(
         if on_stage:
             on_stage(stage, info)
 
+    if pending_registry(work_dir):
+        return UpgradeResult(
+            status="fail", ok=False, from_version=from_version, channel=channel, work_dir=str(work_dir),
+            reason="an earlier check was stopped while an installer ran, and the registry is not put back yet; "
+                   f'once that installer has ended, run `sergulath upgrade restore --work-dir "{work_dir}"`',
+        )
+
     # 1. Resolve target (local package or live update channel).
     target_source: Path | None = to_path.resolve() if to_path else None
     channel_status: ChannelStatus | None = None
@@ -916,7 +934,7 @@ def run_upgrade_check(
             )
 
     if source_old.suffix.lower() == ".exe":
-        installer_runner(install_dir, source_old, registry_keys, work_dir / "registry-old.json")
+        installer_runner(install_dir, source_old, registry_keys, work_dir / REGISTRY_OLD)
     else:
         apply_package_update(install_dir, source_old, exe_names)
 
@@ -968,7 +986,7 @@ def run_upgrade_check(
                 if target_source is None:
                     raise target_error or RuntimeError(f"could not download package for {channel_status.channel_version}")
         if use_installer:
-            installer_runner(install_dir, target_source, registry_keys, work_dir / "registry-update.json")
+            installer_runner(install_dir, target_source, registry_keys, work_dir / REGISTRY_UPDATE)
         else:
             apply_package_update(install_dir, target_source, exe_names)
     except UacRequiredError as e:

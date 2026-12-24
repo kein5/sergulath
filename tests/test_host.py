@@ -84,29 +84,25 @@ class ProcessTableTest(unittest.TestCase):
         self.assertIn(Path("/home/u/.var/app/com.valvesoftware.Steam/.local/share/Steam"), roots)
 
 
-@unittest.skipUnless(sys.platform == "win32", "reads the output of tasklist")
-class TasklistTest(unittest.TestCase):
-    def test_a_process_with_letters_outside_ascii_hides_no_other(self):
-        # tasklist writes the OEM code page: 0x81 for the "ü" on a Western Windows, which neither
-        # its ANSI code page nor UTF-8 can read.
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-            program = Path(folder) / "sergulath-Müller.exe"
-            shutil.copy(Path(os.environ["SystemRoot"], "System32", "PING.EXE"), program)
-            running = subprocess.Popen([str(program), "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL)
-            try:
-                for options in ([], ["-X", "utf8"]):
-                    with self.subTest(options=options):
-                        done = subprocess.run([sys.executable, *options, "-c", "import json; from sergulath.core import host; "
-                                               "print(json.dumps(host.process_table()))"], capture_output=True)
-                        self.assertEqual(done.returncode, 0, done.stderr.decode("utf-8", "replace")[-600:])
-                        names = {pid: name for name, pid in json.loads(done.stdout)}
-                        self.assertIn(running.pid, names)
-                        self.assertIn(os.getpid(), names)
-                        if "ü".encode("oem", "replace") != b"?":
-                            self.assertEqual(names[running.pid], "sergulath-müller.exe")
-            finally:
-                running.kill()
-                running.wait()
+@unittest.skipUnless(sys.platform == "win32", "Windows' own list of processes")
+class WindowsProcessTableTest(unittest.TestCase):
+    def test_a_program_is_found_by_its_name_whatever_letters_it_has(self):
+        # The code page of a console program's output lacks one name or the other on every Windows.
+        for name in ("sergulath-Müller.exe", "sergulath-日本語.exe"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+                program = Path(folder) / name
+                shutil.copy(Path(os.environ["SystemRoot"], "System32", "PING.EXE"), program)
+                running = subprocess.Popen([str(program), "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL)
+                try:
+                    self.assertEqual(host.pids(name), [running.pid])
+                    self.assertIn(os.getpid(), [pid for _, pid in host.process_table()])
+                finally:
+                    running.kill()
+                    running.wait()
+
+    def test_no_other_program_is_started_for_the_list(self):
+        with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("started a program")):
+            self.assertIn(os.getpid(), host.pids(Path(sys.executable).name))
 
 
 class LinuxMemoryTest(unittest.TestCase):

@@ -20,7 +20,7 @@ import re
 import time
 import uuid
 from collections.abc import Callable
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -171,6 +171,21 @@ def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: st
     finally:
         temporary.unlink(missing_ok=True)
     return done, snapshot
+
+
+@contextmanager
+def steamvr_stopped(running: bool):
+    """Stop SteamVR, if it is `running`, for an `apply`. When that fails without leaving a snapshot, nothing was
+    changed, so SteamVR is started again."""
+    before = pending()
+    try:
+        if running:
+            driver.quit_steamvr()
+        yield
+    except (Exception, KeyboardInterrupt) as e:
+        if running and pending() == before:
+            driver.undo_stop(e)
+        raise
 
 
 def latest_snapshot(snapshot_dir: Path | None = None, label: str = "") -> Path | None:

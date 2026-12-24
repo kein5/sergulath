@@ -98,6 +98,88 @@ class UndoAfterFailureTest(unittest.TestCase):
         self.assertNotIn("undo", self.fails(["steamvr", "start"], "no start"))  # an earlier change is not its own
         self.assertNotIn("undo", self.fails(["hmd", "off"], "no start"))  # restored; only the start failed
 
+    def steamvr(self, running):
+        """A SteamVR that stops and starts. Returns what happened to it."""
+        self.running, log = running, []
+
+        def turn(on):
+            log.append("start" if on else "stop")
+            self.running = on
+
+        self.enterContext(mock.patch.object(steamvr, "running_processes", lambda: {"vrserver.exe"} if self.running else set()))
+        self.enterContext(mock.patch.object(driver, "quit_steamvr", lambda: turn(False)))
+        self.enterContext(mock.patch.object(driver, "start_steamvr", lambda: turn(True)))
+        return log
+
+    def test_a_change_that_could_not_begin_starts_steamvr_again(self):
+        Path("records").write_text("")  # no snapshot can be written here
+        for running in (True, False):
+            for argv in (SET, ["view", "open"], ["hmd", "on"]):
+                with self.subTest(argv, running=running):
+                    self.steamvr(running)
+                    self.assertIn("records", self.fails(argv))
+                    self.assertEqual(self.running, running)
+                    self.assertEqual(self.file.read_text(), "{}")
+                    self.assertIsNone(lock.live(lock.read()))
+
+    def test_an_earlier_change_that_waits_for_its_undo_does_not_keep_steamvr_stopped(self):
+        self.steamvr(True)
+        self.assertEqual(_run(SET)[0], output.OK)
+        with mock.patch.object(settings, "apply", side_effect=OSError("disk full")):
+            self.fails(SET, "disk full")
+        self.assertTrue(self.running)
+        self.assertEqual(len(settings.pending()), 1)
+
+    def test_a_running_steamvr_is_stopped_only_with_restart(self):
+        self.steamvr(False)
+        self.assertEqual(_run(SET[:-1])[0], output.OK)
+        before = self.file.read_text()
+        log = self.steamvr(True)
+        for argv in (SET[:-1], ["settings", "restore"]):
+            with self.subTest(argv):
+                self.fails(argv, "--restart")
+                self.assertEqual((log, self.file.read_text()), ([], before))
+
+    def test_an_interruption_before_the_change_starts_steamvr_again(self):
+        for argv in (SET, ["view", "open"], ["hmd", "on"]):
+            with self.subTest(argv, interrupted="the change"):
+                self.steamvr(True)
+                with mock.patch.object(settings, "apply", side_effect=KeyboardInterrupt):
+                    self.fails(argv, "interrupted")
+                self.assertTrue(self.running)
+            with self.subTest(argv, interrupted="the stop"):  # SteamVR goes on shutting down
+                log = self.steamvr(True)
+                with mock.patch.object(driver, "quit_steamvr", side_effect=[KeyboardInterrupt, None]) as quit_steamvr:
+                    self.fails(argv, "interrupted")
+                self.assertEqual((quit_steamvr.call_count, log), (2, ["start"]))
+
+    def test_a_change_with_a_snapshot_left_waits_for_its_undo(self):
+        """SteamVR must not start with settings that may be half changed; the message names the undo."""
+        for argv, undo in ((SET, "`sergulath settings restore"), (["view", "open"], "`sergulath view close`")):
+            with self.subTest(argv):
+                log = self.steamvr(True)
+                with mock.patch.object(settings, "write", side_effect=OSError("disk full")):
+                    err = self.fails(argv, "disk full", undo)
+                self.assertEqual(log, ["stop"])
+                self.undo(err)
+                self.assertTrue(self.running)
+
+    def test_steamvr_that_does_not_come_back_does_not_hide_the_first_error(self):
+        Path("records").write_text("")
+        for argv in (SET, ["view", "open"], ["hmd", "on"]):
+            with self.subTest(argv):
+                self.steamvr(True)
+                with mock.patch.object(driver, "start_steamvr", side_effect=driver.DriverError("Steam was not found")):
+                    self.fails(argv, "records", "could not be started again", "Steam was not found")
+
+    def test_damaged_settings_do_not_restart_steamvr(self):
+        self.file.write_text("{")
+        for argv in (SET, ["view", "open"]):
+            with self.subTest(argv):
+                log = self.steamvr(True)
+                self.fails(argv, self.file.name)
+                self.assertEqual(log, [])
+
     def test_a_child_command_leaves_the_undo_to_its_parent(self):
         parent = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
         self.addCleanup(parent.communicate)

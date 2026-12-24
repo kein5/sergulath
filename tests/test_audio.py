@@ -200,6 +200,28 @@ class FakeTtsTest(unittest.TestCase):
                 self.assertEqual((code, out), (output.USAGE, ""), err)
                 self.assertIn("--seconds", err)
 
+    def test_tone_seconds_above_the_limit_are_rejected_and_the_limit_is_accepted(self):
+        with mock.patch.object(tts, "tone", return_value=b"") as make_tone:
+            for seconds in ("300.01", "1000000", "1e9"):
+                with self.subTest(rejected=seconds):
+                    code, out, err = _run(["tts", "serve", "--duration", "0.05", f"--seconds={seconds}"])
+                    self.assertEqual((code, out), (output.USAGE, ""), err)
+                    self.assertIn("--seconds", err)
+                    make_tone.assert_not_called()
+            code, out, err = _run(["tts", "serve", "--duration", "0.05", "--seconds=300"])
+            self.assertEqual(code, output.OK, err)
+            self.assertIn("serving http://127.0.0.1:", out)
+            make_tone.assert_called_once_with(300.0)
+
+    def test_oversized_post_body_is_refused_without_reading_it(self):
+        for claimed in (tts.MAX_BODY_BYTES + 1, 10**9):
+            with self.subTest(claimed=claimed):
+                raw = f"POST /v1/audio/speech HTTP/1.1\r\nContent-Length: {claimed}\r\n\r\n".encode()
+                answer, err = self.exchange(raw)
+                self.assertTrue(answer.startswith(b"HTTP/1.1 400 "), answer)
+                self.assertIn("refused a request:", err)
+                self.assertIn(str(tts.MAX_BODY_BYTES), err)
+
     def test_invalid_duration_is_rejected_before_audio_and_zero_is_not(self):
         with tempfile.TemporaryDirectory() as folder:
             serve = ["tts", "serve", "--wav", str(Path(folder) / "missing.wav")]

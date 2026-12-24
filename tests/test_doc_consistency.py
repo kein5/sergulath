@@ -166,7 +166,7 @@ class SteamVRLaunchTest(unittest.TestCase):
         self.assertIn("sergulath steamvr start", err)
         self.assertNotIn("the tools do not start it", err)
         self.start.assert_not_called()
-        with mock.patch.object(settings, "pending", return_value=[]):
+        with mock.patch.object(settings, "pending", return_value=[]), mock.patch.object(steamvr, "background_client"):
             self.assertEqual(_run(["steamvr", "start"])[0], 0)
         self.start.assert_called_once_with(90.0)
 

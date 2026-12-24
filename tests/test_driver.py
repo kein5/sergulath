@@ -299,6 +299,7 @@ class StartFailureHintTest(unittest.TestCase):
         with (mock.patch.object(lock, "steamvr", return_value=contextlib.nullcontext()),
               mock.patch("sergulath.core.settings.pending", return_value=[]),
               mock.patch.object(steamvr, "missing_processes", return_value=["vrserver.exe"]),
+              mock.patch.object(steamvr, "background_client", contextlib.nullcontext),
               mock.patch.object(driver, "start_steamvr") as start):
             for timeout in ("-1", "nan", "inf", "-inf", "1e999"):
                 with self.subTest(timeout=timeout):
@@ -308,6 +309,36 @@ class StartFailureHintTest(unittest.TestCase):
                     start.assert_not_called()
             self.assertEqual(_run(["steamvr", "start", "--timeout=0"])[0], output.OK)
             start.assert_called_once_with(0.0)
+
+    def test_a_start_that_does_not_stay_up_is_tried_again_and_then_reported(self):
+        up, down = [], ["vrcompositor.exe"]
+        for looks, launches, fails in (([up, up], 1, False), ([up, down, up, up], 2, False), ([up, down] * 2, 2, True)):
+            with self.subTest(looks), \
+                    mock.patch.object(host, "steam_launcher", lambda: ["steam"]), \
+                    mock.patch.object(driver, "startup_logs_folder", lambda: self.folder), \
+                    mock.patch.object(steamvr, "missing_processes", side_effect=looks), \
+                    mock.patch.object(driver, "quit_steamvr") as quit_, \
+                    mock.patch("time.sleep"), \
+                    mock.patch("subprocess.Popen") as launch:
+                with self.assertRaisesRegex(driver.DriverError, "vrstartup") if fails else contextlib.nullcontext():
+                    driver.start_steamvr(timeout=0)
+                self.assertEqual((launch.call_count, quit_.call_count), (launches, launches - 1))
+
+    def test_steamvr_start_waits_until_steamvr_takes_clients(self):
+        refused = steamvr.ClientRefused("it may still be starting")
+        with mock.patch.object(lock, "steamvr", lambda command: contextlib.nullcontext()), \
+                mock.patch("sergulath.core.settings.pending", return_value=[]), \
+                mock.patch.object(steamvr, "missing_processes", return_value=["vrserver.exe"]), \
+                mock.patch.object(driver, "start_steamvr"), \
+                mock.patch("time.sleep") as sleep, \
+                mock.patch.object(steamvr, "background_client") as client:
+            client.side_effect = [refused, steamvr.SteamVRNotRunning("not yet"), contextlib.nullcontext()]
+            self.assertEqual(_run(["steamvr", "start"])[:2], (output.OK, "SteamVR started\n"))
+            self.assertEqual((client.call_count, sleep.call_count), (3, 2))
+            client.side_effect = refused
+            code, out, err = _run(["steamvr", "start", "--timeout=0"])
+        self.assertEqual((code, out), (output.FAILED, ""))
+        self.assertIn("took no client within 0 s: it may still be starting", err)
 
     def test_steamvr_start_exits_4_with_the_cause_on_stderr(self):
         with tempfile.TemporaryDirectory() as root:

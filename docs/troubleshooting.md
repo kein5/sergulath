@@ -24,7 +24,7 @@ sergulath steamvr start      # starts SteamVR through Steam, the supported route
 sergulath steamvr wait       # wait until the headset is connected or tracking
 ```
 
-SteamVR takes a few seconds after its processes start before a command can connect. `steamvr wait` waits for that too. Any other command that is too early exits 4 and says that SteamVR may still be starting.
+SteamVR takes a few seconds after its processes start before a command can connect. `steamvr start` and `steamvr wait` wait for that too. Any other command that is too early exits 4 and says that SteamVR may still be starting.
 
 On Linux, Steam itself has to be running and signed in first: SteamVR for Linux runs inside the Steam Linux Runtime and its compositor starts through Steam's launcher service. Starting `vrstartup.sh` directly does not work.
 

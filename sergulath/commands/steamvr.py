@@ -4,7 +4,8 @@
                    (vrmonitor) runs, its version from its own log, and, while it runs, the
                    headset's and controllers' state. Read-only; it never starts SteamVR.
   steamvr start    Start SteamVR through Steam (as Steam's child, the way it normally runs) and
-                   wait until it takes clients. Does nothing when it already runs.
+                   wait until it takes clients. Exit 4 when it does not. Does nothing when it
+                   already runs.
   steamvr wait     Wait until the headset is connected (--until connected, the default) or has a
                    pose (--until tracking; a headset on a desk never gets one), also while SteamVR
                    is not running yet or still starting. Exit 1 on timeout.
@@ -35,7 +36,8 @@ def add_arguments(parser) -> None:
     status.add_argument("--no-devices", action="store_true", help="do not connect to read the headset and controllers")
     output.add_format(status)
     start = sub.add_parser("start", help="start SteamVR through Steam")
-    start.add_argument("--timeout", type=float, default=90.0, help="seconds to wait for it, finite and 0 or more (default 90)")
+    start.add_argument("--timeout", type=float, default=90.0, help="seconds to wait for it to run, and then "
+                       "again for it to take clients, finite and 0 or more (default 90)")
     output.add_format(start)
     wait = sub.add_parser("wait", help="wait for the headset")
     wait.add_argument("--until", choices=("connected", "tracking"), default="connected")
@@ -88,6 +90,18 @@ def _wait(args) -> int:
     return output.NOT_MET
 
 
+def _wait_for_clients(timeout: float) -> None:
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            with steamvr_core.background_client():
+                return
+        except (steamvr_core.SteamVRNotRunning, steamvr_core.ClientRefused) as e:
+            if (remaining := deadline - time.monotonic()) <= 0:
+                raise driver.DriverError(f"SteamVR started but took no client within {timeout:g} s: {e}") from e
+        time.sleep(min(2, remaining))
+
+
 def run(args) -> int:
     if args.action == "status":
         return _status(args)
@@ -107,5 +121,6 @@ def run(args) -> int:
         output.emit({"running": True, "started": False}, "SteamVR already runs", args.format)
         return output.OK
     driver.start_steamvr(args.timeout)
+    _wait_for_clients(args.timeout)
     output.emit({"running": True, "started": True}, "SteamVR started", args.format)
     return output.OK

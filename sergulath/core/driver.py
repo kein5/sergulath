@@ -417,6 +417,15 @@ def start_failure_hint(texts: dict[str, str], folder: Path | None) -> str:
     return f"see SteamVR's log {folder / 'vrstartup.txt'} for why"
 
 
+def _up() -> bool:
+    """Whether SteamVR runs, and still does after the few seconds more that the server takes before
+    clients and drivers are ready: a compositor that fails can quit in that time."""
+    if steamvr.missing_processes():
+        return False
+    time.sleep(8)
+    return not steamvr.missing_processes()
+
+
 def start_steamvr(timeout: float = 90.0, attempts: int = 2) -> None:
     """Start SteamVR through Steam (so it runs as Steam's child, as it normally does).
 
@@ -437,15 +446,13 @@ def start_steamvr(timeout: float = 90.0, attempts: int = 2) -> None:
     for attempt in range(1, attempts + 1):
         subprocess.Popen([*launcher, "-applaunch", STEAMVR_APP_ID], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        if _wait(lambda: not steamvr.missing_processes(), timeout):
-            break
+        if _wait(_up, timeout):
+            return
         if attempt == attempts:
             hint = start_failure_hint(best_effort(lambda: written_since(logs, marks), {}), logs)
             raise DriverError("SteamVR did not start within %d s (%d attempts); %s" % (timeout, attempts, hint))
         quit_steamvr()
         time.sleep(5)
-    # The server takes a few seconds more before clients and drivers are ready.
-    time.sleep(8)
 
 
 def restart_steamvr() -> None:

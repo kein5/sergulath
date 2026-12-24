@@ -50,6 +50,8 @@ sergulath driver register --restart
 sergulath driver unregister --restart
 ```
 
+`driver register --restart` はドライバーが応答するまで待ち、応答がなければ終了コード `4` で終わります。その場合も、ドライバーは `driver unregister` で解除するまで登録されたままです。
+
 1つのコマンドに登録を任せる方法もあります：`sergulath driver run --restart -- <コマンド>` は未登録の場合だけ実行でき、失敗時も解除を試みます。中断時は自分の登録かどうか確認してから手動で解除してください。ドライバーは SteamVR を動かす PC でビルドしてください（Linux ではランタイムがホストの C ライブラリを使う場合があります）。チェックアウトはホームフォルダーの下に置いてください。
 
 ## オーバーレイが「見つからない」、または画素が空

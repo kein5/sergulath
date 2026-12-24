@@ -645,7 +645,7 @@ class ProfilesCommandTest(unittest.TestCase):
         good = re.sub(r"(?m)^# (?=\[[\w.]+\]|\w+ = )", "", good)  # with its optional sections
         good += ('[app.isolation]\nformat = "env-only"\n[app.isolation.env]\nANY = "data"\n[app.check_settings]\nANY = 1\n'
                  '[app.other_windows]\nany = ["w"]\n[holders]\nMYAPP0 = "left"\n[legacy_overlays]\nANY = "old"\n'
-                 '[upgrade]\nbase_version = "1"\n[upgrade.sentinel_settings]\nANY = 1\n')
+                 '[upgrade]\nbase_version = "1.0.0"\n[upgrade.sentinel_settings]\nANY = 1\n')
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "profile.toml"
             for old, new, unknown, known in (
@@ -661,7 +661,7 @@ class ProfilesCommandTest(unittest.TestCase):
                     ("base_version", "version", "upgrade.version", "one of repository, ")):
                 self.assertIn(old, good)
                 path.write_text(good.replace(old, new, 1), encoding="utf-8")
-                for target in ("overlay", "overlay-press", "app-status", "caption-sample"):
+                for target in check.TARGETS:
                     argv = ["profiles", "check", "--profile", str(path), "--for", target, "--lang", "en"]
                     with self.subTest(new=new, target=target):
                         code, out, _ = _run([*argv, "--format", "json"])

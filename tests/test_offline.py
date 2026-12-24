@@ -7,7 +7,7 @@ from unittest import mock
 
 from sergulath import profiles
 from sergulath.core import png, steamvr, watch
-from sergulath.profiles.check import requirements
+from sergulath.profiles.check import TARGETS, requirements
 
 
 class PngTest(unittest.TestCase):
@@ -185,7 +185,7 @@ class ProfileTest(unittest.TestCase):
     def test_measurement_versions_use_platform_overrides_for_all_targets(self):
         profile = {"buttons": {"linux": {"A": {"go": [0.5, 0.5]}}},
                    "target_versions": {"A": "wrong type", "windows": {"A": {"buttons": "1"}}}}
-        for target in ("overlay", "overlay-press", "app-status", "caption-sample"):
+        for target in TARGETS:
             with self.subTest(target=target):
                 items = requirements(profiles.for_platform(profile, "linux"), target)
                 self.assertEqual([i["path"] for i in items if i["status"] == "invalid"], ["target_versions.A"])

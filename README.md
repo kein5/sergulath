@@ -165,7 +165,7 @@ All commands follow the same conventions.
 |---|---|
 | Default | Exit codes are `0` for success, `1` for an unmet check or unavailable feature, `2` for usage errors, `3` when SteamVR is unavailable and `4` for failure. `driver run` and `hmd run` pass through the child command’s exit code by default. If that command cannot start, they change nothing and return `2`. If recovery fails, stderr reports the reason and the child’s code (`child_exit`). Add `--strict-restore` before `--` to return `4` on recovery failure. |
 | `frame overlays` | `frame overlays` returns `1` if none of the requested overlays were found or `--save` had no image to save, `3` if OpenVR initialization failed on the headset (`init_error`) and `4` if the overlay interface could not be obtained (`interface_error`), the probe stopped before it read every overlay (`unread`) or an image could not be copied back (`copy_error`). |
-| `suite run` | `suite run` returns `1` if a case fails or encounters an error. With `--strict-cleanup`, a failed reset or teardown takes precedence and returns `4`. Without the flag, the command reports cleanup problems without changing the exit code. |
+| `suite run` | `suite run` returns `1` if a case fails or encounters an error, or if it runs no case, as with a long case and no `--slow`. With `--strict-cleanup`, a failed reset or teardown takes precedence and returns `4`. Without the flag, the command reports cleanup problems without changing the exit code. |
 
 When a run gets stuck, see [docs/troubleshooting.md](docs/troubleshooting.md).
 

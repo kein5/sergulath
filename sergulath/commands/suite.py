@@ -16,8 +16,9 @@ Statuses: pass; fail (a step's exit code or JSON did not match); error (a setup 
 case could not run); unsupported (no means yet, with the reason); manual (needs a person, with
 the reason); skipped (a long case, without --slow). Only fail and error count as failures.
 
-Exit codes: 0 no failure and no error; 1 a case failed or errored; 2 a bad case file;
-4 the runner itself failed or --strict-cleanup detected a failed reset or teardown (overrides 1).
+Exit codes: 0 no failure and no error; 1 a case failed or errored, or no case was run; 2 a bad
+case file; 4 the runner itself failed or --strict-cleanup detected a failed reset or teardown
+(overrides 1).
 The file format is in sergulath/core/suite.py and the bundled
 suites are in suites/.
 """
@@ -168,7 +169,7 @@ def _plan(suite: core.Suite, args) -> int:
     if active:
         operations("teardown", suite.phases[active].teardown, active)
     if core.idle(cases):
-        output.note("no case will run, so suite run would leave out setup and teardown too")
+        output.note("no case will run, so suite run would leave out setup and teardown too, and exit 1")
     else:
         operations("teardown", suite.teardown)
         operations("reset", suite.reset)
@@ -244,4 +245,4 @@ def run(args) -> int:
                 f"(of {totals['cases']}){cleanup_text}", args.format)
     if args.strict_cleanup and cleanup_errors:
         return output.FAILED
-    return output.NOT_MET if totals["fail"] or totals["error"] else output.OK
+    return output.NOT_MET if totals["fail"] or totals["error"] or core.idle(selected) else output.OK

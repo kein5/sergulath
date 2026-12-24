@@ -143,6 +143,9 @@ def run(args) -> int:
     except OverflowError:
         output.note("--minutes is too large")
         return output.USAGE
+    if args.grep is not None and not args.grep.strip():  # nearly every line has it: a check would always pass
+        output.note("--grep must not be blank")
+        return output.USAGE
     sources = set(args.source or ("vrserver", "vrcompositor", "app"))
     folder = steamvr_status.steam_logs_folder()
     logs = []

@@ -18,10 +18,14 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
+import time
+from contextlib import suppress
 from pathlib import Path
 
 WINDOWS = sys.platform == "win32"
 LINUX = sys.platform.startswith("linux")
+CLEANUP_S = 180.0  # an interrupted command may have to restart SteamVR to undo what it did
 
 
 def system_name() -> str:
@@ -247,6 +251,72 @@ def end_group(proc: subprocess.Popen, force: bool = False) -> None:
         os.killpg(proc.pid, signal.SIGKILL if force else signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
         pass
+
+
+def run_within(command: list[str], *, timeout: float, env: dict | None = None) -> subprocess.CompletedProcess:
+    """`subprocess.run` with the output captured as text; after `timeout` seconds, TimeoutExpired.
+
+    On Linux a command whose time is up is first interrupted as by Ctrl+C, together with what it
+    started, so that it can undo what it did (`frame worn run`). What is left after CLEANUP_S is
+    killed. A program with a session of its own (`spawn`) is left alone. Windows has no such
+    interruption for one command: it is killed at once, and what it started goes on."""
+    # A shell starts `command &` with SIGINT ignored. Children inherit that, and could not be interrupted.
+    ignored = (LINUX and threading.current_thread() is threading.main_thread()
+               and signal.getsignal(signal.SIGINT) is signal.SIG_IGN)
+    if ignored:
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+    try:
+        process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   text=True, encoding="utf-8", errors="replace")
+    finally:
+        if ignored:
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+    with process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if LINUX:
+                _end_overdue(process)
+            process.kill()
+            if WINDOWS:
+                process.communicate()  # as `subprocess.run` does: its reader threads have to end
+            raise
+        except BaseException:  # Ctrl+C: the command got it too, and `communicate` gave it a moment
+            process.kill()
+            raise
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def _end_overdue(process: subprocess.Popen) -> None:
+    group = os.getpgrp()  # a terminal's Ctrl+C reaches this group too
+    started = _running_in(group, tree(process.pid, parent_map()))
+    deadline = time.monotonic() + CLEANUP_S
+    try:
+        _signal(started, signal.SIGINT)
+        while _running_in(group, started) and time.monotonic() < deadline:
+            with suppress(subprocess.TimeoutExpired):
+                process.communicate(timeout=0.1)  # a full pipe would stop its cleanup
+            time.sleep(0.05)
+    finally:
+        _signal(_running_in(group, dict.fromkeys([*started, *tree(process.pid, parent_map())])), signal.SIGKILL)
+
+
+def _running_in(group: int, pids) -> list[int]:
+    """Those of these Linux processes that run (are no zombies) and belong to this process group."""
+    found = []
+    for pid in pids:
+        with suppress(OSError):
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+            state, _parent, its_group = stat[stat.rfind(")") + 2:].split()[:3]
+            if state not in "ZX" and int(its_group) == group:
+                found.append(pid)
+    return found
+
+
+def _signal(pids: list[int], number: int) -> None:
+    for pid in pids:
+        with suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, number)
 
 
 # ---- Steam -----------------------------------------------------------------------------------

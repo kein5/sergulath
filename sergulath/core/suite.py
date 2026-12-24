@@ -31,9 +31,12 @@ A case file:
 A step passes when its exit code is in `exit` (default [0]) and, with `json`, some JSON line of
 its output has every given key at the given value ("a.b" reaches into objects). `sergulath` at
 the start of a command runs this package with the same Python. `wait` (seconds) pauses before a
-step. A case with `unsupported` (no means yet) or `manual` (needs a person) is not run and is
-counted apart from failures, with its reason. A key that is not part of the format makes the
-whole file bad (exit 2), so a misspelled `teardown` or `manual` is found before anything runs.
+step. A step that takes longer than `timeout` (seconds, default 300) fails. On Linux it is
+interrupted as by Ctrl+C, with what it started, and has 3 minutes to undo what it did before it is
+killed; on Windows it is killed at once, and what it started goes on. A case with `unsupported`
+(no means yet) or `manual` (needs a person) is not run and is counted apart from failures, with
+its reason. A key that is not part of the format makes the whole file bad (exit 2), so a
+misspelled `teardown` or `manual` is found before anything runs.
 """
 
 from __future__ import annotations
@@ -375,8 +378,7 @@ def run_step(step: Step, log=None) -> StepResult:
         if step.hmd_token or step.expected_hmd:
             # Older launchers must fail argument parsing before touching SteamVR.
             argv.append("--suite-hmd-v1")
-        done = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=step.timeout)
+        done = host.run_within(argv, env=env, timeout=step.timeout)
     except subprocess.TimeoutExpired:
         limit = int(step.timeout) if float(step.timeout).is_integer() else step.timeout
         return StepResult(step.run, None, False, f"timed out after {limit} s", time.monotonic() - started)

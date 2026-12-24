@@ -183,6 +183,7 @@ class OverlayAlphaTest(unittest.TestCase):
                                  "KEY:not found(a=0.000)", "KEY:below --min-alpha(a=0.500)"])
         self.assertIn("overlay check failed in 4 of 5 samples "
                       "(KEY below --min-alpha in 2, KEY hidden in 1, KEY not found in 1)", summary)
+        self.assertNotIn("caption", summary, "KEY may be any overlay")
 
 
 class SoakCommandTest(unittest.TestCase):
@@ -222,6 +223,56 @@ class SoakCommandTest(unittest.TestCase):
                     code, out, _ = _run(["soak", "--duration", "120", *options])
                     self.assertEqual(code, output.NOT_MET)
                     self.assertIn(f"memory judged on {judged} of 3 samples", out)
+
+    def interrupted(self, *private_mb, during, fmt="json"):
+        """A 30-minute run ended by Ctrl+C after one sample per value: while it waits for the next one or while it reads it."""
+        ticks, left = [0.0], list(private_mb)
+
+        def read(pid):
+            if not left:
+                raise KeyboardInterrupt
+            return soak.ProcessMemory(pid, True, 1, 1.0, 1.0, left.pop(0), 1.0)
+
+        def wait(seconds):
+            if not left and during == "wait":
+                raise KeyboardInterrupt
+            ticks[0] += seconds
+
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(soak, "sample_process_tree", read), \
+                mock.patch.object(soak.time, "monotonic", lambda: ticks[0]), mock.patch.object(soak.time, "sleep", wait):
+            csv_path = Path(root) / "soak.csv"
+            code, out, err = _run(["soak", "--pid", "42", "--csv", str(csv_path), "--format", fmt])
+            self.assertEqual(len(csv_path.read_text(encoding="utf-8").splitlines()), 1 + len(private_mb))
+        self.assertEqual((code, err), (output.FAILED, "sergulath: interrupted\n"))
+        return out.splitlines()
+
+    def test_ctrl_c_sums_up_the_samples_taken_so_far(self):
+        for during in ("wait", "read"):
+            for name, last, memory_ok in (("steady", 200.0, True), ("leak", 700.0, False)):
+                with self.subTest(name, during=during):
+                    *samples, summary = map(json.loads, self.interrupted(200.0, 200.0, 200.0, 200.0, last, during=during))
+                    self.assertEqual([sample["source"] for sample in samples], ["sample"] * 5)
+                    self.assertEqual((summary["source"], summary["ok"], summary["interrupted"]), ("summary", False, True))
+                    self.assertEqual((summary["alive"], summary["memory_ok"]), (True, memory_ok))
+                    self.assertEqual((summary["samples"], summary["elapsed_s"], summary["growth_mb"]), (5, 240.0, last - 200))
+                    self.assertTrue(summary["reason"].startswith("interrupted after 5 of 31 samples"), summary["reason"])
+                    self.assertEqual("memory grew by" in summary["reason"], not memory_ok)
+
+    def test_ctrl_c_is_neither_a_pass_nor_a_failure_in_text(self):
+        last = self.interrupted(200.0, 200.0, during="wait", fmt="text")[-1]
+        self.assertTrue(last.startswith("soak INTERRUPTED: pid=42 samples=2 "), last)
+
+    def test_ctrl_c_before_the_first_sample_has_nothing_to_sum_up(self):
+        self.assertEqual(self.interrupted(during="read"), [])
+
+    def test_a_run_that_ends_by_itself_was_not_interrupted(self):
+        alive = soak.ProcessMemory(42, True, 1, 1.0, 1.0, 200.0, 1.0)
+        for name, reads, code in (("to the end", [alive] * 3, output.OK), ("the app exits", [alive, None], output.NOT_MET)):
+            with self.subTest(name), mock.patch.object(soak, "sample_process_tree", side_effect=reads), mock.patch.object(soak.time, "sleep"):
+                got, out, _ = _run(["soak", "--pid", "42", "--duration", "2", "--interval", "1", "--format", "json"])
+                summary = json.loads(out.splitlines()[-1])
+                self.assertEqual((got, summary["ok"], summary["interrupted"]), (code, code == output.OK, False))
+                self.assertEqual((summary["overlay_ok"], summary["overlay_failures"]), (True, 0))
 
     def test_cli_json_and_csv_pass(self):
         with tempfile.TemporaryDirectory() as root:

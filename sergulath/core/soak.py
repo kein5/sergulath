@@ -109,6 +109,7 @@ class SoakSummary:
     warmup_samples: int = 0
     evaluated_samples: int = 0
     overlay_failures: int = 0
+    interrupted: bool = False
     reason: str = ""
 
     def to_dict(self) -> dict:
@@ -421,15 +422,12 @@ def run_soak(
     count = planned_samples(duration_s, interval_s)
     started = clock()
     samples: list[SoakSample] = []
-    alive = True
-    overlay_failures = 0
 
     for n in range(count):
         now_iso = datetime.now().astimezone().isoformat(timespec="seconds")
         elapsed = round(clock() - started, 1)
         mem = read_process(pid)
         if mem is None or not mem.alive:
-            alive = False
             sample = SoakSample(time=now_iso, sample=n, elapsed_s=elapsed, pid=pid, alive=False, overlay_ok=False)
             samples.append(sample)
             if on_sample:
@@ -440,8 +438,6 @@ def run_soak(
         ov_ok = True
         if overlay_keys and read_overlays is not None:
             ov_records, ov_ok = read_overlays(overlay_keys, min_alpha)
-            if not ov_ok:
-                overlay_failures += 1
 
         sample = SoakSample(
             time=now_iso,
@@ -464,27 +460,40 @@ def run_soak(
         if n < count - 1:
             sleep(interval_s)
 
+    return samples, summarize(samples, count, warmup_s=warmup_s, max_growth_mb=max_growth_mb,
+                              max_slope_mb_per_hour=max_slope_mb_per_hour)
+
+
+def summarize(samples: list[SoakSample], planned: int, *, warmup_s: float, max_growth_mb: float,
+              max_slope_mb_per_hour: float) -> SoakSummary:
+    """The verdict on these samples (at least one). Fewer than `planned` of a process that is still
+    alive are those of an interrupted run: they are judged alike, but the run does not pass."""
+    alive, pid = samples[-1].alive, samples[-1].pid
+    interrupted = alive and len(samples) < planned
     mem_report = evaluate_memory(samples, warmup_s=warmup_s, max_growth_mb=max_growth_mb,
                                  max_slope_mb_per_hour=max_slope_mb_per_hour)
+    overlay_failures = sum(s.alive and not s.overlay_ok for s in samples)
     overlay_ok = overlay_failures == 0
     reasons = []
+    if interrupted:
+        reasons.append(f"interrupted after {len(samples)} of {planned} samples")
     if not alive:
         reasons.append(f"process {pid} exited at sample {samples[-1].sample} ({samples[-1].elapsed_s:.1f} s)")
     if not mem_report.ok and mem_report.reason:
         reasons.append(mem_report.reason)
     if not overlay_ok:
         problems = Counter(f"{o['key']} {o['problem']}" for s in samples for o in s.overlays or [] if o["problem"])
-        reasons.append(f"caption overlay check failed in {overlay_failures} of {len(samples)} samples "
+        reasons.append(f"overlay check failed in {overlay_failures} of {len(samples)} samples "
                        f"({', '.join(f'{what} in {n}' for what, n in problems.items())})")
 
-    summary = SoakSummary(
-        ok=alive and mem_report.ok and overlay_ok,
+    return SoakSummary(
+        ok=alive and mem_report.ok and overlay_ok and not interrupted,
         alive=alive,
         memory_ok=mem_report.ok,
         overlay_ok=overlay_ok,
         pid=pid,
         samples=len(samples),
-        elapsed_s=samples[-1].elapsed_s if samples else 0.0,
+        elapsed_s=samples[-1].elapsed_s,
         initial_mb=mem_report.initial_mb,
         baseline_mb=mem_report.baseline_mb,
         final_mb=mem_report.final_mb,
@@ -495,6 +504,6 @@ def run_soak(
         warmup_samples=mem_report.warmup_samples,
         evaluated_samples=mem_report.evaluated_samples,
         overlay_failures=overlay_failures,
+        interrupted=interrupted,
         reason="; ".join(reasons),
     )
-    return samples, summary

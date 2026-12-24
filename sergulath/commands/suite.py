@@ -24,7 +24,10 @@ suites are in suites/.
 from __future__ import annotations
 
 import argparse
+import io
 import re
+from collections.abc import Iterator
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from .. import output
@@ -99,6 +102,38 @@ def _operation(argv: list[str]) -> tuple[str, str | None]:
     if (command.NAME, action) == ("controller", "dashboard"):
         action += " " + args.dashboard_action
     return command.NAME, action
+
+
+def _refusal(parser: argparse.ArgumentParser, argv: list[str]) -> str:
+    """What `parser` says against a `sergulath` command, or against the one after its `--`; else ""."""
+    if argv[0] != "sergulath":
+        return ""  # another program can be one that setup makes
+    said = io.StringIO()
+    try:
+        with redirect_stderr(said), redirect_stdout(io.StringIO()):
+            args = parser.parse_args(argv[1:])
+    except SystemExit as left:
+        return said.getvalue().strip().splitlines()[-1] if left.code else ""  # 0: --help
+    child = getattr(args, "during", None) or getattr(args, "command", None)  # a str is the name of this command
+    return _refusal(parser, child) if child and isinstance(child, list) else ""
+
+
+def refused(suite: core.Suite, cases: list[core.PlannedCase]) -> Iterator[tuple[str, list[str], str]]:
+    """(where, command, why) for each `sergulath` command to be run that its parser refuses: a mistake in the file,
+    unless a step expects that exit code."""
+    from .. import cli  # it imports the commands
+
+    parser = cli.build_parser()
+    planned = [item.case for item in cases if item.state == core.PLANNED]
+    hooks = {"suite.setup": suite.setup, "suite.teardown": suite.teardown, "suite.reset": suite.reset}
+    for name in dict.fromkeys(case.phase for case in planned if case.phase):
+        hooks |= {f"phase.{name}.setup": suite.phases[name].setup, f"phase.{name}.teardown": suite.phases[name].teardown}
+    commands = [(f"{where}, command {n}", argv) for where, hook in hooks.items() for n, argv in enumerate(hook, 1)]
+    commands += [(f"case {case.id}, step {n}", step.run) for case in planned for n, step in enumerate(case.steps, 1)
+                 if output.USAGE not in step.exit]
+    for where, argv in commands:
+        if why := _refusal(parser, argv):
+            yield where, argv, why
 
 
 def _one_line(text: str) -> str:
@@ -185,6 +220,13 @@ def run(args) -> int:
         output.note(f"unknown case ids: {', '.join(unknown)}")
         return output.USAGE
 
+    mistakes = list(refused(suite, core.select(suite, args.only, args.slow)))
+    for where, argv, why in mistakes:
+        if args.action == "plan":  # it shows no arguments
+            why = f"`{' '.join(dict.fromkeys(('sergulath', _operation(argv)[0])))}` does not take these arguments"
+        output.note(_one_line(f"bad case file: {where}: {why}"))
+    if mistakes:
+        return output.USAGE
     if args.action == "plan":
         return _plan(suite, args)
     if args.record == "" or (host.WINDOWS and args.record and not args.record.strip(" ")):

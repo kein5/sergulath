@@ -20,6 +20,8 @@ Run it from the repository's root (the case file's paths are relative to it).
 `suite list` shows case attributes. `suite plan` reads only the TOML file and shows what
 `suite run` would do if setup succeeds and the run finishes without interruption.
 Repeat `--only` to select several IDs in file order. Only planned cases switch phases.
+Both refuse the file (exit 2) when a `sergulath` command to be run has an action or option that
+it does not have.
 
 ```sh
 sergulath suite plan --cases suites/astarot-e2e.toml --only E25 --format json

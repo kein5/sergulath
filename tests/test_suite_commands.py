@@ -1,0 +1,96 @@
+"""A `sergulath` command in a case file that its own parser refuses: found before anything runs."""
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from sergulath import output
+from sergulath.commands import suite as command
+from sergulath.core import suite
+from tests.test_cli import _run
+
+TYPO = ["sergulath", "overlay", "pres", "--overlay", "secret"]
+
+
+def case(name, *steps, **fields):
+    lines = [f"[[case]]\nid = {name!r}\ntitle = 't'", *(f"{key} = {json.dumps(value)}" for key, value in fields.items())]
+    return "\n".join([*lines, f"steps = [{', '.join(steps)}]\n"])
+
+
+def step(argv, extra=""):
+    return f"{{ run = {json.dumps(argv)}{extra} }}"
+
+
+class RefusedCommandTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.changed = self.root / "changed"
+        self.setup_hook = [sys.executable, "-c", f"open({str(self.changed)!r}, 'w').close()"]
+
+    def suite(self, action, *cases, head="", options=()):
+        path = self.root / "cases.toml"
+        path.write_text(f"[suite]\nname = 's'\nsetup = [{json.dumps(self.setup_hook)}]\n{head}\n" + "\n".join(cases), encoding="utf-8")
+        return _run(["suite", action, "--cases", str(path), *options])
+
+    def test_nothing_runs_and_every_mistake_is_named(self):
+        good = step(["sergulath", "profiles"])
+        code, out, err = self.suite("run", case("A", good), case("B", good, step(TYPO)), case("C", step(["sergulath", "overlai"])))
+        self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False))
+        first, second, *more = err.splitlines()
+        self.assertRegex(first, r"bad case file: case B, step 2: .*invalid choice: 'pres'")
+        self.assertRegex(second, r"bad case file: case C, step 1: .*invalid choice: 'overlai'")
+        self.assertEqual(more, [])
+
+    def test_setup_teardown_and_reset_are_looked_at_too(self):
+        typo = json.dumps([["sergulath", "profiles"], TYPO])
+        head = f"teardown = {typo}\nreset = {typo}\n[phase.quiet]\nsetup = {typo}\nteardown = {typo}\n[phase.unused]\nsetup = {typo}"
+        code, _, err = self.suite("run", case("A", step(["sergulath", "profiles"]), phase="quiet"), head=head)
+        self.assertEqual(code, output.USAGE)
+        self.assertEqual([line.split(": ")[2] for line in err.splitlines()],
+                         ["suite.teardown, command 2", "suite.reset, command 2", "phase.quiet.setup, command 2",
+                          "phase.quiet.teardown, command 2"])
+
+    def test_the_command_after_dashes_is_looked_at_too(self):
+        for words in (["hmd", "run"], ["driver", "run"], ["frame", "worn", "run"], ["audio", "check", "--device", "x"]):
+            with self.subTest(words):
+                code, _, err = self.suite("run", case("A", step(["sergulath", *words, "--", *TYPO])))
+                self.assertEqual((code, self.changed.exists()), (output.USAGE, False), err)
+                self.assertIn("'pres'", err)
+
+    def test_a_plan_says_where_but_shows_no_arguments(self):
+        code, out, err = self.suite("plan", case("B", step(TYPO)))
+        self.assertEqual((code, out), (output.USAGE, ""))
+        self.assertIn("case B, step 1: `sergulath overlay` does not take these arguments", err)
+        self.assertNotIn("pres", err)
+        self.assertNotIn("secret", err)
+
+    def test_what_may_be_meant_or_does_not_run_is_let_through(self):
+        for name, text, options in (
+                ("exit 2 is wanted", case("A", step(TYPO, ", exit = [2]")), ()),
+                ("help", case("A", step(["sergulath", "overlay", "--help"])), ()),
+                ("a program that setup may make", case("A", step(["made-by-setup"], ", exit = [0]")), ()),
+                ("manual", case("A", step(TYPO), manual="needs a person"), ()),
+                ("unsupported", case("A", step(TYPO), unsupported="no such command yet"), ()),
+                ("long", case("A", step(TYPO), slow=True), ()),
+                ("not selected", case("A", step(TYPO)) + case("B", step(["sergulath", "profiles"])), ("--only", "B"))):
+            with self.subTest(name):
+                self.assertEqual(self.suite("plan", text, options=options)[0], output.OK)
+                self.changed.unlink(missing_ok=True)
+                _, _, err = self.suite("run", text, options=options)
+                self.assertNotIn("bad case file", err)
+                self.assertTrue(self.changed.exists())
+
+    def test_the_list_still_shows_the_cases(self):
+        self.assertEqual(self.suite("list", case("B", step(TYPO)))[0], output.OK)
+
+    def test_the_bundled_suites_have_no_such_command(self):
+        for path in Path("suites").glob("*.toml"):
+            with self.subTest(path.name):
+                loaded = suite.load(path)
+                self.assertEqual(list(command.refused(loaded, suite.select(loaded, None, True))), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

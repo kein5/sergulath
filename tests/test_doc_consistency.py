@@ -233,6 +233,7 @@ class SteamVRLaunchTest(unittest.TestCase):
             "settings set", "settings restore", "driver register", "driver unregister", "driver run", "sleep run",
         ])
         self.enterContext(mock.patch.object(driver, "register"))
+        self.enterContext(mock.patch.object(driver, "wait_loaded"))
         self.enterContext(mock.patch.object(driver, "is_registered", side_effect=[False, True] * 2))
         self.enterContext(mock.patch.object(driver, "unregister"))
         self.enterContext(mock.patch.object(driver_command, "_status_record", return_value={}))

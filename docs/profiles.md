@@ -40,14 +40,16 @@ sergulath profiles check --profile ./myapp.toml --for overlay
 sergulath profiles check --profile ./myapp.toml --for overlay-press
 sergulath profiles check --profile astarot --for app-status --format json
 sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en --line one
+sergulath profiles check --profile ./myapp.toml --for upgrade
 ```
 
 - `overlay` checks for at least one key and string description in `[overlays]` for the default listing.
 - `overlay-press` checks the fields behind `overlay press --button`. It needs at least one button, every point as `[u, v]` from 0 to 1, and every rectangle around the point of the same name. A rectangle without a matching button shows up as a missing button, because the press would ignore it. If present, `laser.pitch_up_deg` must be a finite number and each `[holders]` value must be `left` or `right`. `overlay press --at` needs no buttons. `overlay press` applies the same rules to the overlay and button you name, and exits with 2 before it moves the hand if a value is invalid.
 - `app-status` checks `app.process` and, unless `SERGULATH_APP_EXE` overrides it, `app.exe`.
 - `caption-sample` checks `app.process`, `app.main_window_title` and the selected language's labels for both start and stop. Defaults are `--lang ja --line one`. Only the selected tab (`tab_one` or `tab_multi`) is required. Stop needs `back`, while `close_settings` is optional. You can omit `[captions]`. If the main window is hidden, bringing it back requires `SERGULATH_APP_EXE` on start and either that variable or `app.exe` on stop.
+- `upgrade` checks what `upgrade check` and `upgrade channel` read: `app.process`, `app.main_window_title` and every `[upgrade]` key that you give. `models_dir` must be a folder inside the app's folder. `registry_keys` must be keys below `HKEY_CURRENT_USER`, written without that name (`'Software\MyApp'`). Channels are `http(s)` addresses, and `base_version` is a version such as `1.2.0`. ASTAROT's values stand in for the keys you leave out.
 
-`app status`, `app stop`, `app press`, `app type`, `app home`, `soak` without `--pid` and `caption sample` apply these rules to the fields they read, and exit with 2 before they end, start or press anything. Fields they do not read cannot stop them. If the main window is hidden and `app.exe` is missing, the window commands still fail with 4 when they try to show it.
+`app status`, `app stop`, `app press`, `app type`, `app home`, `soak` without `--pid`, `caption sample` and `upgrade` apply these rules to the fields they read, and exit with 2 before they end, start, press, download or clear anything. Fields they do not read cannot stop them. If the main window is hidden and `app.exe` is missing, the window commands still fail with 4 when they try to show it.
 
 For every `--for` target, a key that is not part of the [schema](#schema) is reported as `unknown`, together with the keys that are known there. Commands ignore such a key, so a misspelled `[overlay_pixels]` or `legacy_process` would otherwise be missing without a word. Names you choose yourself, such as overlays, buttons, window roles and the app's own settings, are not checked. A misspelling inside the other OS's subtable only shows up on that OS.
 

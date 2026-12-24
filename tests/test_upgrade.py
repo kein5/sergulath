@@ -650,6 +650,7 @@ class UpgradeProfileTest(unittest.TestCase):
         for action, options, table, changes in (
             ("check", [], "upgrade", {}), ("channel", [], "upgrade", {}),
             ("check", [], "upgrade", dict.fromkeys(self.GOOD["upgrade"])),  # ASTAROT's facts stand in
+            ("check", [], "upgrade", {"beta_manifest": ""}),  # no such channel, which the check reports itself
             ("check", ["--to", "new.zip"], "upgrade", {"beta_manifest": 3}),
             ("check", ["--from-version", "0.6.0"], "upgrade", {"base_version": 3}),
             ("check", [], "upgrade", {"stable_manifest": 3}), ("channel", [], "upgrade", {"stable_manifest": 3}),
@@ -668,12 +669,14 @@ class UpgradeProfileTest(unittest.TestCase):
                 self.assertIn(f"upgrade.{key}", err)
 
     def test_profiles_check_covers_upgrade_and_the_bundled_profile_fits(self):
+        self.assertEqual({item["status"] for item in check.requirements(self.GOOD, "upgrade")}, {"ok"})  # without app.exe
         for system in ("windows", "linux"):
             with self.subTest(system=system), mock.patch.object(profiles, "platform", return_value=system):
                 code, out, err = _run(["profiles", "check", "--profile", "astarot", "--for", "upgrade", "--format", "json"])
                 self.assertEqual(code, output.OK, err)
                 found = {item["path"] for item in json.loads(out)["items"]}
-                self.assertLessEqual({f"upgrade.{key}" for key in check.SCHEMA["upgrade"]}, found)
+                values = set(check.SCHEMA["upgrade"]) - {"sentinel_settings"}  # a table is listed only when it is wrong
+                self.assertLessEqual({f"upgrade.{key}" for key in values}, found)
 
 
 class UpgradeCommandTest(unittest.TestCase):

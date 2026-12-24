@@ -90,13 +90,14 @@ def run(args) -> int:
         return output.USAGE
     during = None
     if args.during:
-        import subprocess
         import sys
+
+        from ..core import host
 
         command = [sys.executable, "-m", "sergulath", *args.during[1:]] if args.during[0] == "sergulath" else args.during
 
         def during() -> None:
-            done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            done = host.run_within(command, timeout=None)
             if done.returncode:  # then silence says nothing about the app, and sound came from something else
                 last = (done.stderr.strip().splitlines() or done.stdout.strip().splitlines() or [""])[-1]
                 raise RuntimeError(f"the command after -- exited {done.returncode}, so nothing was checked"

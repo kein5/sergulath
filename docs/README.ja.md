@@ -191,6 +191,8 @@ SERGULATH の機能はすべて `sergulath` のサブコマンドとして提供
 
 ドライバーは UDP の `connect` 命令を受けると SteamVR に左右のコントローラーを追加します。SERGULATH は 127.0.0.1 の UDP でコントローラーを動かしてボタンを押します。`controller connect` のほかに `overlay press`（`--dry-run` を含む）や `controller dashboard close` もこの命令を送ることがあります。
 
+`sergulath driver` はクローンしたリポジトリのフォルダーで実行してください。ドライバーのソースはそこにあり、ビルドしたドライバーもそこに置かれます。
+
 `controller button` で押せるのは、接続済みの仮想コントローラーだけです。未接続なら終了コード 4 になります。`--state up` は未接続でも使えます。`controller pose` は、アプリから仮想コントローラーが見えなければ終了コード 1 になります。未接続のときや、本物のコントローラーがその手に割り当てられているときです。
 
 `sergulath controller dashboard close` は既定でダッシュボードが閉じた時点で成功します。この時点ではアプリがまだ入力を受け取れないことがあります。続けてボタンを押す場合は `sergulath controller dashboard close --require-input` を実行し、終了コード 0 を確認してください。最初から閉じている場合も含め、3 秒以内にダッシュボードが閉じていてアプリが入力を受け取れることを同時に確認できなければ 1 を返します。

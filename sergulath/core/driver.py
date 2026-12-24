@@ -185,6 +185,16 @@ def openvr_paths() -> dict:
     return steamvr.read_path_registry(path) if path.is_file() else {}
 
 
+def config_folder() -> Path:
+    """Where SteamVR keeps its settings and play areas. SteamVR writes the list that names it."""
+    configs = openvr_paths().get("config") or []
+    if configs:
+        return Path(configs[0])
+    path = openvr_paths_file()
+    why = f"{path} lists no config folder" if path.is_file() else f"{path} does not exist"
+    raise RuntimeError(f"SteamVR's settings folder is not known: {why}. Install SteamVR if this PC does not have it, and start it once")
+
+
 def registered_folders(paths: dict | None = None) -> list[str]:
     paths = openvr_paths() if paths is None else paths
     return list(paths.get("external_drivers") or [])
@@ -252,7 +262,11 @@ def build(cargo: str = "cargo", toolchain: str | None = None, target_dir: Path |
     command = [cargo] + ([f"+{toolchain}"] if toolchain else []) + [
         "build", "--release", "--lib", "--manifest-path", str(SOURCE / "Cargo.toml")]
     target = Path(target_dir or os.environ.get("CARGO_TARGET_DIR") or TARGET)
-    subprocess.run(command, check=True, env=dict(os.environ, CARGO_TARGET_DIR=str(target)))
+    try:
+        subprocess.run(command, check=True, env=dict(os.environ, CARGO_TARGET_DIR=str(target)))
+    except FileNotFoundError as e:
+        raise DriverError(f"`{cargo}` was not found: building the driver needs Rust (https://rustup.rs). "
+                          "If it is installed, give the path of its cargo with --cargo") from e
     built = target / "release" / CARGO_OUTPUT
     if not built.is_file():
         raise DriverError(f"cargo did not produce {built}")

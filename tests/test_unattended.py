@@ -215,7 +215,7 @@ class LogsDaylightSavingTest(unittest.TestCase):
         class _Clock(datetime):
             @classmethod
             def now(cls, tz=None):
-                return cls.fromtimestamp(moment, tz)
+                return datetime.fromtimestamp(moment, tz)  # as in the command: Python 3.11 forgets a subclass's `fold`
 
         return mock.patch.object(logs, "datetime", _Clock)
 

@@ -467,5 +467,5 @@ def undo_stop(cause: BaseException) -> None:
             quit_steamvr()
         start_steamvr()
     except Exception as e:
-        raise DriverError(f"{str(cause) or type(cause).__name__}. Nothing was changed, but SteamVR was stopped for it "
-                          f"and did not start again ({e})") from cause
+        raise DriverError(f"{str(cause) or type(cause).__name__}. Nothing was changed, but SteamVR could not be "
+                          f"started again ({e})") from cause

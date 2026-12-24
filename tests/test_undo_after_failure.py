@@ -170,7 +170,7 @@ class UndoAfterFailureTest(unittest.TestCase):
             with self.subTest(argv):
                 self.steamvr(True)
                 with mock.patch.object(driver, "start_steamvr", side_effect=driver.DriverError("Steam was not found")):
-                    self.fails(argv, "records", "did not start again", "Steam was not found")
+                    self.fails(argv, "records", "could not be started again", "Steam was not found")
 
     def test_damaged_settings_do_not_restart_steamvr(self):
         self.file.write_text("{")

@@ -55,6 +55,9 @@ USER_DATA_ENTRIES = frozenset({
 # The update manifest's entry for this system (latest.json `platforms`).
 MANIFEST_PLATFORM = "windows-x86_64" if sys.platform == "win32" else "linux-x86_64"
 
+# Left in the install folder by this check, so that its next run knows that it may clear the folder.
+OWN_INSTALL = ".sergulath-upgrade-check"
+
 DEFAULT_MODEL_FIXTURES: dict[str, bytes] = {
     "e2e-upgrade-sentinel/rev1/model.bin": b"ASTAROT-UPGRADE-SENTINEL-MODEL-V1\n" * 64,
     "e2e-upgrade-sentinel/rev1/manifest.json": b'{"id":"e2e-upgrade-sentinel","revision":"rev1","synthetic":true}\n',
@@ -584,6 +587,15 @@ def apply_installer_update(
         restore_hkcu_registry(snapshot_path)
 
 
+def may_clear(install_dir: Path, models_dir_name: str) -> bool:
+    """Whether the install folder is this check's to clear: it is missing or empty, or an earlier run
+    left its mark there (up to 0.2.0 that was only the synthetic model)."""
+    if not install_dir.exists() or not any(install_dir.iterdir()):
+        return True
+    marks = (OWN_INSTALL, f"{models_dir_name}/e2e-upgrade-sentinel")
+    return any((install_dir / mark).exists() for mark in marks)
+
+
 def seed_state(
     install_dir: Path,
     base_settings: dict,
@@ -875,9 +887,16 @@ def run_upgrade_check(
                 work_dir=str(work_dir), reason=problem,
             )
 
+    if not may_clear(install_dir, models_dir_name):
+        return UpgradeResult(
+            status="fail", ok=False, from_version=from_version, delivery=delivery, channel=channel,
+            work_dir=str(work_dir), reason=f"this check clears {install_dir}, and did not make what is in it: "
+                                           "move that away, or pass another --work-dir",
+        )
     if install_dir.exists():
         shutil.rmtree(install_dir)
     install_dir.mkdir(parents=True, exist_ok=True)
+    (install_dir / OWN_INSTALL).touch()
 
     if source_old is None:
         # The asset is named after the app at that version, so try the current name, then older ones.

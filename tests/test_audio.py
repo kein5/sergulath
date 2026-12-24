@@ -221,6 +221,25 @@ class FakeTtsTest(unittest.TestCase):
                 self.assertTrue(answer.startswith(b"HTTP/1.1 400 "), answer)
                 self.assertIn("refused a request:", err)
                 self.assertIn(str(tts.MAX_BODY_BYTES), err)
+        # Keep the client socket open to prove the server closes it rather than waiting for the unread body.
+        server = tts.make_server(b"", 0, lambda _: None)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with socket.create_connection(("127.0.0.1", server.server_port), timeout=5) as sock:
+            sock.settimeout(2)
+            sock.sendall(f"POST /v1/audio/speech HTTP/1.1\r\nContent-Length: {tts.MAX_BODY_BYTES + 1}\r\n\r\n".encode())
+            chunks = []
+            while chunk := sock.recv(4096):
+                chunks.append(chunk)
+            self.assertTrue(b"".join(chunks).startswith(b"HTTP/1.1 400 "))
+        prefix = b'{"response_format":"pcm","input":"'
+        body = prefix + b"a" * (tts.MAX_BODY_BYTES - len(prefix) - 2) + b'"}'
+        self.assertEqual(len(body), tts.MAX_BODY_BYTES)
+        answer, err = self.exchange(f"POST /v1/audio/speech HTTP/1.1\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body,
+                                    on_request=lambda _: None)
+        self.assertTrue(answer.startswith(b"HTTP/1.1 200 "), answer)
+        self.assertEqual(err, "")
 
     def test_invalid_duration_is_rejected_before_audio_and_zero_is_not(self):
         with tempfile.TemporaryDirectory() as folder:

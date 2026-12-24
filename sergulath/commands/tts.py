@@ -28,13 +28,16 @@ from ..core import host
 
 NAME = "tts"
 HELP = "a stand-in speech.cpp server that answers text to speech with a tone or a WAV file"
+MAX_SECONDS = 300.0  # 5 minutes (~28.8 MiB PCM): enough for any test, prevents OOM on huge values
+MAX_BODY_BYTES = 2 ** 20  # 1 MiB JSON request cap
 
 
 def add_arguments(parser) -> None:
     sub = parser.add_subparsers(dest="action", required=True, metavar="ACTION")
     serve = sub.add_parser("serve", help="serve speech requests")
     serve.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free one)")
-    serve.add_argument("--seconds", type=float, default=3.0, help="length of the tone, 0 or more (default 3)")
+    serve.add_argument("--seconds", type=float, default=3.0,
+                       help=f"length of the tone, 0 to {int(MAX_SECONDS)} (default 3)")
     serve.add_argument("--wav", metavar="FILE", help="answer with this WAV (16-bit mono 48 kHz) instead of a tone")
     serve.add_argument("--duration", type=float, default=0.0, help="stop after this many seconds (default: never)")
     output.add_format(serve)
@@ -83,8 +86,12 @@ def make_server(pcm: bytes, port: int, on_request) -> ThreadingHTTPServer:
             if not (length.isascii() and length.isdecimal()):
                 self.close_connection = True  # nothing says where its body ends and the next request starts
                 return self._refuse(f"its Content-Length is {length!r}")
+            size = int(length)
+            if size > MAX_BODY_BYTES:
+                self.close_connection = True  # do not read an oversized body just to keep the socket alive
+                return self._refuse(f"its body is {size} bytes, above the {MAX_BODY_BYTES} byte limit")
             try:
-                data = json.loads(self.rfile.read(int(length)) or b"{}")
+                data = json.loads(self.rfile.read(size) or b"{}")
             except ValueError as error:
                 return self._refuse(f"its body is not JSON: {error}")
             if not isinstance(data, dict):
@@ -123,8 +130,8 @@ def run(args) -> int:
     if args.wav == "":
         output.note("--wav requires a non-empty path")
         return output.USAGE
-    if not args.wav and (not math.isfinite(args.seconds) or args.seconds < 0):
-        output.note("--seconds must be finite and 0 or more")
+    if not args.wav and (not math.isfinite(args.seconds) or args.seconds < 0 or args.seconds > MAX_SECONDS):
+        output.note(f"--seconds must be finite and between 0 and {int(MAX_SECONDS)}")
         return output.USAGE
     if not math.isfinite(args.duration) or args.duration < 0:
         output.note("--duration must be finite and 0 or more")

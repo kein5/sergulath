@@ -359,6 +359,15 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(settings.read(), self.original)
         self.assertIsNone(lock.read())
 
+    def test_settings_that_cannot_be_written_only_start_steamvr_again(self):
+        with mock.patch.object(settings, "write", side_effect=RuntimeError("cannot write")):
+            code, rows, err = invoke(RUN)
+        self.assertEqual((code, rows), (4, []))
+        self.assertIn("cannot write", err)
+        self.assertEqual((self.stop.call_count, self.start.call_count), (1, 1))
+        self.assertEqual(settings.pending(), [])
+        self.assertIsNone(lock.live(lock.read()))
+
     def test_regular_restore_renames_explicit_symlink_only(self):
         _, original = settings.apply({"power.other": False}, self.path)
         link = self.path.parent / "backup.json"

@@ -23,6 +23,7 @@ import stat
 import subprocess
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 
 from . import host, steamvr, steamvr_status
@@ -193,6 +194,24 @@ def config_folder() -> Path:
     path = openvr_paths_file()
     why = f"{path} lists no config folder" if path.is_file() else f"{path} does not exist"
     raise RuntimeError(f"SteamVR's settings folder is not known: {why}. Install SteamVR if this PC does not have it, and start it once")
+
+
+def replace_file(path: Path, text: str) -> None:
+    """Write a file of SteamVR's, or a snapshot, in one go: when that fails, the file is as it was and nothing is
+    left beside it. A link stays a link, and the permissions stay."""
+    real = path.resolve() if path.is_symlink() else path
+    temporary = real.with_suffix(".sergulath-tmp")
+    try:
+        temporary.write_text(text, encoding="utf-8")
+        if not host.WINDOWS:  # there it is only "read-only"
+            with suppress(OSError):  # there was no file, or the disk has no permissions
+                shutil.copymode(real, temporary)
+        temporary.replace(real)
+    except OSError as e:
+        raise RuntimeError(f"cannot write {path} ({e.strerror or e})") from e
+    finally:
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
 
 
 def registered_folders(paths: dict | None = None) -> list[str]:

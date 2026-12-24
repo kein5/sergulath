@@ -100,10 +100,7 @@ def put(data: dict, key: str, value) -> None:
 
 
 def write(data: dict, path: Path) -> None:
-    text = json.dumps(data, indent=3, ensure_ascii=False) + "\n"
-    temporary = path.with_suffix(".sergulath-tmp")
-    temporary.write_text(text, encoding="utf-8")
-    temporary.replace(path)
+    driver.replace_file(path, json.dumps(data, indent=3, ensure_ascii=False) + "\n")
 
 
 # Values only a virtual headset puts there (`hmd on`: the null driver; driver_asvr when tried). A
@@ -132,7 +129,8 @@ def virtual_before(record: dict) -> list[str]:
 
 def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: str = "",
           *, reserve: bool = False, before_publish: Callable[[Path], None] | None = None) -> tuple[list[Change], Path]:
-    """Write a snapshot, then the new values. Returns the changes and the snapshot file."""
+    """Write a snapshot, then the new values. Returns the changes and the snapshot file.
+    When the values cannot be written, no snapshot is left: there is nothing to undo."""
     snapshot_dir = snapshot_dir or SNAPSHOTS
     data = read(path)
     done = [Change(key, get(data, key), value) for key, value in changes.items()]
@@ -154,8 +152,8 @@ def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: st
     if suspect:
         record["virtual_before"] = suspect
     temporary = snapshot.with_suffix(".tmp")
-    temporary.write_text(json.dumps(record, indent=2), encoding="utf-8")
     try:
+        temporary.write_text(json.dumps(record, indent=2), encoding="utf-8")
         # A published trial must already have a reservation if the process dies.
         if before_publish:
             before_publish(snapshot)
@@ -164,7 +162,11 @@ def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: st
             temporary.replace(snapshot)
             for change in done:
                 put(data, change.key, change.after)
-            write(data, path)
+            try:
+                write(data, path)
+            except Exception:  # not Ctrl+C, which may come when the file is written already
+                snapshot.unlink()
+                raise
     finally:
         temporary.unlink(missing_ok=True)
     return done, snapshot

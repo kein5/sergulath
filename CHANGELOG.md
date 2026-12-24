@@ -7,6 +7,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 ### Changed
 
 - `audio check` refuses to listen for less time than `--min-active` (exit 2) unless a command follows `--`. It answered silence whatever was playing, so `--expect silence` passed.
+- `--help` names every action, every option that a command needs, and what each option and argument is for. `watch summary`, `profiles check` and `controller pose --show` were missing from the notes of their commands, and 14 options and arguments had no explanation.
 
 ### Fixed
 

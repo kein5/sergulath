@@ -53,7 +53,7 @@ def add_arguments(parser) -> None:
     status = sub.add_parser("status", help="registered, loaded, and the controllers' state")
     output.add_format(status)
     worn = sub.add_parser("worn", help="tell SteamVR on this PC that the headset is worn, or stop that")
-    worn.add_argument("state", choices=("on", "off"))
+    worn.add_argument("state", choices=("on", "off"), help="on until SteamVR ends, or off")
     output.add_format(worn)
     run = sub.add_parser("run", help="temporarily register an unregistered driver")
     run.add_argument("--restart", action="store_true", help="restart SteamVR before and after")

@@ -97,6 +97,11 @@ class LostOutputTest(unittest.TestCase):
             output.note("restarting SteamVR")
             output.note("SteamVR runs")
 
+    def test_a_process_without_outputs(self):
+        """pythonw has none."""
+        with mock.patch.object(sys, "stdout", None), mock.patch.object(sys, "stderr", None):
+            output.drop_unwritten()
+
 
 if __name__ == "__main__":
     unittest.main()

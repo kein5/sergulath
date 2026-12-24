@@ -105,9 +105,23 @@ def _run(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    try:
+        args = build_parser().parse_args(argv)
+        try:
+            return _answer(args)
+        except output.Lost as e:
+            output.note(str(e))
+            _name_undo(args)
+            return output.FAILED
+    finally:
+        output.drop_unwritten()
+
+
+def _answer(args) -> int:
     try:
         return _run(args)
+    except output.Lost:
+        raise
     except lock.Busy as e:
         output.note(str(e))
         if getattr(args, "format", "text") == "json":

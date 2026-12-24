@@ -4,12 +4,16 @@
 - `--format text` (default) is for people; `--format json` prints JSON Lines, one object per
   record, so commands compose with `jq` and with each other.
 - Commands never prompt.
+- When stdout can take no more, the command stops there with exit code 4. Nobody reading stderr stops nothing.
 """
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import sys
+from contextlib import suppress
 from typing import Any
 
 # Exit codes. argparse already uses 2 for usage errors.
@@ -20,6 +24,31 @@ STEAMVR_NOT_RUNNING = 3
 FAILED = 4
 
 FORMATS = ("text", "json")
+
+
+class Lost(OSError):
+    """stdout could not be written: its reader has gone (such as `| head`), or its disk is full."""
+
+
+def _drop(stream) -> None:
+    """Send the rest of a stream that cannot be written nowhere. Python keeps it, tries again at the exit and then
+    exits with 120, whatever the command returned."""
+    nowhere = os.open(os.devnull, os.O_WRONLY)
+    try:
+        with suppress(OSError):  # a stream without a file
+            os.dup2(nowhere, stream.fileno())
+    finally:
+        os.close(nowhere)
+
+
+def drop_unwritten() -> None:
+    """Before the exit: what argparse printed is not flushed yet, on either stream."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream:  # None under pythonw
+                stream.flush()
+        except OSError:
+            _drop(stream)
 
 
 def help_text(text: str, fallback: str) -> str:
@@ -39,19 +68,28 @@ def add_format(parser, *, default="text") -> None:
 
 def emit(record: dict[str, Any], text: str, fmt: str, stream=None, *, ensure_ascii: bool = False) -> None:
     stream = stream or sys.stdout
-    if fmt == "json":
-        try:
-            stream.write(json.dumps(record, ensure_ascii=ensure_ascii) + "\n")
-        except UnicodeEncodeError:
-            stream.write(json.dumps(record, ensure_ascii=True) + "\n")
-    else:
-        try:
-            stream.write(text + "\n")
-        except UnicodeEncodeError:
-            encoding = stream.encoding
-            stream.write(text.encode(encoding, "backslashreplace").decode(encoding) + "\n")
-    stream.flush()
+    try:
+        if fmt == "json":
+            try:
+                stream.write(json.dumps(record, ensure_ascii=ensure_ascii) + "\n")
+            except UnicodeEncodeError:
+                stream.write(json.dumps(record, ensure_ascii=True) + "\n")
+        else:
+            try:
+                stream.write(text + "\n")
+            except UnicodeEncodeError:
+                encoding = stream.encoding
+                stream.write(text.encode(encoding, "backslashreplace").decode(encoding) + "\n")
+        stream.flush()
+    except OSError as e:
+        _drop(stream)
+        gone = isinstance(e, BrokenPipeError) or e.errno == errno.EINVAL  # EINVAL: a closed pipe on Windows
+        raise Lost(("the reader of the output has gone" if gone else f"cannot write the output ({e.strerror or e})")
+                   + ", so the command stopped there") from e
 
 
 def note(message: str) -> None:
-    sys.stderr.write(f"sergulath: {message}\n")
+    try:
+        sys.stderr.write(f"sergulath: {message}\n")
+    except OSError:
+        _drop(sys.stderr)

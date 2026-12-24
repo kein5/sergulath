@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
 
 from sergulath import cli
-from sergulath.core import aim, driver, press, steamvr, suite
+from sergulath.core import aim, driver, host, press, steamvr, suite
 
 
 class WristTest(unittest.TestCase):
@@ -67,7 +67,7 @@ class WristTest(unittest.TestCase):
     def test_installed_hmd_launcher_must_accept_suite_protocol(self):
         step = suite.Step(run=[str(Path.cwd() / "sergulath.exe"), "hmd", "on"])
         step.hmd_token = "a" * 32
-        with patch("subprocess.run", return_value=SimpleNamespace(returncode=2, stdout="", stderr="old")) as child:
+        with patch.object(host, "run_within", return_value=SimpleNamespace(returncode=2, stdout="", stderr="old")) as child:
             self.assertFalse(suite.run_step(step).ok)
         self.assertIn("--suite-hmd-v1", child.call_args.args[0])
         self.assertEqual(child.call_args.kwargs["env"]["SERGULATH_HMD_TOKEN"], step.hmd_token)

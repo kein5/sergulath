@@ -48,6 +48,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 - `upgrade check` on Windows keeps the registry snapshot of a check that was killed while an installer ran, and exits 1 until the new `upgrade restore --work-dir DIR` has put the registry back. It took a new snapshot of the changed registry over it, so the real app's install path was lost, and the app's own updater would have used the check's folder.
 - `driver register --restart` and `driver run --restart` wait until the restarted SteamVR has loaded the driver, as `hmd on --with-driver` does, and exit 4 when it never answers. `driver register` used to exit 0, and `driver run` ran the command without the virtual controllers.
 - `upgrade` refuses a `--from-version` that is not a version and a blank `--expect-version` (exit 2). `upgrade check --to PATH --expect-version "$UNSET"` passed without comparing the version. `--expect-version` now also takes the `v` of a release tag (`v0.7.1`), as `--from-version` does.
+- A command whose output nobody takes any more, as with `sergulath logs | head`, ends with exit code 4 and one line on stderr that says so, also when the disk is full. It printed Python's own errors and exited with 120, which is not one of the exit codes. With `2>&1 | head`, a usage error or a missing SteamVR became 120 too. `suite run` still does its teardown first.
 
 ## [0.2.0] - 2026-12-24
 

@@ -5,7 +5,8 @@
 Reads vrserver.txt and vrcompositor.txt from Steam's logs folder and the app's log named in the
 profile ([app] log), puts every line on one clock (local time with the UTC offset of that moment)
 and prints them in order. SteamVR writes local time; ASTAROT's process.log writes UTC. Lines
-without a time (continuations) stay with the line before them.
+without a time (continuations) stay with the line before them. When SteamVR starts, it moves a log that
+has grown aside (vrserver.previous.txt): that one is read too when the period goes back so far.
 """
 
 from __future__ import annotations
@@ -63,10 +64,11 @@ def _parse_steamvr_time(match: re.Match[str]) -> datetime | None:
         return None
 
 
-def _tell_repeated_hour_apart(lines: list[Line]) -> None:
+def _tell_repeated_hour_apart(lines: list[Line], latest: datetime | None) -> None:
     """When the clocks go back, an hour of local time comes twice; `lines` have it as the first.
-    From the last line backwards, it is the second unless that is after the next line, or now."""
-    latest = datetime.now().astimezone()
+    From the last line backwards, it is the second unless that is after the next line, or after
+    `latest` (None: now)."""
+    latest = latest or datetime.now().astimezone()
     for line in reversed(lines):
         second = line.when.replace(tzinfo=None, fold=1).astimezone()
         if line.when < second <= latest + OUT_OF_ORDER:
@@ -74,8 +76,8 @@ def _tell_repeated_hour_apart(lines: list[Line]) -> None:
         latest = line.when
 
 
-def parse(lines, source: str) -> list[Line]:
-    """Timed lines from one log; untimed lines are joined to the line before them."""
+def parse(lines, source: str, latest: datetime | None = None) -> list[Line]:
+    """Timed lines from one log; untimed lines are joined to the line before them. The log ends by `latest`."""
     found: list[Line] = []
     from_local: list[Line] = []
     for raw in lines:
@@ -99,7 +101,7 @@ def parse(lines, source: str) -> list[Line]:
                 continue
         if found and raw.strip():
             found[-1].text += " " + raw.strip()
-    _tell_repeated_hour_apart(from_local)
+    _tell_repeated_hour_apart(from_local, latest)
     return found
 
 
@@ -111,6 +113,15 @@ def _read(path: Path, since: datetime | None, source: str) -> list[Line]:
     if not path.is_file():
         output.note(f"no {source} log at {path}")
         return []
+    lines = _read_back(path, since, source)
+    aside = path.with_name(f"{path.stem}.previous.txt")
+    if source != "app" and (since is None or not lines or lines[0].when >= since) and aside.is_file():
+        lines = _read_back(aside, since, source, lines[0].when if lines else None) + lines
+    return [line for line in lines if since is None or line.when >= since]
+
+
+def _read_back(path: Path, since: datetime | None, source: str, latest: datetime | None = None) -> list[Line]:
+    """The lines of one file from its end back to `since` or further, or all of them."""
     # The app keeps its log open; reading shares it. A large log is read from its tail, going
     # further back until a line from before `since` shows that the whole period was read.
     with path.open("rb") as f:
@@ -118,11 +129,10 @@ def _read(path: Path, since: datetime | None, source: str) -> list[Line]:
         start = 0 if since is None else max(0, size - TAIL_BYTES)
         while True:
             f.seek(start)
-            lines = parse(f.read().decode("utf-8-sig", "replace").splitlines(), source)
+            lines = parse(f.read().decode("utf-8-sig", "replace").splitlines(), source, latest)
             if not start or (lines and lines[0].when < since):
-                break
+                return lines
             start = max(0, size - 4 * (size - start))
-    return [line for line in lines if since is None or line.when >= since]
 
 
 def add_arguments(parser) -> None:

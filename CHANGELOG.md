@@ -14,6 +14,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 ### Fixed
 
 - `overlay --save`, `caption check --save` and `frame overlays --save` save an image in the folder asked for whatever the overlay's key: characters that a file name cannot hold are written as `%XX`. A key with `/` could not be saved, and one with `../` was written outside the folder, for `frame overlays` also on the headset.
+- `logs` also reads the log that SteamVR moves aside when it starts (`vrserver.previous.txt`, `vrcompositor.previous.txt`). After a crash and a restart, the lines from before the crash were missing without a word, also with `--minutes 0`.
 - `logs` puts lines from before a daylight saving change at the time they were written. It gave every line today's offset from UTC, so older SteamVR lines were an hour off, out of order with the app's lines and wrongly kept or dropped by `--minutes`.
 - `app press`, `app type`, `app home` and `caption sample` end on Windows too when the app never answers: they exit 1 a minute after the waits for the controls have passed. They used to wait for ever. On Linux, a `--timeout` of more than about 24 days no longer makes `app press` fail.
 - `suite run` on Linux interrupts a step whose time is up as Ctrl+C would, with what it started, and gives it 3 minutes to undo what it did. It killed the step alone: the command of `frame worn run -- CMD` went on, and the headset stayed awake with its displays lit.

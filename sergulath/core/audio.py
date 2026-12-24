@@ -24,6 +24,7 @@ from __future__ import annotations
 import array
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -71,10 +72,13 @@ class Level:
     threshold_dbfs: float
     sound: bool
     frames: list[float] = field(default_factory=list, repr=False)  # per-frame dBFS (not in to_dict)
+    save_error: str = ""  # why the WAV file was not written (in to_dict only then)
 
     def to_dict(self) -> dict:
         data = asdict(self)
         data.pop("frames")
+        if not self.save_error:
+            data.pop("save_error")
         return data
 
 
@@ -279,12 +283,26 @@ def measure(samples: array.array, channels: int, rate: int, expected_frames: int
     return dbfs(math.sqrt(total / count) / 32768), dbfs(peak / 32768), levels
 
 
+def _require_writable(path: Path) -> None:
+    """OSError when `path` cannot take a file. An earlier file there is not changed, and no new one stays."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = not os.path.lexists(path)
+    if path.exists() and not (path.is_file() or path.is_dir()):
+        return  # a pipe: its reader would take the close below for the end
+    path.open("ab").close()
+    if new:
+        path.unlink()
+
+
 def check(device: Device, seconds: float, threshold_dbfs: float = -50.0, min_active_ms: int = 300,
           save: Path | None = None, during=None) -> Level:
     """Listen for `seconds`. `during`, when given, is called once listening has begun (to make
     the sound being checked, such as sending a message to be read aloud); then the seconds count
-    from its end, and what was heard while it ran counts too."""
+    from its end, and what was heard while it ran counts too. A `save` that cannot be written is
+    an OSError before any of that; if writing fails later, `save_error` says why."""
     _require_supported()
+    if save:
+        _require_writable(save)
     if not host.WINDOWS:
         raw, total = _record_pulse(device, seconds, during)
         return level_of(device, raw, total, threshold_dbfs, min_active_ms, save)
@@ -317,13 +335,17 @@ def level_of(device: Device, raw: bytes, seconds: float, threshold_dbfs: float, 
     for on in active:
         run = run + 1 if on else 0
         longest = max(longest, run)
+    save_error = ""
     if save:
-        save.parent.mkdir(parents=True, exist_ok=True)
-        with wave.open(str(save), "wb") as out:
-            out.setnchannels(device.channels)
-            out.setsampwidth(2)
-            out.setframerate(device.rate)
-            out.writeframes(raw)
+        try:
+            save.parent.mkdir(parents=True, exist_ok=True)
+            with wave.open(str(save), "wb") as out:
+                out.setnchannels(device.channels)
+                out.setsampwidth(2)
+                out.setframerate(device.rate)
+                out.writeframes(raw)
+        except OSError as e:  # such as a full disk: the measured level is still an answer
+            save_error = e.strerror or str(e)
     active_ms = sum(active) * FRAME_MS
     return Level(device.name, device.kind, seconds, device.rate, rms, peak, active_ms, longest * FRAME_MS,
-                 threshold_dbfs, active_ms >= min_active_ms, levels)
+                 threshold_dbfs, active_ms >= min_active_ms, levels, save_error)

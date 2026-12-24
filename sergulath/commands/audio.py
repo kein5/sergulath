@@ -17,6 +17,9 @@ PipeWire through pactl and parec).
                                          fails, so does the check (exit 4), whatever was heard.
                                          On Linux it also exits 4 if the recording stopped before
                                          SECONDS were heard, such as when the device went away.
+                                         A FILE.wav that cannot be written is refused (exit 4)
+                                         before COMMAND runs. If the disk is full at the end, the
+                                         answer is still printed, and the exit code is 4.
 
 A playback device (such as a virtual cable's input, "CABLE Input") is read through its loopback,
 which needs no microphone permission. A recording device ("CABLE Output", a microphone) is
@@ -105,4 +108,7 @@ def run(args) -> int:
                 f"{level.device} ({level.kind}): {heard}; RMS {level.rms_dbfs} dBFS, peak {level.peak_dbfs} dBFS, "
                 f"{level.active_ms} ms above {level.threshold_dbfs} dBFS (longest {level.longest_active_ms} ms) in "
                 f"{level.seconds:g} s", args.format)
+    if level.save_error:
+        output.note(f"could not save {args.save} ({level.save_error})")
+        return output.FAILED
     return output.OK if heard == args.expect else output.NOT_MET

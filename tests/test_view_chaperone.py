@@ -254,6 +254,18 @@ class ViewScreenshotTest(unittest.TestCase):
                 client.assert_not_called()
                 take.assert_not_called()
 
+    def test_an_invalid_name_is_a_usage_error_before_connecting(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name in ("", "   ", ".", "..", "../escape", "sub/shot", r"sub\shot", "bad:name", "a*b", "a?b", "a\nb", "a\x00b", "a\x7fb"):
+                with self.subTest(name=name), \
+                        mock.patch.object(steamvr, "background_client") as client, \
+                        mock.patch.object(screenshots, "take_stereo") as take:
+                    code, out, err = _run(["view", "screenshot", "--dir", root, "--name", name])
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("--name", err)
+                    client.assert_not_called()
+                    take.assert_not_called()
+
     def shoot(self, *writes, before=()):
         """Run the command in a folder that holds `before`, with a SteamVR that writes `writes`. Return the exit code, the
         reported file names and stderr."""

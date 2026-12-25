@@ -281,7 +281,12 @@ class SaveVerdictTest(unittest.TestCase):
         """A key is any text: `/` failed, `../` wrote outside the folder, and Windows hides what follows a `:`."""
         for keys, saved in ((["app/main"], ["app%2Fmain"]), (["../a"], ["..%2Fa"]), (["app:main"], ["app%3Amain"]),
                             (['<a>|"b"?*\\\n'], ["%3Ca%3E%7C%22b%22%3F%2A%5C%0A"]), (["a/b", "a%2Fb"], ["a%252Fb", "a%2Fb"]),
-                            (["app.main 字幕"], ["app.main 字幕"])):
+                            (["app.main 字幕"], ["app.main 字幕"]),
+                            (["CON", "nul", "AUX.overlay", "com1", "LPT9.1", "con .test"],
+                             ["%41UX.overlay", "%43ON", "%4CPT9.1", "%63om1", "%63on .test", "%6Eul"]),
+                            (["CON", "%43ON"], ["%2543ON", "%43ON"]),
+                            (["CONSOLE", "COM10", "CON foo"], ["COM10", "CON foo", "CONSOLE"]),
+                            (["a\x7fb"], ["a%7Fb"])):
             with self.subTest(keys=keys):
                 argv = ["overlay", "--format", "json", *(arg for key in keys for arg in ("--key", key))]
                 code, out, err, written = self._run(argv, dict.fromkeys(keys, AMBER_RGBA))

@@ -21,10 +21,18 @@ def encode_rgba(width: int, height: int, rgba: bytes) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header) + _chunk(b"IDAT", zlib.compress(raw)) + _chunk(b"IEND", b"")
 
 
+_UNSAFE_NAME_CHAR = re.compile(r'[%<>:"/\\|?*\x00-\x1f\x7f]')
+_WINDOWS_RESERVED = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]) *(?:\.|$)", re.ASCII | re.IGNORECASE)
+
+
 def file_name(key: str) -> str:
     """`<key>.png` for an overlay's image. A key is any text: characters that a file name cannot hold on Windows or
-    Linux are written as %XX, and so is `%`, so that two keys never share a name."""
-    return re.sub(r'[%<>:"/\\|?*\x00-\x1f]', lambda m: f"%{ord(m[0]):02X}", key) + ".png"
+    Linux are written as %XX, and so is `%` (plus the first letter of a Windows device name like CON or NUL),
+    so that two keys never share a name."""
+    safe = _UNSAFE_NAME_CHAR.sub(lambda m: f"%{ord(m[0]):02X}", key)
+    if _WINDOWS_RESERVED.match(safe):
+        safe = f"%{ord(safe[0]):02X}{safe[1:]}"
+    return safe + ".png"
 
 
 def write_rgba(path: Path, width: int, height: int, rgba: bytes) -> None:

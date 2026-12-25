@@ -99,3 +99,14 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual((texture["image_error"], huge["image_error"]), (24, 22))
         self.assertEqual(self.reads, [])
         self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_json_keys_preserve_commas_in_overlay_keys(self):
+        seen = []
+        ctypes.cast.return_value[0] = lambda key, handle: (seen.append(key.decode()), setattr(handle._obj, "value", 1))[1] or 0
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, SERGULATH_KEYS_JSON=json.dumps(["a,b", "c"]), SERGULATH_SAVE_DIR=str(self.root)), \
+                contextlib.redirect_stdout(out):
+            runpy.run_module("sergulath.core.frame_probe")
+        records = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(seen, ["a,b", "c"])
+        self.assertEqual([r["key"] for r in records], ["a,b", "c"])

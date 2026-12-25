@@ -69,6 +69,56 @@ class SteamVRStatusTest(unittest.TestCase):
             exe = root / "steamapps" / "common" / "SteamVR" / "bin" / "win64" / "vrserver.exe"
             self.assertEqual(steamvr_status.logs_folder(exe), root / "logs")
 
+    def test_logs_folder_ignores_non_file_and_read_status_survives_unreadable_log(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from sergulath.core import steamvr_status
+
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            (root / "logs" / "vrserver.txt").mkdir(parents=True)
+            exe = root / "steamapps" / "common" / "SteamVR" / "bin" / "win64" / "vrserver.exe"
+            self.assertIsNone(steamvr_status.logs_folder(exe))
+            with mock.patch.object(steamvr_status.host, "steam_root", return_value=root), \
+                    mock.patch.object(steamvr_status, "process_pids",
+                                      return_value={n: None for n in steamvr_status.PROCESSES}):
+                self.assertIsNone(steamvr_status.steam_logs_folder())
+                status = steamvr_status.read_status()
+                self.assertIsNone(status.log)
+                self.assertIsNone(status.version)
+
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            (root / "logs").mkdir()
+            log = root / "logs" / "vrserver.txt"
+            log.write_text("vrserver 2.19.6 startup\n", encoding="utf-8")
+            with mock.patch.object(steamvr_status.host, "steam_root", return_value=root), \
+                    mock.patch.object(steamvr_status, "process_pids",
+                                      return_value={n: None for n in steamvr_status.PROCESSES}), \
+                    mock.patch.object(Path, "open", side_effect=PermissionError("locked")):
+                status = steamvr_status.read_status()
+                self.assertEqual(status.log, str(log))
+                self.assertIsNone(status.version)
+
+    def test_version_from_file_handles_chunk_boundaries_and_early_startup(self):
+        import tempfile
+        from pathlib import Path
+
+        from sergulath.core import steamvr_status
+
+        with tempfile.TemporaryDirectory() as root:
+            log = Path(root) / "vrserver.txt"
+            # Startup line straddling the 128-byte tail boundary.
+            padding = "x" * 115 + "\n"
+            log.write_text("vrserver 2.19.1 startup\n" + padding + "vrserver 2.19.6 startup\n" + ("y" * 110 + "\n"),
+                           encoding="utf-8")
+            self.assertEqual(steamvr_status._version_from_file(log, chunk_bytes=128), "2.19.6")
+            # Only an early startup line well before the last chunk.
+            log.write_text("vrserver 2.19.1 startup\n" + ("z" * 90 + "\n") * 12, encoding="utf-8")
+            self.assertEqual(steamvr_status._version_from_file(log, chunk_bytes=128), "2.19.1")
+
 
 class ProfileTest(unittest.TestCase):
     def test_astarot_lists_current_and_legacy_overlay_keys(self):

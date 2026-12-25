@@ -98,6 +98,13 @@ class SoakLoopTest(unittest.TestCase):
             with self.subTest(duration=duration, interval=interval):
                 self.assertEqual(soak.planned_samples(duration, interval), samples)
 
+    def test_planned_samples_rejects_overflowing_or_invalid_inputs(self):
+        for duration, interval in ((1e308, 1e-308), (10.0, 0.0), (10.0, -1.0),
+                                   (float("nan"), 1.0), (10.0, float("inf"))):
+            with self.subTest(duration=duration, interval=interval):
+                with self.assertRaises(ValueError):
+                    soak.planned_samples(duration, interval)
+
     def test_process_exit_stops_early_and_fails(self):
         ticks = [0.0]
         responses = [
@@ -426,6 +433,20 @@ class SoakCommandTest(unittest.TestCase):
         code, _, err = _run(["soak", "--interval", "0"])
         self.assertEqual(code, output.USAGE)
         self.assertIn("--interval", err)
+
+    def test_overflowing_duration_interval_ratio_rejected_before_profile_and_csv(self):
+        with tempfile.TemporaryDirectory() as root:
+            for extra in (["--profile", "missing.toml"], ["--pid", "42"]):
+                csv_path = Path(root) / f"soak-{extra[1]}.csv"
+                with self.subTest(extra=extra), mock.patch.object(soak, "sample_process_tree") as sample:
+                    code, out, err = _run([
+                        "soak", "--duration", "1e308", "--interval", "1e-308",
+                        *extra, "--csv", str(csv_path),
+                    ])
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("--duration", err)
+                    self.assertFalse(csv_path.exists())
+                    sample.assert_not_called()
 
 
 if __name__ == "__main__":

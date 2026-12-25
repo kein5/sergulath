@@ -91,6 +91,11 @@ def run(args) -> int:
     if not math.isfinite(args.interval) or args.interval <= 0:
         output.note("--interval must be finite and greater than 0")
         return output.USAGE
+    try:
+        soak_core.planned_samples(args.duration, args.interval)
+    except ValueError as e:
+        output.note(str(e))
+        return output.USAGE
     if not math.isfinite(args.warmup) or args.warmup < 0:
         output.note("--warmup must be finite and 0 or more")
         return output.USAGE

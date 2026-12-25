@@ -72,6 +72,40 @@ class ProcessTableTest(unittest.TestCase):
         self.assertEqual(host.tree(10, parents), [10, 11, 12])
         self.assertEqual(host.tree(99, parents), [])
 
+    def test_malformed_proc_stat_is_ignored_without_raising(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            for pid, content in (
+                (10, "10 42\n"),                    # missing ')'
+                (11, ""),                           # empty stat
+                (12, "12 (prog) S\n"),              # truncated before ppid/pgrp
+                (13, "13 (prog) S 1 notanint\n"),   # non-numeric pgrp
+                (14, "14 (dead) x 1 500\n"),        # dead state
+                (15, "15 (zombie) Z 1 500\n"),      # zombie state
+                (16, "16 (exiting) X 1 500\n"),     # exiting state
+                (17, "17 (Web (x)) S 10 500\n"),    # valid running process in group 500
+                (18, "18 (other) S 10 501\n"),      # valid running process in another group
+            ):
+                folder = root / str(pid)
+                folder.mkdir()
+                (folder / "stat").write_text(content, encoding="utf-8")
+
+            self.assertEqual(host.linux_process_state(root / "10"), (None, None))
+            self.assertEqual(host.linux_process_state(root / "11"), (None, None))
+            self.assertEqual(host.linux_process_state(root / "12"), ("S", None))
+
+            parents = host.parent_map(root)
+            self.assertNotIn(10, parents)
+            self.assertNotIn(11, parents)
+            self.assertNotIn(12, parents)
+            self.assertEqual(parents[13], 1)
+            self.assertEqual(parents[17], 10)
+
+            self.assertEqual(
+                host._running_in(500, [10, 11, 12, 13, 14, 15, 16, 17, 18, 99], root=root),
+                [17],
+            )
+
     def test_status_uses_the_shared_process_table(self):
         with mock.patch.object(host, "process_table", lambda: [("vrserver.exe", 5), ("vrcompositor.exe", 6)]):
             pids = steamvr_status.process_pids()

@@ -90,6 +90,14 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
     except openvr.error_code.OverlayError as e:
         result.error = f"overlay not found ({e})"
         return result
+    effect = expect_visible or expect_hidden
+    panel = None
+    if effect:
+        try:
+            panel = overlay.findOverlay(effect)
+        except openvr.error_code.OverlayError as e:
+            result.error = f"expected overlay {effect!r} not found ({e})"
+            return result
     world = placement.world_matrix(openvr, overlay, handle)
     if world is None:
         result.error = "the overlay has no pose now (it follows a device that is not tracked?)"
@@ -102,8 +110,6 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
     driver.send(f"connect {hand}")
     driver.set_pose(openvr, hand, body)
     time.sleep(settle_s)
-    effect = expect_visible or expect_hidden
-    panel = overlay.findOverlay(effect) if effect else None
 
     def panel_visible():
         visible = bool(overlay.isOverlayVisible(panel))
@@ -135,7 +141,11 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
                         or driver.read_pose(openvr, holder, expected_index=expected) is None):
                     result.error = f"overlay is not on the virtual {holder} hand"
                     return result
-            if (overlay.findOverlay(key) != handle or not overlay.isOverlayVisible(handle)
+            try:
+                current = overlay.findOverlay(key)
+            except openvr.error_code.OverlayError:
+                current = None
+            if (current != handle or not overlay.isOverlayVisible(handle)
                     or not .99 <= overlay.getOverlayAlpha(handle) <= 1.0):
                 result.error = "target is not fully visible"
                 return result

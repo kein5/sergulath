@@ -85,11 +85,16 @@ pub fn parse(line: &str) -> Result<Command, String> {
                 return Err("pose values must be finite".into());
             }
             let q = [n[3], n[4], n[5], n[6]];
-            let length = q.iter().map(|v| v * v).sum::<f64>().sqrt();
-            if length < 1e-6 {
+            let scale = q.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
+            if scale == 0.0 {
                 return Err("the rotation quaternion has no length".into());
             }
-            Ok(Command::Pose(Hand::parse(hand)?, [n[0], n[1], n[2]], q.map(|v| v / length)))
+            let scaled = q.map(|v| v / scale);
+            let scaled_len = scaled.iter().map(|v| v * v).sum::<f64>().sqrt();
+            if scale < 1e-6 && scale * scaled_len < 1e-6 {
+                return Err("the rotation quaternion has no length".into());
+            }
+            Ok(Command::Pose(Hand::parse(hand)?, [n[0], n[1], n[2]], scaled.map(|v| v / scaled_len)))
         }
         ["button", hand, name, value] => {
             let index = BUTTONS.iter().position(|b| b == name)

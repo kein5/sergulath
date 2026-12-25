@@ -196,6 +196,29 @@ class AccessibilityProcessTest(unittest.TestCase):
                 for error in ("no output", "failed"):
                     self.assertEqual(uia.press(42, "App", []), {"ok": False, "error": error})
 
+    def test_malformed_or_non_object_json_returns_error_on_both_backends(self):
+        for windows, backend in ((True, "UI Automation"), (False, "AT-SPI")):
+            with self.subTest(windows=windows), mock.patch.object(uia.host, "WINDOWS", windows), \
+                    mock.patch.object(uia, "_PYTHON", "python"):
+                self.run.return_value = subprocess.CompletedProcess([], 0, "warning: not json\n", "")
+                bad = uia.press(42, "App", [])
+                self.assertFalse(bad["ok"])
+                self.assertIn(backend, bad["error"])
+                self.assertIn("invalid JSON", bad["error"])
+
+                for payload in ("null\n", "[1, 2]\n", "123\n"):
+                    self.run.return_value = subprocess.CompletedProcess([], 0, payload, "")
+                    non_obj = uia.press(42, "App", [])
+                    self.assertFalse(non_obj["ok"])
+                    self.assertIn(backend, non_obj["error"])
+                    self.assertIn("unexpected JSON", non_obj["error"])
+
+        with mock.patch.object(uia, "_PYTHON", "python"):
+            self.run.return_value = subprocess.CompletedProcess([], 0, "not json\n", "")
+            self.assertEqual(uia.top_windows(42), [])
+            self.run.return_value = subprocess.CompletedProcess([], 0, "null\n", "")
+            self.assertEqual(uia.top_windows(42), [])
+
 
 # Stands in for AT-SPI's bindings: one window with controls of each kind. Like GTK 3, it answers that an
 # action was done although a disabled control ignores it, and like GTK 4 it never reports "enabled".

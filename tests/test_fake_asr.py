@@ -168,6 +168,65 @@ class ClientMessageTest(unittest.TestCase):
         self.assertEqual([a["type"] for a in answers].count("session.updated"), 1)
         self.assertFalse([entry for entry in log if "cannot read" in entry])
 
+    def test_oversized_http_header_is_refused_with_431(self):
+        log = []
+        server = FakeSpeechServer(Script(["one"], [], every_s=0), log=log.append)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.stop)
+        for kind, raw in (
+                ("unterminated", b"GET /v1/models HTTP/1.1\r\nX-Pad: " + b"A" * (fake_asr.MAX_HEADER_BYTES + 1)),
+                ("terminated", b"GET /v1/models HTTP/1.1\r\nX-Pad: " + b"A" * (fake_asr.MAX_HEADER_BYTES + 1) + b"\r\n\r\n"),
+        ):
+            with self.subTest(kind=kind), socket.create_connection(("127.0.0.1", server.port), timeout=5) as sock:
+                sock.settimeout(2)
+                sock.sendall(raw)
+                answer = sock.recv(4096)
+                self.assertTrue(answer.startswith(b"HTTP/1.1 431 "), answer)
+        self.assertTrue(any("headers exceed" in entry for entry in log), log)
+        models = json.loads(urllib.request.urlopen(server.base_url + "/v1/models", timeout=5).read())
+        self.assertIn("data", models)
+
+    def test_oversized_websocket_frame_and_fragmented_message_close_with_1009(self):
+        limit = 256
+        log = []
+        server = FakeSpeechServer(Script(["one"], [], every_s=0), log=log.append)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.stop)
+        cases = (
+            ("single frame above limit",
+             bytes([0x81, 0x80 | 127]) + struct.pack(">Q", 100 * 1024 * 1024) + b"\x00\x00\x00\x00",
+             "frame is"),
+            ("fragmented message above limit",
+             client_frame(b"a" * 150, 0x1, final=False) + client_frame(b"b" * 150, 0x0, final=True),
+             "message is"),
+        )
+        with mock.patch.object(fake_asr, "MAX_MESSAGE_BYTES", limit):
+            for name, wire, expected in cases:
+                with self.subTest(name=name), socket.create_connection(("127.0.0.1", server.port), timeout=5) as sock:
+                    sock.settimeout(2)
+                    sock.sendall(b"GET /v1/realtime HTTP/1.1\r\nSec-WebSocket-Key: a\r\n\r\n")
+                    head = b""
+                    while b"\r\n\r\n" not in head:
+                        head += sock.recv(1)
+                    self.assertEqual(read_server_frame(sock)["type"], "session.created")
+                    sock.sendall(wire)
+                    raw = b""
+                    while len(raw) < 4:
+                        chunk = sock.recv(4 - len(raw))
+                        self.assertTrue(chunk, "closed before sending WebSocket close frame")
+                        raw += chunk
+                    self.assertEqual(raw[0] & 0x0F, 0x8)
+                    self.assertEqual(raw[1] & 0x7F, 2)
+                    self.assertEqual(struct.unpack(">H", raw[2:4])[0], 1009)
+                self.assertTrue(any(expected in entry for entry in log), log)
+            # At the exact limit, a message still goes through.
+            prefix = b'{"type":"input_audio_buffer.append","audio":"'
+            exact = prefix + b"A" * (limit - len(prefix) - 2) + b'"}'
+            self.assertEqual(len(exact), limit)
+            answers, exact_log = self._answers(exact, self.SETUP)
+            self.assertEqual([a["type"] for a in answers][:2], ["session.created", "session.updated"])
+            self.assertFalse([e for e in exact_log if "closed session:" in e])
+
 
 class FramingTest(unittest.TestCase):
     def test_masked_and_unmasked_length_boundaries(self):

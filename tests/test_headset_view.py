@@ -96,6 +96,60 @@ class SizeTest(unittest.TestCase):
         self.assertAlmostEqual(height, 304 / 3940)
         self.assertEqual(len(calls), 2)
 
+    def test_zero_size_is_retried_and_non_positive_or_non_finite_values_fall_back(self):
+        from unittest import mock
+
+        calls = []
+
+        class ZeroThenValid:
+            def getOverlayWidthInMeters(self, h):
+                return 1.0
+
+            def getOverlayTextureSize(self, h):
+                calls.append(h)
+                return (0, 0) if len(calls) == 1 else (3940, 304)
+
+            def getOverlayTextureBounds(self, h):
+                return SimpleNamespace(uMin=0.0, vMin=0.0, uMax=1.0, vMax=1.0)
+
+            def getOverlayTexelAspect(self, h):
+                return 1.0
+
+        with mock.patch.object(hv.time, "sleep"):
+            width, height = hv.overlay_size(None, ZeroThenValid(), 9)
+        self.assertEqual(width, 1.0)
+        self.assertAlmostEqual(height, 304 / 3940)
+        self.assertEqual(len(calls), 2)
+
+        class BadValues:
+            def __init__(self, size, bounds, aspect):
+                self._size, self._bounds, self._aspect = size, bounds, aspect
+
+            def getOverlayWidthInMeters(self, h):
+                return 2.0
+
+            def getOverlayTextureSize(self, h):
+                return self._size
+
+            def getOverlayTextureBounds(self, h):
+                return SimpleNamespace(**self._bounds)
+
+            def getOverlayTexelAspect(self, h):
+                return self._aspect
+
+        unit_bounds = dict(uMin=0.0, vMin=0.0, uMax=1.0, vMax=1.0)
+        with mock.patch.object(hv.time, "sleep"):
+            # Negative or zero texture size falls back to square (aspect 1.0)
+            self.assertEqual(hv.overlay_size(None, BadValues((-100, 50), unit_bounds, 1.0), 1), (2.0, 2.0))
+            self.assertEqual(hv.overlay_size(None, BadValues((0, 0), unit_bounds, 1.0), 1), (2.0, 2.0))
+            # Negative or non-finite texel aspect falls back to 1.0
+            self.assertEqual(hv.overlay_size(None, BadValues((200, 100), unit_bounds, -2.0), 1), (2.0, 1.0))
+            self.assertEqual(hv.overlay_size(None, BadValues((200, 100), unit_bounds, float("nan")), 1), (2.0, 1.0))
+            self.assertEqual(hv.overlay_size(None, BadValues((200, 100), unit_bounds, float("inf")), 1), (2.0, 1.0))
+            # Non-finite texture bounds fall back to 1.0
+            bad_bounds = dict(uMin=0.0, vMin=0.0, uMax=float("nan"), vMax=float("inf"))
+            self.assertEqual(hv.overlay_size(None, BadValues((200, 100), bad_bounds, 1.0), 1), (2.0, 1.0))
+
 
 if __name__ == "__main__":
     unittest.main()

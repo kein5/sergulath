@@ -17,6 +17,7 @@ standby): the compositor has drawn them, so the window has them.
 from __future__ import annotations
 
 import ctypes
+import math
 import time
 from dataclasses import asdict, dataclass
 
@@ -84,25 +85,31 @@ def overlay_size(openvr, overlay, handle) -> tuple[float, float]:
     """Width and height in metres: the width SteamVR has, the height from the texture's aspect."""
     width = overlay.getOverlayWidthInMeters(handle)
     tw, th = 1, 1  # unknown texture: assume square
-    # The first call of a client can answer InvalidTexture for another app's GPU texture and the
-    # next one the size (seen with ASTAROT0 on 2026-11-23), so ask a few times.
-    for _ in range(5):
+    # The first call of a client can answer InvalidTexture (or 0x0 before ready) for another app's GPU texture
+    # and the next one the size (seen with ASTAROT0 on 2026-11-23), so ask a few times.
+    for attempt in range(5):
         try:
             tw, th = overlay.getOverlayTextureSize(handle)
-            break
+            if tw > 0 and th > 0:
+                break
         except Exception:  # noqa: BLE001
+            pass
+        if attempt < 4:
             time.sleep(0.1)
     du, dv = 1.0, 1.0
     try:
         b = overlay.getOverlayTextureBounds(handle)
-        du, dv = abs(b.uMax - b.uMin) or 1.0, abs(b.vMax - b.vMin) or 1.0
+        raw_du, raw_dv = abs(b.uMax - b.uMin), abs(b.vMax - b.vMin)
+        du = raw_du if math.isfinite(raw_du) and raw_du > 0 else 1.0
+        dv = raw_dv if math.isfinite(raw_dv) and raw_dv > 0 else 1.0
     except Exception:  # noqa: BLE001
         pass
     try:
-        texel = overlay.getOverlayTexelAspect(handle) or 1.0
+        raw_texel = overlay.getOverlayTexelAspect(handle)
+        texel = raw_texel if math.isfinite(raw_texel) and raw_texel > 0 else 1.0
     except Exception:  # noqa: BLE001
         texel = 1.0
-    aspect = (th * dv) / (tw * du) / texel if tw and th else 1.0
+    aspect = (th * dv) / (tw * du) / texel if tw > 0 and th > 0 else 1.0
     return width, width * aspect
 
 

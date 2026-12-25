@@ -18,6 +18,7 @@ import hashlib
 import json
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -27,7 +28,7 @@ import urllib.request
 import zipfile
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from . import app as app_core
 from . import host
@@ -430,14 +431,23 @@ def restore_hkcu_registry(snapshot_path: Path) -> None:
 
 
 def extract_zip_safe(archive: Path, dest: Path) -> Path:
-    """Extract a ZIP archive into `dest`, rejecting path traversal (zip-slip)."""
+    """Extract a ZIP archive into `dest`, rejecting path traversal (zip-slip), drive-relative paths and symlinks."""
     dest = dest.resolve()
     dest.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive, "r") as zf:
         for info in zf.infolist():
-            target = (dest / info.filename).resolve()
+            name = info.filename
+            if "\0" in name:
+                raise ValueError(f"zip entry contains NUL byte: {name!r}")
+            if stat.S_ISLNK(info.external_attr >> 16):
+                raise ValueError(f"zip entry is a symlink: {name!r}")
+            for cls in (PurePosixPath, PureWindowsPath):
+                parsed = cls(name)
+                if parsed.anchor or ".." in parsed.parts:
+                    raise ValueError(f"zip entry escapes target folder: {name!r}")
+            target = (dest / name).resolve()
             if target != dest and dest not in target.parents:
-                raise ValueError(f"zip entry escapes target folder: {info.filename!r}")
+                raise ValueError(f"zip entry escapes target folder: {name!r}")
         zf.extractall(dest)
     return dest
 

@@ -103,6 +103,12 @@ def _emit_changes(changes, fmt, snapshot=None) -> None:
 
 def run(args) -> int:
     if args.action == "show":
+        try:
+            for key in args.keys:
+                settings.split(key)
+        except ValueError as e:
+            output.note(str(e))
+            return output.USAGE
         data = settings.read()
         shown = [(key, settings.get(data, key)) for key in args.keys] or [
             (f"{section}.{name}", value) for section, values in data.items() if isinstance(values, dict) for name, value in values.items()]

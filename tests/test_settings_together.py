@@ -58,6 +58,26 @@ class TogetherTest(unittest.TestCase):
         settings.restore(saved)
         self.assertEqual(settings.read(self.file), OLD)
 
+    def test_non_dict_section_is_missing_for_get_and_ignored_when_removing(self):
+        data = {"power": None, "version": 1}
+        self.assertEqual(settings.get(data, "power.x"), settings.MISSING)
+        self.assertEqual(settings.get(data, "version.x"), settings.MISSING)
+        settings.put(data, "power.x", settings.MISSING)
+        settings.put(data, "version.x", settings.MISSING)
+        self.assertEqual(data, {"power": None, "version": 1})
+
+    def test_put_and_apply_reject_non_dict_section_without_leaving_a_snapshot(self):
+        with self.assertRaisesRegex(RuntimeError, "not a JSON object"):
+            settings.put({"power": None}, "power.x", 10)
+        settings.write({"power": None}, self.file)
+        with self.assertRaisesRegex(RuntimeError, "not a JSON object"):
+            settings.apply({"power.x": 10}, self.file, reserve=True)
+        self.assertEqual(settings.read(self.file), {"power": None})
+        self.assertEqual(settings.pending(), [])
+        self.assertEqual(list((self.root / "records").glob("*")), [])
+        lease = lock.read() or {}
+        self.assertEqual(lease.get("holds", []), [])
+
 
 if __name__ == "__main__":
     unittest.main()

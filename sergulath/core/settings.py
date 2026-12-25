@@ -86,16 +86,21 @@ def read(path: Path | None = None) -> dict:
 
 def get(data: dict, key: str):
     section, name = split(key)
-    return data.get(section, {}).get(name, MISSING)
+    values = data.get(section)
+    return values.get(name, MISSING) if isinstance(values, dict) else MISSING
 
 
 def put(data: dict, key: str, value) -> None:
     section, name = split(key)
+    values = data.get(section)
     if value == MISSING:
-        data.get(section, {}).pop(name, None)
-        if section in data and not data[section]:
-            del data[section]
+        if isinstance(values, dict):
+            values.pop(name, None)
+            if not values:
+                del data[section]
     else:
+        if section in data and not isinstance(values, dict):
+            raise RuntimeError(f"cannot set {key}: section {section!r} in SteamVR's settings is not a JSON object")
         data.setdefault(section, {})[name] = value
 
 
@@ -135,6 +140,8 @@ def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: st
     snapshot_dir = snapshot_dir or SNAPSHOTS
     data = read(path)
     done = [Change(key, get(data, key), value) for key, value in changes.items()]
+    for change in done:
+        put(data, change.key, change.after)
     snapshot_dir.mkdir(parents=True, exist_ok=True)
     # Sort by creation time and isolate both staged and published files across processes.
     stamp = time.time_ns()
@@ -161,8 +168,6 @@ def apply(changes: dict, path: Path, snapshot_dir: Path | None = None, label: st
         reservation = lock.reserving(label or f"settings {snapshot.name}", snapshot) if reserve else nullcontext()
         with reservation:
             temporary.replace(snapshot)
-            for change in done:
-                put(data, change.key, change.after)
             try:
                 write(data, path)
             except Exception:  # not Ctrl+C, which may come when the file is written already

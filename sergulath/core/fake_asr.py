@@ -119,12 +119,16 @@ def messages(sock: socket.socket) -> Iterator[tuple[int, bytes]]:
             continue
         if opcode:  # 0: the message goes on
             kind, parts, total = opcode, [], 0
+        elif not kind:  # stray continuation without an open fragmented message
+            continue
         total += len(payload)
         if total > MAX_MESSAGE_BYTES:
             raise MessageTooLarge(f"message is at least {total} bytes, above the {MAX_MESSAGE_BYTES} byte limit")
         parts.append(payload)
         if final:
-            yield kind, b"".join(parts)
+            finished = (kind, b"".join(parts))
+            kind, parts, total = 0x0, [], 0
+            yield finished
 
 
 def session_asked(message: dict) -> dict:

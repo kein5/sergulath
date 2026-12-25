@@ -249,6 +249,29 @@ class FramingTest(unittest.TestCase):
         sock.recv.side_effect = [b"\x89", b"\x03", b"a", b"bc"]
         self.assertEqual(read_frame(sock), (True, 9, b"abc"))
 
+    def test_completed_message_resets_reassembly_buffer_and_ignores_stray_continuation(self):
+        wire = (
+            client_frame(b"first", opcode=0x1, final=True)
+            + client_frame(b"stray", opcode=0x0, final=True)
+            + client_frame(b"second", opcode=0x1, final=True)
+        )
+        sock = mock.Mock(recv=io.BytesIO(wire).read)
+        stream = fake_asr.messages(sock)
+        self.assertEqual(next(stream), (0x1, b"first"))
+        self.assertEqual(next(stream), (0x1, b"second"))
+
+    def test_completed_message_size_does_not_count_against_stray_continuation(self):
+        wire = (
+            client_frame(b"a" * 80, opcode=0x1, final=True)
+            + client_frame(b"b" * 40, opcode=0x0, final=True)
+            + client_frame(b"ok", opcode=0x1, final=True)
+        )
+        sock = mock.Mock(recv=io.BytesIO(wire).read)
+        with mock.patch.object(fake_asr, "MAX_MESSAGE_BYTES", 100):
+            stream = fake_asr.messages(sock)
+            self.assertEqual(next(stream), (0x1, b"a" * 80))
+            self.assertEqual(next(stream), (0x1, b"ok"))
+
 
 class ScriptTest(unittest.TestCase):
     def test_speakers_and_text_cycle_independently(self):

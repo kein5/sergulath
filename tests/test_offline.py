@@ -24,6 +24,19 @@ class PngTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             png.encode_rgba(2, 2, b"\x00" * 4)
 
+    def test_refuses_non_positive_or_oversized_dimensions(self):
+        for width, height, data in (
+            (0, 0, b""),
+            (0, 2, b""),
+            (2, 0, b""),
+            (-1, 0, b""),
+            (-2, -2, b"\x00" * 16),
+            (2 ** 31, 1, b""),
+            (1, 2 ** 31, b""),
+        ):
+            with self.subTest(width=width, height=height), self.assertRaisesRegex(ValueError, "PNG dimensions"):
+                png.encode_rgba(width, height, data)
+
 
 class BlankCaptureTest(unittest.TestCase):
     def test_one_colour_is_blank_and_two_are_not(self):

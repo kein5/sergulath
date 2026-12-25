@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from pathlib import Path
+from pathlib import PurePosixPath, PureWindowsPath
 
 from ..core import app, upgrade
 
@@ -47,8 +47,13 @@ def _surrounds(value, point) -> bool:
 
 def _is_inside(value) -> bool:
     """A folder below another one. A path that leaves it would have `upgrade check` write elsewhere."""
-    path = Path(value) if isinstance(value, str) and value.strip() else Path()
-    return bool(path.parts) and not path.anchor and ".." not in path.parts
+    if not isinstance(value, str) or not value.strip() or "\0" in value:
+        return False
+    for cls in (PurePosixPath, PureWindowsPath):
+        path = cls(value)
+        if not path.parts or path.anchor or ".." in path.parts:
+            return False
+    return True
 
 
 def _are_registry_keys(value) -> bool:

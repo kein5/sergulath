@@ -159,19 +159,34 @@ def check_channel(
 ) -> ChannelStatus:
     fetch = fetch or fetch_json
     manifest = fetch(manifest_url)
-    version = str(manifest.get("version", "")).strip()
+    if not isinstance(manifest, dict):
+        raise ValueError(f"manifest at {manifest_url} is not a JSON object")
+    raw_version = manifest.get("version")
+    version = raw_version.strip() if isinstance(raw_version, str) else ""
     if not version:
         raise ValueError(f"manifest at {manifest_url} has no version")
-    entry = (manifest.get("platforms") or {}).get(platform) or {}
+    platforms = manifest.get("platforms")
+    if platforms is None:
+        platforms = {}
+    elif not isinstance(platforms, dict):
+        raise ValueError(f"manifest at {manifest_url} has invalid platforms")
+    entry = platforms.get(platform)
+    if entry is None:
+        entry = {}
+    elif not isinstance(entry, dict):
+        raise ValueError(f"manifest at {manifest_url} has invalid platform entry for {platform!r}")
+    url = entry.get("url")
+    pub_date = manifest.get("pub_date")
+    notes = manifest.get("notes")
     return ChannelStatus(
         channel=channel,
         manifest_url=manifest_url,
         from_version=from_version,
         channel_version=version,
         newer=is_newer(version, from_version),
-        download_url=str(entry.get("url", "")),
-        pub_date=str(manifest.get("pub_date", "")),
-        notes=str(manifest.get("notes", "")),
+        download_url=url if isinstance(url, str) else "",
+        pub_date=pub_date if isinstance(pub_date, str) else "",
+        notes=notes if isinstance(notes, str) else "",
     )
 
 

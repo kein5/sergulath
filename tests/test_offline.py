@@ -247,6 +247,19 @@ class ProfileTest(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.assertEqual(problems(**changes), expected)
 
+    def test_upgrade_models_dir_rejects_windows_and_cross_platform_escapes(self):
+        base = profiles.load_bundled("astarot")
+        for bad in (r"..\outside", r"a\..\..\outside", r"\outside", "C:models", r"C:\models", "../outside", "/outside", ".", "", "   ", "models\x00bad"):
+            with self.subTest(models_dir=bad):
+                profile = {**base, "upgrade": {**base["upgrade"], "models_dir": bad}}
+                statuses = {i["path"]: i["status"] for i in requirements(profile, "upgrade")}
+                self.assertEqual(statuses["upgrade.models_dir"], "invalid")
+        for good in ("models", "data/models", r"data\models"):
+            with self.subTest(good=good):
+                profile = {**base, "upgrade": {**base["upgrade"], "models_dir": good}}
+                statuses = {i["path"]: i["status"] for i in requirements(profile, "upgrade")}
+                self.assertEqual(statuses["upgrade.models_dir"], "ok")
+
     def test_status_needs_an_executable_unless_overridden(self):
         profile = {"app": {"process": "example.exe"}}
         with mock.patch.dict("os.environ", SERGULATH_APP_EXE=" "):

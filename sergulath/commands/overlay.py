@@ -59,6 +59,39 @@ def add_arguments(parser) -> None:
     output.add_format(p)
 
 
+def _press_profile_problems(args, profile: dict) -> list[str]:
+    # Refuse what `profiles check --for overlay-press` calls invalid, among the fields this press reads.
+    fields = ["laser", "laser.pitch_up_deg", "holders", f"holders.{args.overlay}"]
+    if args.button is not None:
+        for section in ("buttons", "button_bounds"):
+            fields += [section, f"{section}.{args.overlay}", f"{section}.{args.overlay}.{args.button}"]
+    problems = [f"{item['path']} in profile {args.profile}: expected {item['expected']}"
+                for item in check.requirements(profile, "overlay-press")
+                if item["status"] == "invalid" and item["path"] in fields]
+    if problems or args.button is None:
+        return problems
+    spots = profile.get("buttons", {}).get(args.overlay, {})
+    if args.button not in spots:
+        return [f"no button {args.button!r} for {args.overlay} in profile {args.profile} "
+                f"(known: {', '.join(spots) or 'none'})"]
+    return []
+
+
+def press_refusal(args) -> str:
+    """Why an `overlay press --button` command cannot use its profile, or "" when it can (or the profile is not there yet)."""
+    if args.button is None:
+        return ""
+    if not args.overlay.strip():
+        return "--overlay must not be blank"
+    try:
+        profile = profiles.load(args.profile)
+    except profiles.UnknownProfile:
+        return ""  # a file path may be created by setup, or planned from another folder
+    except profiles.InvalidProfile as error:
+        return f"bad profile {args.profile}: {error}"
+    return "; ".join(_press_profile_problems(args, profile))
+
+
 def _press(args) -> int:
     profile = profiles.load(args.profile)
     if any(key is not None and not key.strip() for key in (args.expect_visible, args.expect_hidden)):
@@ -79,25 +112,13 @@ def _press(args) -> int:
     if not math.isfinite(args.hover) or args.hover < 0:
         output.note("--hover must be finite and non-negative")
         return output.USAGE
-    # Refuse what `profiles check --for overlay-press` calls invalid, among the fields this press reads.
-    fields = ["laser", "laser.pitch_up_deg", "holders", f"holders.{args.overlay}"]
-    if args.button is not None:
-        for section in ("buttons", "button_bounds"):
-            fields += [section, f"{section}.{args.overlay}", f"{section}.{args.overlay}.{args.button}"]
-    invalid = [item for item in check.requirements(profile, "overlay-press")
-               if item["status"] == "invalid" and item["path"] in fields]
-    for item in invalid:
-        output.note(f"{item['path']} in profile {args.profile}: expected {item['expected']}")
-    if invalid:
+    if problems := _press_profile_problems(args, profile):
+        for problem in problems:
+            output.note(problem)
         return output.USAGE
     bounds = None
     if args.button is not None:
-        spots = profile.get("buttons", {}).get(args.overlay, {})
-        if args.button not in spots:
-            output.note(f"no button {args.button!r} for {args.overlay} in profile {args.profile} "
-                        f"(known: {', '.join(spots) or 'none'})")
-            return output.USAGE
-        u, v = spots[args.button]
+        u, v = profile["buttons"][args.overlay][args.button]
         bounds = profile.get("button_bounds", {}).get(args.overlay, {}).get(args.button)
     else:
         u, v = args.at

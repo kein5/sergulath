@@ -131,6 +131,59 @@ class RefusedCommandTest(unittest.TestCase):
                         pressed.append(args.button)
         self.assertTrue(pressed)
 
+    def test_overlay_press_with_a_missing_or_invalid_button_is_refused_before_anything_runs(self):
+        missing = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "secret_btn"]
+        custom = self.root / "custom.toml"
+        custom.write_text("[buttons.APP]\nok = [0.5, 0.5]\n", encoding="utf-8")
+        bad_coords = self.root / "bad_coords.toml"
+        bad_coords.write_text("[buttons.APP]\nwide = [1.5, 0.5]\n", encoding="utf-8")
+        broken = self.root / "broken.toml"
+        broken.write_text("[buttons\n", encoding="utf-8")
+        for name, argv, expected, hidden in (
+                ("bundled profile", missing, "no button 'secret_btn' for ASTAROT3 in profile astarot", ("ASTAROT3", "secret_btn")),
+                ("after dashes", ["sergulath", "hmd", "run", "--", *missing], "no button 'secret_btn'", ("ASTAROT3", "secret_btn")),
+                ("custom profile", ["sergulath", "overlay", "press", "--profile", str(custom), "--overlay", "APP", "--button", "nope"],
+                 "no button 'nope' for APP", ("APP", "nope", str(custom))),
+                ("invalid button coords", ["sergulath", "overlay", "press", "--profile", str(bad_coords), "--overlay", "APP", "--button", "wide"],
+                 "buttons.APP.wide", ("APP", "wide", str(bad_coords))),
+                ("broken profile TOML", ["sergulath", "overlay", "press", "--profile", str(broken), "--overlay", "APP", "--button", "ok"],
+                 "bad profile", ("APP", str(broken))),
+                ("blank overlay", ["sergulath", "overlay", "press", "--overlay", " ", "--button", "log"],
+                 "--overlay must not be blank", ("log",)),
+        ):
+            with self.subTest(name):
+                self.changed.unlink(missing_ok=True)
+                code, out, err = self.suite("run", case("B", step(argv)))
+                self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False))
+                self.assertIn("bad case file: case B, step 1:", err)
+                self.assertIn(expected, err)
+                code, out, err = self.suite("plan", case("B", step(argv)))
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("bad case file: case B, step 1:", err)
+                for secret in hidden:
+                    self.assertNotIn(secret, err)
+
+    def test_overlay_press_that_exists_or_may_be_meant_is_let_through(self):
+        missing = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "language"]
+        custom = self.root / "custom.toml"
+        custom.write_text("[buttons.APP]\nok = [0.5, 0.5]\n", encoding="utf-8")
+        future = self.root / "made-by-setup.toml"
+        good = case("B", step(["sergulath", "profiles"]))
+        for name, text, options in (
+                ("bundled button exists", case("A", step(["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "log"])), ()),
+                ("custom button exists", case("A", step(["sergulath", "overlay", "press", "--profile", str(custom), "--overlay", "APP", "--button", "ok"])), ()),
+                ("profile not created yet", case("A", step(["sergulath", "overlay", "press", "--profile", str(future), "--overlay", "APP", "--button", "ok"])), ()),
+                ("direct coordinates", case("A", step(["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--at", "0.5", "0.5"])), ()),
+                ("exit 2 is wanted", case("A", step(missing, ", exit = [2]")), ()),
+                ("manual", case("A", step(missing), manual="needs a person") + good, ()),
+                ("unsupported", case("A", step(missing), unsupported="no means yet") + good, ()),
+                ("long", case("A", step(missing), slow=True) + good, ()),
+                ("not selected", case("A", step(missing)) + good, ("--only", "B")),
+        ):
+            with self.subTest(name):
+                code, _, err = self.suite("plan", text, options=options)
+                self.assertEqual(code, output.OK, err)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -545,30 +545,39 @@ class BackendTest(unittest.TestCase):
     def test_parec_hears_what_follows_a_command_that_outlasts_the_seconds(self):
         """The stand-in for parec delivers in real time: silence, and a tone from 0.1 s after the command is done."""
         script = ("import array, pathlib, sys, time\n"
+                  "tick = float(sys.argv[2])\n"
+                  "started = time.monotonic()\n"
+                  "written = 0\n"
                   "done = None\n"
                   "while True:\n"
                   "    now = time.monotonic()\n"
                   "    if done is None and pathlib.Path(sys.argv[1]).exists(): done = now\n"
-                  "    loud = done is not None and now - done > 0.1\n"
-                  "    sys.stdout.buffer.write(array.array('h', [16384 * loud] * 20).tobytes()); sys.stdout.buffer.flush()\n"
-                  "    time.sleep(0.02)\n")
+                  "    target = max(20, int((now - started) * 1000))\n"
+                  "    count = target - written\n"
+                  "    if count > 0:\n"
+                  "        loud = done is not None and now - done > 0.1\n"
+                  "        sys.stdout.buffer.write(array.array('h', [16384 * loud] * count).tobytes())\n"
+                  "        sys.stdout.buffer.flush()\n"
+                  "        written += count\n"
+                  "    time.sleep(tick)\n")
         device = audio.Device(1, "Cable", "output", 1, 1000, "cable.monitor")
-        with tempfile.TemporaryDirectory() as root:
-            sent = Path(root) / "sent"
+        for tick in (0.02, 0.04):  # 0.04 s simulates Windows' coarse timer resolution
+            with self.subTest(tick=tick), tempfile.TemporaryDirectory() as root:
+                sent = Path(root) / "sent"
 
-            def during():
-                time.sleep(0.8)
-                sent.touch()
+                def during(marker=sent):
+                    time.sleep(0.8)
+                    marker.touch()
 
-            proc = self.enterContext(subprocess.Popen([sys.executable, "-c", script, str(sent)],
-                                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE))
-            with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
-                    mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
-                    mock.patch.object(subprocess, "Popen", return_value=proc):
-                level = audio.check(device, 0.6, min_active_ms=200, during=during)
-        self.assertTrue(level.sound, level)
-        self.assertGreaterEqual(level.seconds, 1.4)
-        self.assertLess(level.active_ms, 700)
+                proc = self.enterContext(subprocess.Popen([sys.executable, "-c", script, str(sent), str(tick)],
+                                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+                with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
+                        mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
+                        mock.patch.object(subprocess, "Popen", return_value=proc):
+                    level = audio.check(device, 0.6, min_active_ms=200, during=during)
+                self.assertTrue(level.sound, level)
+                self.assertGreaterEqual(level.seconds, 1.4)
+                self.assertLess(level.active_ms, 700)
 
     def test_without_a_command_the_seconds_are_those_asked_for(self):
         device = audio.Device(1, "Cable", "output", 1, 1000, "cable.monitor")

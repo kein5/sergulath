@@ -106,9 +106,10 @@ def read(openvr, overlay, handle, poses=None) -> Placement:
             index, relative = overlay.getOverlayTransformTrackedDeviceRelative(handle)
             index = int(getattr(index, "value", index))
             relative = to_rows(relative)
-            place.device_index = None if index == NO_DEVICE else index
-            place.device = device_name(system, index) if index != NO_DEVICE else "none"
-            device_pose = poses[index] if index != NO_DEVICE and index < len(poses) else None
+            has_device = index >= 0 and index != NO_DEVICE
+            place.device_index = index if has_device else None
+            place.device = device_name(system, index) if has_device else "none"
+            device_pose = poses[index] if 0 <= index < len(poses) else None
             place.device_pose_valid = bool(device_pose and device_pose.bPoseIsValid)
             if place.device_pose_valid:
                 world = multiply(to_rows(device_pose.mDeviceToAbsoluteTracking), relative)
@@ -144,7 +145,7 @@ def world_matrix(openvr, overlay, handle, poses=None) -> Matrix | None:
     if kind == "tracked_device_relative":
         index, relative = overlay.getOverlayTransformTrackedDeviceRelative(handle)
         index = int(getattr(index, "value", index))
-        if index == NO_DEVICE or index >= len(poses) or not poses[index].bPoseIsValid:
+        if index < 0 or index == NO_DEVICE or index >= len(poses) or not poses[index].bPoseIsValid:
             return None
         return multiply(to_rows(poses[index].mDeviceToAbsoluteTracking), to_rows(relative))
     if kind == "absolute":

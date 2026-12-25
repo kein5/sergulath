@@ -499,6 +499,42 @@ class PlacementTest(unittest.TestCase):
         place = placement.read(OpenVR, Overlay(), "h", poses)
         self.assertEqual((place.transform, place.universe, place.world_m), ("absolute", "standing", [0.0, 0.0, 0.0]))
 
+    def test_negative_device_index_does_not_wrap_to_last_pose(self):
+        from types import SimpleNamespace
+
+        from sergulath.core import placement
+
+        class System:
+            def getTrackedDeviceClass(self, index):
+                raise AssertionError(f"unexpected device lookup for {index}")
+
+        class OpenVR:
+            k_unTrackedDeviceIndex_Hmd = 0
+
+            @staticmethod
+            def VRSystem():
+                return System()
+
+        class Overlay:
+            def getOverlayTransformType(self, handle):
+                return 1
+
+            def getOverlayTransformTrackedDeviceRelative(self, handle):
+                return -1, PlacementTest.IDENTITY
+
+            def getOverlayTextureBounds(self, handle):
+                return SimpleNamespace(uMin=0.0, vMin=0.0, uMax=1.0, vMax=1.0)
+
+        valid_last = SimpleNamespace(
+            bPoseIsValid=True,
+            mDeviceToAbsoluteTracking=[[1, 0, 0, 9.0], [0, 1, 0, 8.0], [0, 0, 1, 7.0]],
+        )
+        poses = [SimpleNamespace(bPoseIsValid=False, mDeviceToAbsoluteTracking=self.IDENTITY), valid_last]
+        place = placement.read(OpenVR, Overlay(), "h", poses)
+        self.assertEqual((place.device_index, place.device, place.device_pose_valid, place.world_m),
+                         (None, "none", False, None))
+        self.assertIsNone(placement.world_matrix(OpenVR, Overlay(), "h", poses))
+
 
 class SteamVRGuardTest(unittest.TestCase):
     def test_both_server_and_compositor_are_required(self):

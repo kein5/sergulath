@@ -375,10 +375,17 @@ class ChaperoneSnapshotTest(unittest.TestCase):
             snap_dir = root / "snaps"
             uni_dir = root / "uni"
             fixed_ns = 1_798_160_400_123_456_789
+            counter = [1000]
+
+            def decreasing_uuid():
+                counter[0] -= 1
+                return SimpleNamespace(hex=f"{counter[0]:032x}")
+
             with mock.patch.dict(os.environ, SERGULATH_STATE_DIR=str(root / "state")), \
                     mock.patch.object(chaperone, "read", return_value=chaperone.State("ok", (2.0, 2.0))), \
                     mock.patch.object(chaperone, "export_live", return_value="{}"), \
-                    mock.patch.object(chaperone.time, "time_ns", return_value=fixed_ns):
+                    mock.patch.object(chaperone.time, "time_ns", return_value=fixed_ns), \
+                    mock.patch.object(chaperone.uuid, "uuid4", side_effect=decreasing_uuid):
                 s1 = chaperone.snapshot(SimpleNamespace(), path=chap_file, snapshot_dir=snap_dir)
                 chap_file.write_text('{"universes": [{"universeID": "9"}]}\n', encoding="utf-8")
                 s2 = chaperone.snapshot(SimpleNamespace(), path=chap_file, snapshot_dir=snap_dir)

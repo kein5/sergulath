@@ -867,6 +867,35 @@ steps = [{{ run = {say("C")} }}]
                     suite.load(path)
 
 
+    def test_invalid_step_structure_raises_case_file_error_and_stops_before_setup(self):
+        ok = f'["{PY}", "-c", "pass"]'
+        bad_steps = [
+            ("non-table", 'steps = ["echo"]', "each step to be a table"),
+            ("unknown-key", f'steps = [{{ run = {ok}, tiemout = 5 }}]',
+             r"case X step has an unknown key 'tiemout' \(known: run, exit, json, unsupported_when, wait, timeout\)"),
+            ("private-field", f'steps = [{{ run = {ok}, hmd_token = "x" }}]',
+             r"case X step has an unknown key 'hmd_token' \(known: run, exit, json, unsupported_when, wait, timeout\)"),
+            ("missing-run", 'steps = [{ exit = [0] }]', "without run"),
+        ]
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "cases.toml"
+            for name, step_line, pattern in bad_steps:
+                path.write_text(f'[suite]\nsetup = [{ok}]\n[[case]]\nid = "X"\ntitle = "x"\n{step_line}\n',
+                                encoding="utf-8")
+                with self.subTest(kind=name, check="load"):
+                    with self.assertRaisesRegex(suite.CaseFileError, pattern):
+                        suite.load(path)
+                for action in ("list", "plan", "run"):
+                    with self.subTest(kind=name, action=action), \
+                            mock.patch.object(host, "run_within", wraps=host.run_within) as run:
+                        code, out, err = _run(["suite", action, "--cases", str(path)])
+                        self.assertEqual((code, out), (output.USAGE, ""))
+                        self.assertIn("bad case file", err)
+                        if action != "plan":
+                            self.assertRegex(err, pattern)
+                        run.assert_not_called()
+
+
 class AppStartTest(unittest.TestCase):
     def test_fresh_writes_the_check_settings_and_never_without_a_settings_dir(self):
         from unittest import mock

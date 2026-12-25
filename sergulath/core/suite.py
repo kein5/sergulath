@@ -78,6 +78,9 @@ class Step:
     boundary_marker: Path | None = field(default=None, init=False, repr=False)
 
 
+_STEP_KEYS = tuple(f.name for f in fields(Step) if f.init)
+
+
 @dataclass
 class Case:
     id: str
@@ -170,7 +173,13 @@ def load(path: Path) -> Suite:
         raw_steps = raw.get("steps", [])
         if not isinstance(raw_steps, list):
             raise CaseFileError(f"case {raw['id']} steps must be an array")
-        timeouts = (s["timeout"] for s in raw_steps if isinstance(s, dict) and "timeout" in s)
+        for step in raw_steps:
+            if not isinstance(step, dict):
+                raise CaseFileError(f"case {raw['id']} expects each step to be a table")
+            _refuse_unknown(step, f"case {raw['id']} step", _STEP_KEYS)
+            if "run" not in step:
+                raise CaseFileError(f"case {raw['id']} has a step without run")
+        timeouts = (s["timeout"] for s in raw_steps if "timeout" in s)
         if not all(type(t) in (int, float) and 0 < t < TIMEOUT_LIMIT_SECONDS for t in timeouts):
             raise CaseFileError(f"case {raw['id']} expects step timeout above 0 and below {TIMEOUT_LIMIT_SECONDS} seconds")
         seen.add(raw["id"])

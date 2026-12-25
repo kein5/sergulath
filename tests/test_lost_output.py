@@ -135,6 +135,53 @@ class LostOutputTest(unittest.TestCase):
         (self.root / "openvrpaths.vrpath").unlink()  # where SteamVR keeps its settings is not known now
         self.assertEqual(closed("2>&-", "settings", "show"), (output.FAILED, ""))
 
+    def test_note_escapes_only_what_stderr_cannot_encode(self):
+        from sergulath import cli
+
+        for encoding, expected in (("cp1252", r"sergulath: café \u30ad\u30fc"), ("utf-8", "sergulath: café キー")):
+            with self.subTest(encoding=encoding), \
+                    io.TextIOWrapper(io.BytesIO(), encoding=encoding, errors="strict") as err:
+                with mock.patch.object(sys, "stderr", err):
+                    output.note("café キー")
+                err.seek(0)
+                self.assertEqual(err.read(), f"{expected}\n")
+
+        with io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="strict") as err:
+            out = io.StringIO()
+            with mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err):
+                code = cli.main(["profiles", "check", "--profile", "存在しない", "--for", "overlay"])
+            self.assertEqual(code, output.USAGE)
+            err.seek(0)
+            self.assertIn(r"\u5b58\u5728\u3057\u306a\u3044", err.read())
+
+        class NarrowStream:
+            encoding = None
+
+            def __init__(self):
+                self.written = []
+
+            def write(self, text):
+                text.encode("ascii")
+                self.written.append(text)
+                return len(text)
+
+        narrow = NarrowStream()
+        with mock.patch.object(sys, "stderr", narrow):
+            output.note("キー")
+        self.assertEqual(narrow.written, ["sergulath: \\u30ad\\u30fc\n"])
+
+        class BrokenAfterFallback:
+            encoding = "ascii"
+
+            def write(self, text):
+                text.encode("ascii")
+                raise BrokenPipeError("gone")
+
+        broken = BrokenAfterFallback()
+        with mock.patch.object(sys, "stderr", broken), mock.patch.object(output, "_drop") as drop:
+            output.note("キー")
+        drop.assert_called_once_with(broken)
+
 
 if __name__ == "__main__":
     unittest.main()

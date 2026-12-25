@@ -286,6 +286,18 @@ class ScriptTest(unittest.TestCase):
                 self.assertEqual(out, "")
                 self.assertIn("--model", err)
 
+    def test_serve_rejects_blank_text_or_speaker(self):
+        for flag in ("--text", "--speaker"):
+            for value in ("", "   ", "\t", "\u3000"):
+                for extra in ([], ["--text", "hello"] if flag == "--text" else ["--speaker", "A"]):
+                    argv = ["asr", "serve", *extra, flag, value, "--duration", "0.1"]
+                    with self.subTest(argv=argv), mock.patch.object(asr, "FakeSpeechServer") as server:
+                        code, out, err = _run(argv)
+                        self.assertEqual(code, 2)
+                        self.assertEqual(out, "")
+                        self.assertIn(flag, err)
+                        server.assert_not_called()
+
     def test_timed_server_reports_new_utterances_once_then_stops(self):
         with mock.patch.object(asr, "FakeSpeechServer") as server, mock.patch.object(asr, "threading"), \
                 mock.patch.object(asr, "time") as clock:

@@ -97,3 +97,47 @@ class GdiTest(unittest.TestCase):
         self.gdi.DeleteObject.assert_called_once_with(self.gdi.CreateCompatibleBitmap.return_value)
         self.gdi.DeleteDC.assert_called_once_with(self.gdi.CreateCompatibleDC.return_value)
         self.user.ReleaseDC.assert_called_once_with(5, self.user.GetDC.return_value)
+
+    def test_failed_get_dc_raises_without_creating_gdi_objects(self):
+        self.user.GetDC.return_value = 0
+        with self.assertRaisesRegex(OSError, "GetDC failed"):
+            capture.capture_client(5)
+        self.gdi.CreateCompatibleDC.assert_not_called()
+        self.gdi.CreateCompatibleBitmap.assert_not_called()
+        self.gdi.SelectObject.assert_not_called()
+        self.user.PrintWindow.assert_not_called()
+        self.gdi.DeleteObject.assert_not_called()
+        self.gdi.DeleteDC.assert_not_called()
+        self.user.ReleaseDC.assert_not_called()
+
+    def test_failed_compatible_dc_releases_window_dc(self):
+        self.gdi.CreateCompatibleDC.return_value = 0
+        with self.assertRaisesRegex(OSError, "CreateCompatibleDC failed"):
+            capture.capture_client(5)
+        self.gdi.CreateCompatibleBitmap.assert_not_called()
+        self.gdi.SelectObject.assert_not_called()
+        self.user.PrintWindow.assert_not_called()
+        self.gdi.DeleteObject.assert_not_called()
+        self.gdi.DeleteDC.assert_not_called()
+        self.user.ReleaseDC.assert_called_once_with(5, self.user.GetDC.return_value)
+
+    def test_failed_bitmap_releases_both_contexts(self):
+        self.gdi.CreateCompatibleBitmap.return_value = 0
+        with self.assertRaisesRegex(OSError, "CreateCompatibleBitmap failed"):
+            capture.capture_client(5)
+        self.gdi.SelectObject.assert_not_called()
+        self.user.PrintWindow.assert_not_called()
+        self.gdi.DeleteObject.assert_not_called()
+        self.gdi.DeleteDC.assert_called_once_with(self.gdi.CreateCompatibleDC.return_value)
+        self.user.ReleaseDC.assert_called_once_with(5, self.user.GetDC.return_value)
+
+    def test_failed_select_object_releases_bitmap_and_both_contexts(self):
+        self.gdi.SelectObject.return_value = 0
+        with self.assertRaisesRegex(OSError, "SelectObject failed"):
+            capture.capture_client(5)
+        self.user.PrintWindow.assert_not_called()
+        self.gdi.SelectObject.assert_called_once_with(
+            self.gdi.CreateCompatibleDC.return_value, self.gdi.CreateCompatibleBitmap.return_value)
+        self.gdi.DeleteObject.assert_called_once_with(self.gdi.CreateCompatibleBitmap.return_value)
+        self.gdi.DeleteDC.assert_called_once_with(self.gdi.CreateCompatibleDC.return_value)
+        self.user.ReleaseDC.assert_called_once_with(5, self.user.GetDC.return_value)

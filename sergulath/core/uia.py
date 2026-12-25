@@ -346,6 +346,20 @@ def atspi_python() -> str:
                        "that has them")
 
 
+def _parse_helper_output(completed: subprocess.CompletedProcess[str], backend: str, *, tail: bool = False) -> dict:
+    out = completed.stdout.strip().splitlines()
+    if completed.returncode != 0 or not out:
+        error = (completed.stderr or "no output").strip()
+        return {"ok": False, "error": error[-500:] if tail else error[:500]}
+    try:
+        parsed = json.loads(out[-1])
+    except json.JSONDecodeError as e:
+        return {"ok": False, "error": f"{backend} returned invalid JSON: {e.msg}"}
+    if not isinstance(parsed, dict):
+        return {"ok": False, "error": f"{backend} returned unexpected JSON: {type(parsed).__name__}"}
+    return parsed
+
+
 def _run_atspi(request: dict, timeout: float) -> dict:
     env = {**os.environ, "SERGULATH_UIA": base64.b64encode(json.dumps(request, ensure_ascii=False).encode()).decode()}
     try:
@@ -353,10 +367,7 @@ def _run_atspi(request: dict, timeout: float) -> dict:
                                    encoding="utf-8", env=env, timeout=timeout)
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": f"AT-SPI did not answer within {timeout:.0f} s"}
-    out = completed.stdout.strip().splitlines()
-    if completed.returncode != 0 or not out:
-        return {"ok": False, "error": (completed.stderr or "no output").strip()[-500:]}
-    return json.loads(out[-1])
+    return _parse_helper_output(completed, "AT-SPI", tail=True)
 
 
 def top_windows(pid: int) -> list[dict]:
@@ -414,7 +425,4 @@ def press(pid: int, windows: str | list[dict], steps: list[Step]) -> dict:
         )
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": f"UI Automation did not answer within {timeout:.0f} s"}
-    out = completed.stdout.strip().splitlines()
-    if completed.returncode != 0 or not out:
-        return {"ok": False, "error": (completed.stderr or "no output").strip()[:500]}
-    return json.loads(out[-1])
+    return _parse_helper_output(completed, "UI Automation")

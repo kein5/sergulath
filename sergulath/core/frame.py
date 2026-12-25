@@ -17,6 +17,15 @@ from pathlib import Path
 from . import png
 
 
+def validate_ssh_name(option: str, value: str) -> str | None:
+    """Error message when an SSH --host or --user value is blank, starts with '-', or holds whitespace, '@' or control chars."""
+    if not value.strip():
+        return f"{option} requires a non-empty value"
+    if value.startswith("-") or any(c.isspace() or ord(c) < 0x20 or ord(c) == 0x7F or c == "@" for c in value):
+        return f"{option} must not start with '-' or contain whitespace, '@' or control characters"
+    return None
+
+
 @dataclass
 class Target:
     host: str = "10.35.78.1"  # the Frame on its USB Wi-Fi link
@@ -25,7 +34,7 @@ class Target:
 
     def ssh_base(self, program: str = "ssh") -> list[str]:
         return [program, "-i", str(self.key), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
-                "-o", "ConnectTimeout=8"]
+                "-o", "ConnectTimeout=8", "--"]
 
     @property
     def login(self) -> str:

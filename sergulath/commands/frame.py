@@ -142,8 +142,12 @@ def _note_left(folder: str, reason: str) -> None:
 
 
 def run(args) -> int:
-    if not args.host.strip():
-        output.note("--host requires a non-empty address")
+    for option, value in (("--host", args.host), ("--user", args.user)):
+        if error := frame.validate_ssh_name(option, value):
+            output.note(error)
+            return output.USAGE
+    if args.identity == "" or (os.name == "nt" and not args.identity.strip(" ")):
+        output.note("--identity requires a non-empty key file path")
         return output.USAGE
     if args.action == "worn":
         try:

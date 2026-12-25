@@ -100,11 +100,21 @@ def _read_image_data(openvr, overlay, handle, fallback_buffer=None) -> tuple[int
             raise ValueError(f"overlay image {width}x{height} ({needed} bytes) exceeds limit {_MAX_BYTES}")
         buf = (ctypes.c_uint8 * needed)()
         width, height = overlay.getOverlayImageData(handle, buf, needed)[:2]
-        return width, height, bytes(buf[: width * height * 4])
+        if width <= 0 or height <= 0:
+            return 0, 0, b""
+        actual = width * height * 4
+        if actual > len(buf):
+            raise ValueError(f"overlay image {width}x{height} ({actual} bytes) exceeds buffer {len(buf)}")
+        return width, height, bytes(buf[:actual])
 
     buf = fallback_buffer if fallback_buffer is not None else (ctypes.c_uint8 * _MAX_BYTES)()
     width, height = overlay.getOverlayImageData(handle, buf, len(buf))[:2]
-    return width, height, bytes(buf[: width * height * 4])
+    if width <= 0 or height <= 0:
+        return 0, 0, b""
+    actual = width * height * 4
+    if actual > len(buf):
+        raise ValueError(f"overlay image {width}x{height} ({actual} bytes) exceeds buffer {len(buf)}")
+    return width, height, bytes(buf[:actual])
 
 
 def capture(openvr, keys: list[str], out_dir: Path | None = None, retries: int = 5,

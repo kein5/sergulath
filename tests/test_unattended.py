@@ -84,6 +84,14 @@ class SettingsTest(unittest.TestCase):
             self.assertEqual((code, [json.loads(line) for line in out.splitlines()]),
                              (output.OK, [*wanted[:3], {"key": "steam.app.1.DominantHand", "value": None, "present": False}]), err)
 
+    def test_show_rejects_malformed_keys_before_reading_settings(self):
+        for bad in ("badkey", ".name", "section.", ""):
+            with self.subTest(bad=bad), mock.patch.object(settings, "read") as read:
+                code, out, err = _run(["settings", "show", bad])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("section.name", err)
+                read.assert_not_called()
+
 
 class SettingsSetCommandTest(unittest.TestCase):
     def _set(self, *pairs):

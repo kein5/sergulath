@@ -24,6 +24,7 @@ Neither includes screens a standalone headset draws itself, such as a Steam Fram
 from __future__ import annotations
 
 import math
+import re
 import time
 from pathlib import Path
 
@@ -32,6 +33,12 @@ from ..core import driver, headset_view, host, lock, placement, png, screenshots
 
 NAME = "view"
 HELP = "open the VR View, and save what the headset shows: the VR View (scene and overlays) or a screenshot"
+
+_BAD_SCREENSHOT_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
+
+
+def _valid_screenshot_name(name: str) -> bool:
+    return bool(name.strip()) and name not in (".", "..") and _BAD_SCREENSHOT_NAME.search(name) is None
 
 VR_VIEW_TITLES = ("VR View", "VRビュー")
 LABEL = "view"
@@ -235,6 +242,9 @@ def run(args) -> int:
         return output.USAGE
     if args.action == "screenshot" and (args.dir == "" or (host.WINDOWS and not args.dir.strip(" "))):
         output.note("--dir requires a non-empty folder")
+        return output.USAGE
+    if args.action == "screenshot" and not _valid_screenshot_name(args.name):
+        output.note("--name must be a single file name prefix without path separators or invalid characters")
         return output.USAGE
     if args.action == "save" and args.out == "":
         output.note("--out requires a non-empty path")

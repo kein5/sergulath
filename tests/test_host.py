@@ -352,5 +352,30 @@ class SuiteCountsOsUnsupportedApartTest(unittest.TestCase):
                 self.assertFalse(result.ok)
 
 
+class EndGroupWindowsTest(unittest.TestCase):
+    def test_windows_taskkill_uses_a_timeout_and_does_not_kill_directly_on_success(self):
+        proc = mock.Mock(pid=4321)
+        with mock.patch.object(host, "WINDOWS", True), mock.patch("subprocess.run") as run:
+            host.end_group(proc)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0], ["taskkill", "/F", "/T", "/PID", "4321"])
+        self.assertEqual(run.call_args.kwargs["timeout"], host.TASKKILL_TIMEOUT_S)
+        proc.kill.assert_not_called()
+
+    def test_windows_falls_back_to_proc_kill_when_taskkill_times_out_or_fails(self):
+        for err in (subprocess.TimeoutExpired(["taskkill"], 15), FileNotFoundError("no taskkill")):
+            with self.subTest(err=type(err).__name__):
+                proc = mock.Mock(pid=4321)
+                with mock.patch.object(host, "WINDOWS", True), mock.patch("subprocess.run", side_effect=err):
+                    host.end_group(proc)
+                proc.kill.assert_called_once_with()
+        proc = mock.Mock(pid=4321)
+        proc.kill.side_effect = OSError("already gone")
+        with mock.patch.object(host, "WINDOWS", True), \
+                mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired(["taskkill"], 15)):
+            host.end_group(proc)
+        proc.kill.assert_called_once_with()
+
+
 if __name__ == "__main__":
     unittest.main()

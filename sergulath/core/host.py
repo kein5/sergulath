@@ -251,12 +251,16 @@ def maps_file(pid: int, path: Path) -> bool:
         return False
 
 
+TASKKILL_TIMEOUT_S = 15
+
+
 def end(names: list[str], force: bool = False, with_children: bool = False) -> None:
     """Ask processes to end by name (Windows: taskkill; Linux: SIGTERM, or SIGKILL with force)."""
     if WINDOWS:
         for name in names:
             subprocess.run(["taskkill", *(["/F"] if force else []), *(["/T"] if with_children else []), "/IM", name],
-                           capture_output=True, timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                           capture_output=True, timeout=TASKKILL_TIMEOUT_S,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return
     wanted = {normalize(n) for n in names}
     targets = [pid for name, pid in _proc_table() if name in wanted]
@@ -284,8 +288,12 @@ def end_group(proc: subprocess.Popen, force: bool = False) -> None:
     """End a program started by `spawn` with everything it started (Windows: taskkill /T; Linux:
     its process group, which its helpers share unless they made sessions of their own)."""
     if WINDOWS:
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
-                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True,
+                           timeout=TASKKILL_TIMEOUT_S, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (subprocess.TimeoutExpired, OSError):
+            with suppress(OSError):
+                proc.kill()
         return
     try:
         os.killpg(proc.pid, signal.SIGKILL if force else signal.SIGTERM)

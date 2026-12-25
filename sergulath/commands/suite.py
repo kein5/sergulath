@@ -26,13 +26,16 @@ suites are in suites/.
 from __future__ import annotations
 
 import argparse
+import io
 import re
 from collections.abc import Iterator
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from .. import output
 from ..core import host
 from ..core import suite as core
+from . import overlay as overlay_command
 from ._run import refusal
 
 NAME = "suite"
@@ -105,9 +108,24 @@ def _operation(argv: list[str]) -> tuple[str, str | None]:
     return command.NAME, action
 
 
+def _parse_inner(parser: argparse.ArgumentParser, argv: list[str]):
+    """Parsed args of the innermost `sergulath` command after any `--`, or None."""
+    if argv[0] != "sergulath":
+        return None
+    try:
+        with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            args = parser.parse_args(argv[1:])
+    except SystemExit:
+        return None
+    child = getattr(args, "during", None) or getattr(args, "command", None)
+    if child and isinstance(child, list):
+        return _parse_inner(parser, child)
+    return args
+
+
 def refused(suite: core.Suite, cases: list[core.PlannedCase]) -> Iterator[tuple[str, list[str], str]]:
-    """(where, command, why) for each `sergulath` command to be run that its parser refuses: a mistake in the file,
-    unless a step expects that exit code."""
+    """(where, command, why) for each `sergulath` command to be run that its parser or profile refuses: a mistake
+    in the file, unless a step expects that exit code."""
     from .. import cli  # it imports the commands
 
     parser = cli.build_parser()
@@ -121,6 +139,9 @@ def refused(suite: core.Suite, cases: list[core.PlannedCase]) -> Iterator[tuple[
     for where, argv in commands:
         if why := refusal(parser, argv):
             yield where, argv, why
+        elif (inner := _parse_inner(parser, argv)) and (inner.command, getattr(inner, "action", None)) == ("overlay", "press"):
+            if why := overlay_command.press_refusal(inner):
+                yield where, argv, why
 
 
 def _one_line(text: str) -> str:

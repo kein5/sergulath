@@ -124,10 +124,19 @@ def capture_client(hwnd: int) -> tuple[int, int, bytes]:
     if width <= 0 or height <= 0:
         raise OSError(0, "the window has no client area (minimized?)")
     window_dc = user32.GetDC(hwnd)
-    memory_dc = gdi32.CreateCompatibleDC(window_dc)
-    bitmap = gdi32.CreateCompatibleBitmap(window_dc, width, height)
-    old = gdi32.SelectObject(memory_dc, bitmap)
+    if not window_dc:
+        raise OSError(ctypes.get_last_error(), "GetDC failed")
+    memory_dc = bitmap = old = None
     try:
+        memory_dc = gdi32.CreateCompatibleDC(window_dc)
+        if not memory_dc:
+            raise OSError(ctypes.get_last_error(), "CreateCompatibleDC failed")
+        bitmap = gdi32.CreateCompatibleBitmap(window_dc, width, height)
+        if not bitmap:
+            raise OSError(ctypes.get_last_error(), "CreateCompatibleBitmap failed")
+        old = gdi32.SelectObject(memory_dc, bitmap)
+        if not old:
+            raise OSError(ctypes.get_last_error(), "SelectObject failed")
         if not user32.PrintWindow(hwnd, memory_dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT):
             raise OSError(ctypes.get_last_error(), "PrintWindow failed")
         header = _BitmapInfoHeader(ctypes.sizeof(_BitmapInfoHeader), width, -height, 1, 32, 0, 0, 0, 0, 0, 0)
@@ -135,9 +144,12 @@ def capture_client(hwnd: int) -> tuple[int, int, bytes]:
         if not gdi32.GetDIBits(memory_dc, bitmap, 0, height, bgra, ctypes.byref(header), 0):
             raise OSError(ctypes.get_last_error(), "GetDIBits failed")
     finally:
-        gdi32.SelectObject(memory_dc, old)
-        gdi32.DeleteObject(bitmap)
-        gdi32.DeleteDC(memory_dc)
+        if old:
+            gdi32.SelectObject(memory_dc, old)
+        if bitmap:
+            gdi32.DeleteObject(bitmap)
+        if memory_dc:
+            gdi32.DeleteDC(memory_dc)
         user32.ReleaseDC(hwnd, window_dc)
     data = bytearray(bgra)
     data[0::4], data[2::4] = data[2::4], data[0::4]  # BGRA -> RGBA

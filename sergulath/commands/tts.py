@@ -127,7 +127,7 @@ def run(args) -> int:
     if not 0 <= args.port <= 65535:
         output.note("--port must be between 0 and 65535")
         return output.USAGE
-    if args.wav == "":
+    if args.wav == "" or (host.WINDOWS and args.wav and not args.wav.strip(" ")):
         output.note("--wav requires a non-empty path")
         return output.USAGE
     if not args.wav and (not math.isfinite(args.seconds) or args.seconds < 0 or args.seconds > MAX_SECONDS):

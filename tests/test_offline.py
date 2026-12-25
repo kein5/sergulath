@@ -213,6 +213,47 @@ class ProfileTest(unittest.TestCase):
             files.return_value.joinpath.assert_called_with("ASTAROT.toml")
             with self.assertRaises(profiles.UnknownProfile):
                 profiles.load("../ASTAROT")
+            files.return_value.joinpath.reset_mock()
+            with self.assertRaises(profiles.UnknownProfile):
+                profiles.load("ASTAROT\x00")
+            files.return_value.joinpath.assert_not_called()
+
+    def test_invalid_path_names_raise_unknown_profile(self):
+        import contextlib
+        import errno
+        import io
+        from pathlib import Path
+        from sergulath import cli, output
+
+        for name in ("astarot\x00", "bad\x00path", "a" * 500):
+            with self.subTest(name=name[:20]), self.assertRaises(profiles.UnknownProfile):
+                profiles.load(name)
+
+        original = Path.stat
+        for err_no, name in ((errno.ENAMETOOLONG, "too-long-name"), (errno.EINVAL, "bad<name>")):
+            def fail_stat(path, *args, _err=err_no, _name=name, **kwargs):
+                if path == Path(_name):
+                    raise OSError(_err, "invalid path")
+                return original(path, *args, **kwargs)
+
+            with self.subTest(errno=err_no), mock.patch.object(Path, "stat", fail_stat):
+                with self.assertRaises(profiles.UnknownProfile):
+                    profiles.load(name)
+
+        def denied_stat(path, *args, **kwargs):
+            if path == Path("unreadable"):
+                raise PermissionError(errno.EACCES, "denied")
+            return original(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "stat", denied_stat):
+            with self.assertRaises(PermissionError):
+                profiles.load("unreadable")
+
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["profiles", "check", "--profile", "astarot\x00", "--for", "overlay"])
+        self.assertEqual(code, output.USAGE)
+        self.assertIn("unknown profile or file", err.getvalue())
 
     def test_only_normal_overlay_keys_are_required(self):
         items = requirements({"overlays": {"KEY": "main"}, "app": False}, "overlay")

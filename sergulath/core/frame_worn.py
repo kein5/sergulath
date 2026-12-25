@@ -106,6 +106,11 @@ def restore(target: frame.Target, path: Path) -> Result:
         if set(before) != set(WORN):
             raise ValueError("other keys")
         change = [[s, k, v["stored_value"] if v["stored"] else None] for (s, k), v in before.items()]
+        for option, key in (("--host", "host"), ("--user", "user")):
+            if not isinstance(record[key], str):
+                raise TypeError(f"{key} must be a string")
+            if error := frame.validate_ssh_name(option, record[key]):
+                raise ValueError(error)
         target = replace(target, host=record["host"], user=record["user"])
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise RuntimeError(f"not a `frame worn` snapshot: {path} ({e})") from e

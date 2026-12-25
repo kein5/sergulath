@@ -141,12 +141,36 @@ class FrameTransferTest(unittest.TestCase):
 
     def test_cli_rejects_a_blank_host_before_ssh(self):
         self.remote.return_value = _ok()
-        for host in ("", "  ", "\t"):
+        for host in ("", "  ", "\t", "-oProxyCommand=id", "bad host", "u@h", "h\nx"):
             with self.subTest(host=host):
                 self.remote.reset_mock()
-                code, out, err = _run(["frame", "--host", host, "overlays"])
+                code, out, err = _run(["frame", f"--host={host}", "overlays"])
                 self.assertEqual((code, out, self.remote.call_count), (output.USAGE, "", 0))
                 self.assertIn("--host", err)
+
+    def test_cli_rejects_invalid_user_identity_and_watch_frame_host_before_ssh(self):
+        self.remote.return_value = _ok()
+        for user in ("", "  ", "-oProxyCommand=id", "bad user", "u@h"):
+            with self.subTest(user=user):
+                self.remote.reset_mock()
+                code, out, err = _run(["frame", f"--user={user}", "overlays"])
+                self.assertEqual((code, out, self.remote.call_count), (output.USAGE, "", 0))
+                self.assertIn("--user", err)
+        identities = ("", "   ") if os.name == "nt" else ("",)
+        for identity in identities:
+            with self.subTest(identity=identity):
+                self.remote.reset_mock()
+                code, out, err = _run(["frame", f"--identity={identity}", "overlays"])
+                self.assertEqual((code, out, self.remote.call_count), (output.USAGE, "", 0))
+                self.assertIn("--identity", err)
+        for bad_host in ("-oProxyCommand=id", "bad host", "u@h"):
+            with self.subTest(watch_host=bad_host):
+                self.remote.reset_mock()
+                code, out, err = _run(["watch", "--frame", f"--frame-host={bad_host}", "--count", "1"])
+                self.assertEqual((code, out, self.remote.call_count), (output.USAGE, "", 0))
+                self.assertIn("--frame-host", err)
+        self.assertEqual(self.target.ssh_base()[-1], "--")
+        self.assertEqual(self.target.ssh_base("scp")[-1], "--")
 
     def test_cli_preserves_probe_errors_and_their_exit_codes(self):
         for status, record in [(3, {"init_error": 101}), (4, {"interface_error": 105})]:

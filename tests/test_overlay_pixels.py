@@ -381,6 +381,59 @@ class SaveVerdictTest(unittest.TestCase):
         self.assertEqual((code, record["rendered"]), (4, True))
         self.assertEqual(record["view"], {"file": None, "error": "the VR View window is not open"})
 
+    def test_growing_overlay_between_probe_and_read_retries_and_saves(self):
+        class GrowingOverlay:
+            def __init__(self):
+                self.reads = 0
+                self.function_table = self
+
+            def findOverlay(self, key):
+                return 1
+
+            def isOverlayVisible(self, h):
+                return True
+
+            def getOverlayAlpha(self, h):
+                return 1.0
+
+            def getOverlayWidthInMeters(self, h):
+                return 1.0
+
+            def getOverlayImageData(self, handle, buf, size, pw=None, ph=None):
+                if pw is not None:
+                    pw._obj.value, ph._obj.value = (1, 1) if self.reads == 0 else (2, 2)
+                    return 22
+                self.reads += 1
+                if self.reads == 1:
+                    return 2, 2  # grew beyond the 4-byte probed buffer
+                for i in range(16):
+                    buf[i] = 255
+                return 2, 2
+
+        ov = GrowingOverlay()
+        vr = mock.Mock()
+        vr.IVROverlay.return_value = ov
+        vr.VROverlayError_ArrayTooSmall = 22
+        vr.VRSystem.return_value.getTrackedDeviceActivityLevel.return_value = 1
+        vr.k_unTrackedDeviceIndex_Hmd = 0
+
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(overlay.time, "sleep"):
+            state = overlay.capture(vr, ["K"], Path(root))[0]
+        self.assertEqual(ov.reads, 2)
+        self.assertEqual((state.width_px, state.height_px, state.drawn_px), (2, 2, 4))
+        self.assertIsNotNone(state.image)
+        self.assertFalse(state.write_failed)
+        self.assertEqual(state.error, "")
+
+        # Fallback path (no raw function_table): oversized dimensions raise instead of returning truncated bytes.
+        class OversizedFallback:
+            def getOverlayImageData(self, handle, buf, size):
+                return 10, 10  # 400 bytes > 4-byte buffer
+
+        small_buf = (overlay.ctypes.c_uint8 * 4)()
+        with self.assertRaisesRegex(ValueError, "exceeds buffer"):
+            overlay._read_image_data(vr, OversizedFallback(), 1, fallback_buffer=small_buf)
+
 
 if __name__ == "__main__":
     unittest.main()

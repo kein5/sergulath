@@ -618,6 +618,61 @@ class BackendTest(unittest.TestCase):
             stream.close.assert_called_once_with()
             pa.terminate.assert_called_once_with()
 
+    def test_wasapi_stops_and_closes_stream_when_during_or_sleep_fails(self):
+        device = audio.Device(1, "Cable", "output", 1, 1000)
+
+        # Case 1: during() fails after start_stream() -> stop_stream, close, terminate all run in order.
+        with self.subTest("during_fails"), mock.patch.object(audio.host, "WINDOWS", True), \
+                mock.patch.object(audio, "_pyaudio") as api:
+            events = []
+            pa = api.return_value.PyAudio.return_value
+            stream = pa.open.return_value
+            stream.start_stream.side_effect = lambda: events.append("start")
+            stream.stop_stream.side_effect = lambda: events.append("stop")
+            stream.close.side_effect = lambda: events.append("close")
+            pa.terminate.side_effect = lambda: events.append("terminate")
+
+            with self.assertRaisesRegex(RuntimeError, "boom"):
+                audio.check(device, 0.02, during=mock.Mock(side_effect=RuntimeError("boom")))
+            self.assertEqual(events, ["start", "stop", "close", "terminate"])
+
+        # Case 2: start_stream() fails -> close and terminate run, stop_stream is not called.
+        with self.subTest("start_fails"), mock.patch.object(audio.host, "WINDOWS", True), \
+                mock.patch.object(audio, "_pyaudio") as api:
+            pa = api.return_value.PyAudio.return_value
+            stream = pa.open.return_value
+            stream.start_stream.side_effect = OSError("cannot start")
+
+            with self.assertRaisesRegex(OSError, "cannot start"):
+                audio.check(device, 0.02)
+            stream.stop_stream.assert_not_called()
+            stream.close.assert_called_once_with()
+            pa.terminate.assert_called_once_with()
+
+        # Case 3: stop_stream() fails -> close and terminate still run.
+        with self.subTest("stop_fails"), mock.patch.object(audio.host, "WINDOWS", True), \
+                mock.patch.object(audio, "_pyaudio") as api, mock.patch.object(audio, "time"):
+            pa = api.return_value.PyAudio.return_value
+            stream = pa.open.return_value
+            stream.stop_stream.side_effect = OSError("cannot stop")
+
+            with self.assertRaisesRegex(OSError, "cannot stop"):
+                audio.check(device, 0.02)
+            stream.close.assert_called_once_with()
+            pa.terminate.assert_called_once_with()
+
+        # Case 4: close() fails -> terminate still runs.
+        with self.subTest("close_fails"), mock.patch.object(audio.host, "WINDOWS", True), \
+                mock.patch.object(audio, "_pyaudio") as api, mock.patch.object(audio, "time"):
+            pa = api.return_value.PyAudio.return_value
+            stream = pa.open.return_value
+            stream.close.side_effect = OSError("cannot close")
+
+            with self.assertRaisesRegex(OSError, "cannot close"):
+                audio.check(device, 0.02)
+            stream.stop_stream.assert_called_once_with()
+            pa.terminate.assert_called_once_with()
+
 
 if __name__ == "__main__":
     unittest.main()

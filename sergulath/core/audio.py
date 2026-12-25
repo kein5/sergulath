@@ -310,14 +310,23 @@ def check(device: Device, seconds: float, threshold_dbfs: float = -50.0, min_act
     pa = pyaudio.PyAudio()
     chunks: list[bytes] = []
     try:
-        stream = pa.open(format=pyaudio.paInt16, channels=device.channels, rate=device.rate, input=True,
-                         input_device_index=device.index, frames_per_buffer=device.rate // 50,
-                         stream_callback=lambda data, *_: (chunks.append(data), (None, pyaudio.paContinue))[1])
-        stream.start_stream()
-        total = _run_during(seconds, during)
-        time.sleep(seconds)
-        stream.stop_stream()
-        stream.close()
+        stream = None
+        started = False
+        try:
+            stream = pa.open(format=pyaudio.paInt16, channels=device.channels, rate=device.rate, input=True,
+                             input_device_index=device.index, frames_per_buffer=device.rate // 50,
+                             stream_callback=lambda data, *_: (chunks.append(data), (None, pyaudio.paContinue))[1])
+            stream.start_stream()
+            started = True
+            total = _run_during(seconds, during)
+            time.sleep(seconds)
+        finally:
+            if stream is not None:
+                try:
+                    if started:
+                        stream.stop_stream()
+                finally:
+                    stream.close()
     finally:
         pa.terminate()
     return level_of(device, b"".join(chunks), total, threshold_dbfs, min_active_ms, save)

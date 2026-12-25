@@ -94,7 +94,12 @@ def emit(record: dict[str, Any], text: str, fmt: str, stream=None, *, ensure_asc
 def note(message: str) -> None:
     if sys.stderr is None:  # closed by `2>&-`, or pythonw
         return
+    line = f"sergulath: {message}\n"
     try:
-        sys.stderr.write(f"sergulath: {message}\n")
+        try:
+            sys.stderr.write(line)
+        except UnicodeEncodeError as e:
+            encoding = getattr(sys.stderr, "encoding", None) or e.encoding
+            sys.stderr.write(line.encode(encoding, "backslashreplace").decode(encoding))
     except OSError:
         _drop(sys.stderr)

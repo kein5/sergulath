@@ -171,6 +171,33 @@ class FrameWornTest(unittest.TestCase):
         self.assertEqual((headset.hosts, self.pending()), ([], []))
         self.assertEqual(_run(["frame", "worn", "on", "--timeout", "10"])[0], output.OK)
 
+    def test_restore_rejects_invalid_host_or_user_in_snapshot_before_ssh(self):
+        headset = self.use(Headset())
+        snap_dir = Path("records/frame")
+        snap_dir.mkdir(parents=True, exist_ok=True)
+        for label, host_val, user_val in (
+            ("leading_dash_host", "-oProxyCommand=id", "steamos"),
+            ("at_in_user", "10.0.0.1", "user@evil"),
+            ("blank_host", "   ", "steamos"),
+            ("control_in_user", "10.0.0.1", "steamos\n"),
+            ("non_string_host", 123, "steamos"),
+            ("non_string_user", "10.0.0.1", None),
+        ):
+            with self.subTest(label=label):
+                snap = snap_dir / f"20261225T000000_{label}-worn.json"
+                snap.write_text(json.dumps({
+                    "host": host_val, "user": user_val, "taken": "2026-12-25T00:00:00+0000",
+                    "before": [{"section": "power", "key": "turnOffScreensTimeout", "value": 5.0,
+                                "stored": False, "stored_value": None}],
+                }), encoding="utf-8")
+                try:
+                    with self.assertRaisesRegex(RuntimeError, r"not a `frame worn` snapshot"):
+                        frame_worn.restore(frame.Target("10.0.0.1", "steamos"), snap)
+                    self.assertEqual(headset.hosts, [])
+                    self.assertTrue(snap.exists())
+                finally:
+                    snap.unlink(missing_ok=True)
+
 
 if __name__ == "__main__":
     unittest.main()

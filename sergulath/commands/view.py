@@ -38,7 +38,9 @@ _BAD_SCREENSHOT_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 
 
 def _valid_screenshot_name(name: str) -> bool:
-    return bool(name.strip()) and name not in (".", "..") and _BAD_SCREENSHOT_NAME.search(name) is None
+    return (bool(name.strip()) and name not in (".", "..")
+            and _BAD_SCREENSHOT_NAME.search(name) is None
+            and png._WINDOWS_RESERVED.match(name) is None)
 
 VR_VIEW_TITLES = ("VR View", "VRビュー")
 LABEL = "view"

@@ -266,6 +266,13 @@ class ViewScreenshotTest(unittest.TestCase):
                     client.assert_not_called()
                     take.assert_not_called()
 
+    def test_windows_space_only_save_out_is_refused_before_capture(self):
+        with mock.patch.object(host, "WINDOWS", True), mock.patch.object(window_capture, "require_supported") as req:
+            code, out, err = _run(["view", "save", "--out", "   "])
+        self.assertEqual((code, out), (output.USAGE, ""), err)
+        self.assertIn("--out", err)
+        req.assert_not_called()
+
     def shoot(self, *writes, before=()):
         """Run the command in a folder that holds `before`, with a SteamVR that writes `writes`. Return the exit code, the
         reported file names and stderr."""

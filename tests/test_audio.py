@@ -192,6 +192,11 @@ class FakeTtsTest(unittest.TestCase):
         code, out, err = _run(["tts", "serve", "--wav", "", "--duration", "0.1"])
         self.assertEqual((code, out), (output.USAGE, ""), err)
         self.assertIn("--wav", err)
+        with mock.patch.object(tts.host, "WINDOWS", True), mock.patch.object(tts, "read_wav") as read:
+            code, out, err = _run(["tts", "serve", "--wav", "   ", "--duration", "0.1"])
+        self.assertEqual((code, out), (output.USAGE, ""), err)
+        self.assertIn("--wav", err)
+        read.assert_not_called()
 
     def test_nonfinite_or_negative_tone_seconds_are_rejected(self):
         for seconds in ("nan", "inf", "-inf", "-1", "-0.01"):
@@ -298,6 +303,13 @@ class AudioLevelTest(unittest.TestCase):
         self.assertIs(audio.find("CABLE", found=found), self.device)
         with self.assertRaisesRegex(ValueError, "several devices"):
             audio.find("cab", found=found)
+
+    def test_windows_space_only_save_path_is_refused_before_finding_device(self):
+        with mock.patch.object(audio.host, "WINDOWS", True), mock.patch.object(audio, "find") as find:
+            code, out, err = _run(["audio", "check", "--device", "Cable", "--save", "   "])
+        self.assertEqual((code, out), (output.USAGE, ""), err)
+        self.assertIn("--save", err)
+        find.assert_not_called()
 
     def test_a_name_that_fits_several_recording_devices_picks_none(self):
         """The first one listed is not the microphone the user agreed to."""

@@ -365,6 +365,48 @@ class ChaperoneSnapshotTest(unittest.TestCase):
         self.assertEqual(code, output.NOT_MET)
         self.assertIn("nothing to restore", err)
 
+    def test_same_second_snapshots_and_universe_snapshots_do_not_overwrite(self):
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            chap_file = root / "chaperone_info.vrchap"
+            chap_file.write_text('{"universes": []}\n', encoding="utf-8")
+            snap_dir = root / "snaps"
+            uni_dir = root / "uni"
+            fixed_ns = 1_798_160_400_123_456_789
+            counter = [1000]
+
+            def decreasing_uuid():
+                counter[0] -= 1
+                return SimpleNamespace(hex=f"{counter[0]:032x}")
+
+            with mock.patch.dict(os.environ, SERGULATH_STATE_DIR=str(root / "state")), \
+                    mock.patch.object(chaperone, "read", return_value=chaperone.State("ok", (2.0, 2.0))), \
+                    mock.patch.object(chaperone, "export_live", return_value="{}"), \
+                    mock.patch.object(chaperone.time, "time_ns", return_value=fixed_ns), \
+                    mock.patch.object(chaperone.uuid, "uuid4", side_effect=decreasing_uuid):
+                s1 = chaperone.snapshot(SimpleNamespace(), path=chap_file, snapshot_dir=snap_dir)
+                chap_file.write_text('{"universes": [{"universeID": "9"}]}\n', encoding="utf-8")
+                s2 = chaperone.snapshot(SimpleNamespace(), path=chap_file, snapshot_dir=snap_dir)
+                self.assertNotEqual(s1, s2)
+                self.assertLess(s1.name, s2.name)
+                self.assertEqual(chaperone.pending(snap_dir), [s1, s2])
+                self.assertEqual(chaperone.load_snapshot(s1)["content"], '{"universes": []}\n')
+                self.assertEqual(chaperone.load_snapshot(s2)["content"], '{"universes": [{"universeID": "9"}]}\n')
+                r1 = chaperone.mark_restored(s1)
+                r2 = chaperone.mark_restored(s2)
+                self.assertNotEqual(r1, r2)
+                self.assertTrue(r1.is_file() and r2.is_file())
+
+                u1 = chaperone.ensure_universe("2", path=chap_file, snapshot_dir=uni_dir, label="hmd")
+                u2 = chaperone.ensure_universe("2", path=chap_file, snapshot_dir=uni_dir, label="hmd")
+                self.assertNotEqual(u1, u2)
+                self.assertLess(u1.name, u2.name)
+                self.assertEqual(chaperone.universe_pending(uni_dir, label="hmd"), [u1, u2])
+                self.assertTrue(chaperone.load_universe(u1)["added"])
+                self.assertFalse(chaperone.load_universe(u2)["added"])
+
 
 if __name__ == "__main__":
     unittest.main()

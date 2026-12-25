@@ -13,6 +13,7 @@ from __future__ import annotations
 import ctypes
 import json
 import time
+import uuid
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -99,13 +100,24 @@ def walls(openvr, width: float, depth: float, height: float = WALL_HEIGHT):
     return quads
 
 
+def _snapshot_path(snapshot_dir: Path, label: str = "") -> Path:
+    """Unique, chronologically sorted snapshot path matching `settings.apply`."""
+    stamp = time.time_ns()
+    prefix = time.strftime("%Y%m%dT%H%M%S", time.localtime(stamp // 10**9))
+    tick = f"{prefix}_{stamp % 10**9:09d}_"
+    prior = (p.name[len(tick):].partition("_")[0] for p in snapshot_dir.glob(f"{tick}*"))
+    sequence = 1 + max((int(n) for n in prior if len(n) == 10 and n.isascii() and n.isdigit()), default=0)
+    name = f"{tick}{sequence:010d}_{uuid.uuid4().hex}"
+    return snapshot_dir / (name + (f"-{label}" if label else "") + ".json")
+
+
 def snapshot(openvr, path: Path | None = None, snapshot_dir: Path | None = None) -> Path:
     """Keep the chaperone file as it is now (None when absent) and the live chaperone's export.
     The lease names it before it is there, like a settings snapshot, and until `chaperone restore`."""
     path = path or chaperone_file()
     snapshot_dir = snapshot_dir or SNAPSHOTS
     snapshot_dir.mkdir(parents=True, exist_ok=True)
-    out = snapshot_dir / (time.strftime("%Y%m%dT%H%M%S") + ".json")
+    out = _snapshot_path(snapshot_dir)
     record = {"taken": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "file": str(path),
               "content": path.read_text(encoding="utf-8") if path.is_file() else None,
               "state": read(openvr).to_dict(), "live": export_live(openvr)}
@@ -271,7 +283,7 @@ def ensure_universe(universe_id: str = NULL_UNIVERSE, path: Path | None = None, 
     existed = path.is_file()
     data = read_file(path)
     before = next((u for u in data.get("universes", []) if str(u.get("universeID")) == universe_id), None)
-    out = snapshot_dir / (time.strftime("%Y%m%dT%H%M%S") + (f"-{label}" if label else "") + ".json")
+    out = _snapshot_path(snapshot_dir, label)
     _write_file(out, {"taken": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "file": str(path), "file_existed": existed,
                       "universe": universe_id, "before": before, "added": before is None})
     if before is None:

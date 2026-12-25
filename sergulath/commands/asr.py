@@ -51,6 +51,12 @@ def run(args) -> int:
     if not args.model.strip():
         output.note("--model must not be empty")
         return output.USAGE
+    if any(not text.strip() for text in (args.text or ())):
+        output.note("--text must not be empty")
+        return output.USAGE
+    if any(not speaker.strip() for speaker in (args.speaker or ())):
+        output.note("--speaker must not be empty")
+        return output.USAGE
     script = Script(
         texts=args.text or ["今日はいい天気ですね。", "このあと一緒にワールドを回りましょう。"],
         speakers=[] if args.no_diarization else (args.speaker or ["A", "B"]),

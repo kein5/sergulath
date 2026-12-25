@@ -537,6 +537,7 @@ class BackendTest(unittest.TestCase):
                 with mock.patch.object(audio, "_pulse_tool", return_value="parec"), \
                         mock.patch.object(audio.host, "WINDOWS", False), mock.patch.object(audio.host, "LINUX", True), \
                         mock.patch.object(audio, "LATE_S", 5.0), mock.patch.object(subprocess, "Popen", return_value=proc), \
+                        mock.patch.object(audio.time, "monotonic", return_value=10.0), \
                         self.assertRaisesRegex(RuntimeError, r"cable\.monitor stopped after 0\.019 of 0\.02 s" + reason):
                     audio.check(device, 0.02, during=during)
                 during.assert_called_once_with()

@@ -104,3 +104,34 @@ class PressTest(unittest.TestCase):
         self.assertIn("do not have input", result.error)
         self.driver.send.assert_called_once_with("connect right")
         self.driver.click.assert_not_called()
+
+    def test_missing_expected_overlay_does_not_connect_or_move_controller(self):
+        self.overlay.findOverlay.side_effect = lambda k: 1 if k == "key" else (_ for _ in ()).throw(LookupError("UnknownOverlay"))
+        for kwargs in ({"expect_visible": "MISSING"}, {"expect_hidden": "MISSING"}):
+            with self.subTest(**kwargs):
+                result = press.press(self.vr, "key", 0, 0, **kwargs)
+                self.assertIn("expected overlay", result.error)
+                self.assertIn("not found", result.error)
+                self.assertFalse(result.pressed)
+        self.driver.send.assert_not_called()
+        self.driver.set_pose.assert_not_called()
+        self.driver.click.assert_not_called()
+
+    def test_target_disappearing_during_hover_stops_without_clicking(self):
+        self.overlay.findOverlay.side_effect = [1, LookupError("UnknownOverlay")]
+        result = press.press(self.vr, "key", 0, 0)
+        self.assertIn("not fully visible", result.error)
+        self.assertFalse(result.pressed)
+        self.driver.click.assert_not_called()
+
+    def test_expect_visible_succeeds_when_panel_appears_after_click(self):
+        self.overlay.findOverlay.side_effect = lambda k: 1 if k == "key" else 2
+        panel_states = iter([False, False, True])
+        self.overlay.isOverlayVisible.side_effect = lambda h: True if h == 1 else next(panel_states)
+        self.driver.click.return_value = 0.0
+        press.time.monotonic.return_value = 0.5
+        result = press.press(self.vr, "key", 0, 1, expect_visible="PANEL")
+        self.assertEqual(result.error, "")
+        self.assertTrue(result.pressed)
+        self.assertFalse(result.before_visible)
+        self.assertTrue(result.after_visible)

@@ -146,10 +146,16 @@ def _linux_name(proc: Path) -> str | None:
         return None
 
 
+def _stat_fields(path: Path) -> list[bytes]:
+    """Fields after the parenthesized command name in Linux /proc/PID/stat, or [] if malformed."""
+    _, sep, after = path.read_bytes().rpartition(b")")
+    return after.split() if sep else []
+
+
 def linux_process_state(proc: Path) -> tuple[str | None, str | None]:
     """State and start ticks from /proc/PID/stat (fields 3 and 22)."""
     try:
-        fields = (proc / "stat").read_bytes().rpartition(b")")[2].split()
+        fields = _stat_fields(proc / "stat")
     except OSError:
         return None, None
     state = fields[0].decode("ascii", "replace") if fields else None
@@ -198,11 +204,9 @@ def parent_map(root: Path = Path("/proc")) -> dict[int, int]:
         if not entry.name.isdigit():
             continue
         try:
-            stat = (Path(entry.path) / "stat").read_text(encoding="utf-8", errors="replace")
+            rest = _stat_fields(Path(entry.path) / "stat")
         except OSError:
             continue
-        # The second field is the name in parentheses and may hold spaces: split after its last ')'.
-        rest = stat[stat.rfind(")") + 2:].split()
         if len(rest) > 1 and rest[1].isdigit():
             parents[int(entry.name)] = int(rest[1])
     return parents
@@ -392,14 +396,13 @@ def _end_overdue(process: subprocess.Popen) -> None:
         _signal(_running_in(group, dict.fromkeys([*started, *tree(process.pid, parent_map())])), signal.SIGKILL)
 
 
-def _running_in(group: int, pids) -> list[int]:
+def _running_in(group: int, pids, root: Path = Path("/proc")) -> list[int]:
     """Those of these Linux processes that run (are no zombies) and belong to this process group."""
     found = []
     for pid in pids:
         with suppress(OSError):
-            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
-            state, _parent, its_group = stat[stat.rfind(")") + 2:].split()[:3]
-            if state not in "ZX" and int(its_group) == group:
+            fields = _stat_fields(root / str(pid) / "stat")
+            if len(fields) >= 3 and fields[0] not in (b"Z", b"X", b"x") and fields[2].isdigit() and int(fields[2]) == group:
                 found.append(pid)
     return found
 

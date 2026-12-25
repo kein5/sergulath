@@ -266,6 +266,21 @@ class ViewScreenshotTest(unittest.TestCase):
                     client.assert_not_called()
                     take.assert_not_called()
 
+    def test_windows_reserved_device_names_are_refused_before_connecting(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name in ("CON", "con", "NUL.", "aux .shot", "COM1.", "LPT9."):
+                with self.subTest(name=name), \
+                        mock.patch.object(steamvr, "background_client") as client, \
+                        mock.patch.object(screenshots, "take_stereo") as take:
+                    code, out, err = _run(["view", "screenshot", "--dir", root, "--name", name])
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("--name", err)
+                    client.assert_not_called()
+                    take.assert_not_called()
+        for allowed in ("console", "null_shot", "COM10"):
+            with self.subTest(allowed=allowed):
+                self.assertTrue(view._valid_screenshot_name(allowed))
+
     def test_windows_space_only_save_out_is_refused_before_capture(self):
         with mock.patch.object(host, "WINDOWS", True), mock.patch.object(window_capture, "require_supported") as req:
             code, out, err = _run(["view", "save", "--out", "   "])

@@ -673,6 +673,10 @@ class CommandsTest(unittest.TestCase):
             self.assertEqual(a.read_text(encoding="utf-8"), "AAA")
             self.assertEqual(b.read_text(encoding="utf-8"), "BBB")
             self.assertEqual(list(root.glob("*.sergulath-tmp")), [])
+            with mock.patch.object(Path, "replace", side_effect=PermissionError("locked")):
+                with self.assertRaisesRegex(RuntimeError, "cannot write"):
+                    driver.replace_file(a, "CCC")
+            self.assertEqual(list(root.glob("*.sergulath-tmp")), [])
 
 
 if __name__ == "__main__":

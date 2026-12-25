@@ -78,9 +78,11 @@ def load_with_source(name: str) -> tuple[dict, tuple[Path, os.stat_result] | Non
     def regular_file(path: Path) -> bool:
         try:
             return stat.S_ISREG(path.stat().st_mode)
+        except ValueError:
+            return False
         except OSError as e:
-            # Missing paths and symlink loops cannot select a file. Keep real I/O errors.
-            if e.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EBADF):
+            # Missing paths, invalid names and symlink loops cannot select a file. Keep real I/O errors.
+            if e.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EBADF, errno.ENAMETOOLONG, errno.EINVAL):
                 return False
             raise
 
@@ -91,7 +93,7 @@ def load_with_source(name: str) -> tuple[dict, tuple[Path, os.stat_result] | Non
     def bundled():
         # Only a single resource name may fall back to the package. Direct lookup
         # preserves the store's case rules and requires no directory listing.
-        if name in ("", ".", "..") or any(c in name for c in ("/", "\\", ":")):
+        if name in ("", ".", "..") or any(c in name for c in ("/", "\\", ":", "\x00")):
             return None
         resource = resources.files(__package__).joinpath(f"{name}.toml")
         found = regular_file(resource) if isinstance(resource, Path) else resource.is_file()

@@ -80,8 +80,10 @@ def overlay_states(target: Target, keys: list[str], save_to: Path | None,
         if made.returncode:
             raise RuntimeError(f"ssh failed: {made.stderr.strip()}")
         remote_dir = made.stdout.strip()
+    keys_env = (f"SERGULATH_KEYS_JSON={shlex.quote(json.dumps(keys))}" if any("," in k for k in keys)
+                else f"SERGULATH_KEYS={shlex.quote(','.join(keys))}")
     env_parts = [
-        f"SERGULATH_KEYS={shlex.quote(','.join(keys))}",
+        keys_env,
         f"SERGULATH_SAVE_DIR={shlex.quote(remote_dir)}",
     ]
     env_parts += openvr_env()

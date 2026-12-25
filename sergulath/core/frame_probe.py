@@ -14,7 +14,9 @@ import sys
 import zlib
 
 LIB = os.environ.get("SERGULATH_OPENVR_LIB", "/opt/steamvr/bin/linuxarm64/libopenvr_api.so")
-KEYS = [k for k in os.environ.get("SERGULATH_KEYS", "").split(",") if k]
+KEYS = (json.loads(os.environ["SERGULATH_KEYS_JSON"])
+        if "SERGULATH_KEYS_JSON" in os.environ
+        else [k for k in os.environ.get("SERGULATH_KEYS", "").split(",") if k])
 SAVE_DIR = os.environ.get("SERGULATH_SAVE_DIR", "")
 IVROVERLAY = b"FnTable:IVROverlay_028"
 # Slots in the IVROverlay_028 function table (pyopenvr 2.12 order).

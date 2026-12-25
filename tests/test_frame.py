@@ -72,6 +72,21 @@ class FrameOverlayStatesEnvTest(unittest.TestCase):
         self.assertIn("LD_LIBRARY_PATH='/opt/my steamvr'", remote_cmd)
         self.assertIn("SERGULATH_KEYS='key with space'", remote_cmd)
 
+    def test_encodes_keys_as_json_when_a_key_contains_a_comma(self):
+        captured: list[list[str]] = []
+
+        def fake_run(args, stdin=None, timeout=90):
+            captured.append(args)
+            return _ok('{"key": "a,b", "found": true, "visible": false, "alpha": 1.0, "image_error": 0, "width": 0, "height": 0, "drawn_px": 0}\n')
+
+        with mock.patch.object(frame, "_run", side_effect=fake_run):
+            records = frame.overlay_states(frame.Target(), ["a,b", "c"], None)
+
+        remote_cmd = captured[0][-1]
+        self.assertIn("SERGULATH_KEYS_JSON=", remote_cmd)
+        self.assertNotIn("SERGULATH_KEYS=", remote_cmd)
+        self.assertEqual(records[0]["key"], "a,b")
+
 
 class FrameTransferTest(unittest.TestCase):
     def setUp(self):

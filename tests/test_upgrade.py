@@ -772,6 +772,26 @@ class UpgradeCommandTest(unittest.TestCase):
         self.assertEqual(code, output.OK)
         self.assertTrue(json.loads(out)["newer"])
 
+    def test_check_channel_validates_manifest_structure_and_null_fields(self):
+        url = "https://example.invalid/beta.json"
+        for label, payload, pattern in (
+            ("non-dict manifest", ["0.7.0"], "not a JSON object"),
+            ("null version", {"version": None}, "has no version"),
+            ("int version", {"version": 7}, "has no version"),
+            ("non-dict platforms", {"version": "0.7.0", "platforms": ["windows-x86_64"]}, "invalid platforms"),
+            ("non-dict platform entry", {"version": "0.7.0", "platforms": {"windows-x86_64": "https://example.invalid/a.exe"}},
+             "invalid platform entry"),
+        ):
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(ValueError, pattern):
+                    upgrade.check_channel(url, "0.6.0", platform="windows-x86_64", fetch=lambda _: payload)
+        status = upgrade.check_channel(
+            url, "0.6.0", platform="windows-x86_64",
+            fetch=lambda _: {"version": "0.7.0", "pub_date": None, "notes": None,
+                             "platforms": {"windows-x86_64": {"url": None}}},
+        )
+        self.assertEqual((status.download_url, status.pub_date, status.notes), ("", "", ""))
+
     def test_what_is_not_a_version_is_a_usage_error_before_anything_is_asked_for(self):
         for action, option, value in (
             *((action, "--from-version", value) for action in ("channel", "check") for value in ("", " ", "0.6", "latest")),

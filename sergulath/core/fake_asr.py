@@ -142,6 +142,16 @@ def session_asked(message: dict) -> dict:
 
 # ---- the server -----------------------------------------------------------------------------------
 
+def _finish_send(conn: socket.socket) -> None:
+    """Signal EOF after a final 431 or WS 1009 response and briefly drain unread bytes so Windows does not RST."""
+    with suppress(OSError):
+        conn.shutdown(socket.SHUT_WR)
+        conn.settimeout(0.2)
+        drained = 0
+        while drained < MAX_HEADER_BYTES and (chunk := conn.recv(4096)):
+            drained += len(chunk)
+
+
 class FakeSpeechServer:
     def __init__(self, script: Script, host: str = "127.0.0.1", port: int = 0, log=None):
         self.script = script
@@ -184,12 +194,14 @@ class FakeSpeechServer:
                     self.log(f"refused a request: headers exceed {MAX_HEADER_BYTES} bytes")
                     conn.sendall(b"HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Length: 0\r\n"
                                  b"Connection: close\r\n\r\n")
+                    _finish_send(conn)
                     return
             header_bytes = head.split(b"\r\n\r\n", 1)[0]
             if len(header_bytes) > MAX_HEADER_BYTES:
                 self.log(f"refused a request: headers exceed {MAX_HEADER_BYTES} bytes")
                 conn.sendall(b"HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Length: 0\r\n"
                              b"Connection: close\r\n\r\n")
+                _finish_send(conn)
                 return
             text = header_bytes.decode("latin-1")
             line = text.split("\r\n", 1)[0]
@@ -285,6 +297,7 @@ class FakeSpeechServer:
             self.log(f"closed session: {e}")
             with suppress(OSError), lock:
                 conn.sendall(frame(struct.pack(">H", 1009), 0x8))  # 1009: Message Too Big (RFC 6455)
+            _finish_send(conn)
         except (OSError, ConnectionError):
             pass
         finally:

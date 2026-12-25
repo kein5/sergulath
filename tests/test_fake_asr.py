@@ -210,10 +210,14 @@ class ClientMessageTest(unittest.TestCase):
                         head += sock.recv(1)
                     self.assertEqual(read_server_frame(sock)["type"], "session.created")
                     sock.sendall(wire)
-                    b0, b1 = sock.recv(2)
-                    self.assertEqual(b0 & 0x0F, 0x8)
-                    n = b1 & 0x7F
-                    self.assertEqual(struct.unpack(">H", sock.recv(n)[:2])[0], 1009)
+                    raw = b""
+                    while len(raw) < 4:
+                        chunk = sock.recv(4 - len(raw))
+                        self.assertTrue(chunk, "closed before sending WebSocket close frame")
+                        raw += chunk
+                    self.assertEqual(raw[0] & 0x0F, 0x8)
+                    self.assertEqual(raw[1] & 0x7F, 2)
+                    self.assertEqual(struct.unpack(">H", raw[2:4])[0], 1009)
                 self.assertTrue(any(expected in entry for entry in log), log)
             # At the exact limit, a message still goes through.
             prefix = b'{"type":"input_audio_buffer.append","audio":"'

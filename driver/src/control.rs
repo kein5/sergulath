@@ -202,6 +202,13 @@ mod tests {
         assert_eq!(p, [0.1, 1.2, -0.3]);
         assert_eq!(q, [1.0, 0.0, 0.0, 0.0]);
         assert!(parse("pose right 0 0 0 0 0 0 0").unwrap_err().contains("no length"));
+        assert!(parse("pose right 0 0 0 1e-7 0 0 0").unwrap_err().contains("no length"));
+        let Ok(Command::Pose(Hand::Left, _, q_big)) = parse("pose left 0 0 0 1e200 0 0 0") else { panic!() };
+        assert_eq!(q_big, [1.0, 0.0, 0.0, 0.0]);
+        let Ok(Command::Pose(Hand::Left, _, q_huge)) = parse("pose left 0 0 0 1e308 1e308 1e308 1e308") else { panic!() };
+        assert_eq!(q_huge, [0.5, 0.5, 0.5, 0.5]);
+        let Ok(Command::Pose(Hand::Left, _, q_small)) = parse("pose left 0 0 0 6e-7 6e-7 6e-7 6e-7") else { panic!() };
+        assert!(q_small.iter().all(|v| (*v - 0.5).abs() < 1e-12), "{q_small:?}");
         assert!(parse("button left thumb 1").unwrap_err().contains("unknown button"));
         assert!(parse("connect middle").unwrap_err().contains("unknown hand"));
         assert!(parse("jump").is_err());

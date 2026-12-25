@@ -133,8 +133,8 @@ def run(args) -> int:
     if not math.isfinite(args.interval) or args.interval < 0:
         output.note("--interval must be finite and non-negative")
         return output.USAGE
-    if args.frame and not args.frame_host.strip():
-        output.note("--frame-host requires a non-empty address")
+    if args.frame and (error := frame.validate_ssh_name("--frame-host", args.frame_host)):
+        output.note(error)
         return output.USAGE
     if args.csv == "" or (host.WINDOWS and args.csv and not args.csv.strip(" ")):
         output.note("--csv requires a non-empty path")

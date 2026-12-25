@@ -13,6 +13,8 @@ def _chunk(kind: bytes, data: bytes) -> bytes:
 
 
 def encode_rgba(width: int, height: int, rgba: bytes) -> bytes:
+    if width <= 0 or height <= 0 or width > 0x7FFFFFFF or height > 0x7FFFFFFF:
+        raise ValueError(f"PNG dimensions must be between 1 and {0x7FFFFFFF}, got {width}x{height}")
     if len(rgba) != width * height * 4:
         raise ValueError(f"expected {width * height * 4} bytes for {width}x{height} RGBA, got {len(rgba)}")
     stride = width * 4

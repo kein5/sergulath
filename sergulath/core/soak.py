@@ -324,10 +324,15 @@ class CsvRecord(watch.CsvRecord):
 def planned_samples(duration_s: float, interval_s: float) -> int:
     """Number of samples `interval_s` apart that cover `duration_s`, from t=0 to t=duration or, when
     that is not a whole number of intervals, to the end of the interval it falls in."""
+    if not math.isfinite(duration_s) or not math.isfinite(interval_s) or interval_s <= 0:
+        raise ValueError("duration must be finite and interval must be finite and greater than 0")
     if duration_s <= 0:
         return 1
+    ratio = duration_s / interval_s
+    if not math.isfinite(ratio):
+        raise ValueError("--duration / --interval is too large")
     # The margin keeps 2.7 / 0.3, which divides to 9.000000000000002, at 9 intervals.
-    return max(2, math.ceil(duration_s / interval_s - 1e-9) + 1)
+    return max(2, math.ceil(ratio - 1e-9) + 1)
 
 
 def run_soak(

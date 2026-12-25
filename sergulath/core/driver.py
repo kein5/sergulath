@@ -23,6 +23,7 @@ import stat
 import subprocess
 import threading
 import time
+import uuid
 from contextlib import suppress
 from pathlib import Path
 
@@ -215,7 +216,7 @@ def replace_file(path: Path, text: str) -> None:
     """Write a file of SteamVR's, or a snapshot, in one go: when that fails, the file is as it was and nothing is
     left beside it. A link stays a link, and the permissions stay."""
     real = path.resolve() if path.is_symlink() else path
-    temporary = real.with_suffix(".sergulath-tmp")
+    temporary = real.with_name(f".{real.name}.{os.getpid()}.{uuid.uuid4().hex}.sergulath-tmp")
     try:
         temporary.write_text(text, encoding="utf-8")
         if not host.WINDOWS:  # there it is only "read-only"

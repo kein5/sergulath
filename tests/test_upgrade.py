@@ -130,13 +130,28 @@ class PackageUpdateTest(unittest.TestCase):
             self.assertFalse((install / ".upd").exists())
 
     def test_zip_slip_is_rejected(self):
+        import stat
+
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
-            bad = root / "bad.zip"
-            with zipfile.ZipFile(bad, "w") as zf:
-                zf.writestr("../escape.txt", b"nope")
-            with self.assertRaises(ValueError):
-                upgrade.extract_zip_safe(bad, root / "out")
+            for label, name, is_link in (
+                ("posix traversal", "../escape.txt", False),
+                ("windows backslash traversal", r"..\escape.txt", False),
+                ("nested backslash traversal", r"a\..\..\escape.txt", False),
+                ("windows drive-relative", "C:escape.txt", False),
+                ("windows rooted backslash", r"\escape.txt", False),
+                ("unix symlink", "link.txt", True),
+            ):
+                with self.subTest(label=label):
+                    bad = root / f"{label.replace(' ', '_')}.zip"
+                    out = root / f"out_{label.replace(' ', '_')}"
+                    with zipfile.ZipFile(bad, "w") as zf:
+                        info = zipfile.ZipInfo(name)
+                        if is_link:
+                            info.external_attr = (stat.S_IFLNK | 0o777) << 16
+                        zf.writestr(info, b"nope")
+                    with self.assertRaises(ValueError):
+                        upgrade.extract_zip_safe(bad, out)
 
     def test_local_dir_update_ignores_source_user_data(self):
         with tempfile.TemporaryDirectory() as root:

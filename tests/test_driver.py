@@ -637,6 +637,43 @@ class CommandsTest(unittest.TestCase):
         client.assert_called_once()
         self.assertEqual((pressed.call_args.kwargs["hold_s"], pressed.call_args.kwargs["hover_s"]), (0.001, 0))
 
+    def test_replace_file_uses_unique_temporary_names_for_concurrent_writes(self):
+        import threading
+
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            a, b = root / "state.json", root / "state.txt"
+            seen, errors = [], []
+            barrier = threading.Barrier(2, timeout=2.0)
+            orig_write = Path.write_text
+
+            def tracked(path, *args, **kwargs):
+                seen.append(path.name)
+                try:
+                    barrier.wait()
+                except threading.BrokenBarrierError:
+                    pass
+                return orig_write(path, *args, **kwargs)
+
+            def worker(path, content):
+                try:
+                    driver.replace_file(path, content)
+                except Exception as exc:
+                    errors.append(exc)
+
+            with mock.patch.object(Path, "write_text", tracked):
+                threads = [threading.Thread(target=worker, args=(a, "AAA")),
+                           threading.Thread(target=worker, args=(b, "BBB"))]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join()
+            self.assertEqual(errors, [])
+            self.assertEqual(len(set(seen)), 2)
+            self.assertEqual(a.read_text(encoding="utf-8"), "AAA")
+            self.assertEqual(b.read_text(encoding="utf-8"), "BBB")
+            self.assertEqual(list(root.glob("*.sergulath-tmp")), [])
+
 
 if __name__ == "__main__":
     unittest.main()

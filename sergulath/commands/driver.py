@@ -91,6 +91,12 @@ def _status_text(record: dict) -> str:
 
 def run(args) -> int:
     if args.action == "build":
+        if not args.cargo.strip():
+            output.note("--cargo must not be blank")
+            return output.USAGE
+        if args.toolchain is not None and not args.toolchain.strip():
+            output.note("--toolchain must not be blank")
+            return output.USAGE
         if args.target_dir == "" or (host.WINDOWS and args.target_dir and not args.target_dir.strip(" ")):
             output.note("--target-dir must not be empty")
             return output.USAGE

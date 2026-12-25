@@ -864,6 +864,17 @@ class ExitCodeTest(unittest.TestCase):
                 self.assertEqual(csv.read_text(), "previous recording")
                 client.assert_not_called()
 
+    def test_driver_build_rejects_blank_cargo_and_toolchain(self):
+        from sergulath.core import driver
+
+        for option, value in (("--toolchain", ""), ("--toolchain", "   "), ("--cargo", ""), ("--cargo", "   ")):
+            with self.subTest(option=option, value=value), \
+                    mock.patch.object(driver, "build", side_effect=AssertionError("should not build")) as build:
+                code, out, err = _run(["driver", "build", option, value])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn(option, err)
+                build.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

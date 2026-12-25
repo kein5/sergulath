@@ -246,7 +246,7 @@ def run(args) -> int:
     if args.action == "screenshot" and not _valid_screenshot_name(args.name):
         output.note("--name must be a single file name prefix without path separators or invalid characters")
         return output.USAGE
-    if args.action == "save" and args.out == "":
+    if args.action == "save" and (args.out == "" or (host.WINDOWS and not args.out.strip(" "))):
         output.note("--out requires a non-empty path")
         return output.USAGE
     if args.action != "screenshot":  # before anything changes: open restarts SteamVR, then looks for the window

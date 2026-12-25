@@ -36,7 +36,7 @@ import math
 from pathlib import Path
 
 from .. import output
-from ..core import audio
+from ..core import audio, host
 from ._run import cannot_start
 
 NAME = "audio"
@@ -79,7 +79,7 @@ def run(args) -> int:
         output.note(f"--seconds {args.seconds:g} is shorter than the {args.min_active} ms that count as sound "
                     "(--min-active): listen longer, or give a command after --")
         return output.USAGE
-    if args.save == "":
+    if args.save == "" or (host.WINDOWS and args.save and not args.save.strip(" ")):
         output.note("--save requires a non-empty path")
         return output.USAGE
     if args.during and (why := cannot_start(args.during)):
@@ -96,8 +96,6 @@ def run(args) -> int:
     during = None
     if args.during:
         import sys
-
-        from ..core import host
 
         command = [sys.executable, "-m", "sergulath", *args.during[1:]] if args.during[0] == "sergulath" else args.during
 

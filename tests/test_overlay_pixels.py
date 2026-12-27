@@ -268,6 +268,20 @@ class SaveVerdictTest(unittest.TestCase):
             with self.subTest(argv=argv, save=save, changes=changes):
                 self.assertEqual(self._with_profile(argv, save, **changes), (0, "", AMBER_RGBA if save else None))
 
+    def test_invalid_overlay_entries_are_rejected_offline_and_before_steamvr(self):
+        for section, options in (("overlays", []), ("legacy_overlays", ["--legacy"])):
+            for key, description in ((" ", "blank"), ("KEY\0other", "truncated"), ("KEY", 7), ("KEY", "")):
+                profile = {**self.PROFILE, section: {key: description}}
+                with self.subTest(section=section, key=key, description=description), \
+                        mock.patch.object(profiles, "load", return_value=profile), \
+                        mock.patch.object(steamvr, "background_client") as client, \
+                        contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                    code = cli.main(["profiles", "check", "--profile", "sample", "--for", "overlay"])
+                    self.assertEqual(code, output.NOT_MET)
+                    self.assertIn(f"invalid: {section}.", out.getvalue())
+                    self.assertEqual(cli.main(["overlay", *options]), output.USAGE)
+                    client.assert_not_called()
+
     def test_a_blank_key_is_refused_before_steamvr(self):
         for keys in (["--key", ""], ["--key="], ["--key", " "], ["--key", "ASTAROT0", "--key", ""]):
             with self.subTest(keys=keys), mock.patch.object(steamvr, "background_client") as client, \

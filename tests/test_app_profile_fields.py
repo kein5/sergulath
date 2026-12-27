@@ -47,6 +47,22 @@ class AppProfileFieldsTest(unittest.TestCase):
         self.profile.write_text(text, encoding="utf-8")
         return _run([command[0], "--profile", str(self.profile), *command[1:]])
 
+    def test_window_check_needs_no_caption_labels_and_never_controls_the_app(self):
+        command = ["profiles", "check", "--for", "app-window"]
+        for fields, problem in (
+                (PROCESS + TITLE, None),
+                (PROCESS, "missing: app.main_window_title"),
+                (TITLE, "missing: app.process"),
+                (PROCESS + TITLE + '[app.other_windows]\nsettings = ["Settings", "Preferences"]', None),
+                (PROCESS + TITLE + '[app.other_windows]\nsettings = [""]', "invalid: app.other_windows.settings")):
+            with self.subTest(fields=fields):
+                self.profile.write_text("[app]\n" + fields, encoding="utf-8")
+                code, out, err = _run([*command, "--profile", str(self.profile)])
+                self.assertEqual(code, output.NOT_MET if problem else output.OK, err)
+                if problem:
+                    self.assertIn(problem, out)
+                self.assertEqual(self.acted.mock_calls, [])
+
     def test_an_unusable_field_stops_the_command_before_it_acts(self):
         every = (STOP, SOAK, PRESS, TYPE, HOME, START, END)
         window = (PRESS, TYPE, HOME, START, END)

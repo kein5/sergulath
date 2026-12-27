@@ -1308,6 +1308,30 @@ steps = [{run = ["other", "private"]}]
                 self.assertEqual(_run(command)[0], output.OK)
 
 
+class TrimaselOverlaySuiteTest(unittest.TestCase):
+    def test_registration_is_read_only_and_independent_of_visibility(self):
+        path = Path("suites/trimasel-overlays.toml")
+        code, out, err = _run(["suite", "plan", "--cases", str(path), "--require-profile", "--format", "json"])
+        self.assertEqual(code, output.OK, err)
+        self.assertEqual(json.loads(out.splitlines()[-1])["planned"], 6)
+        loaded = suite.load(path)
+        self.assertFalse(loaded.setup or loaded.teardown or loaded.reset or loaded.phases)
+        expected = {"keyboard", "launcher", "pointer.left", "pointer.right", "beam.left", "beam.right"}
+        self.assertCountEqual([c.steps[0].json["key"] for c in loaded.cases],
+                              ["trimasel." + part for part in expected])
+        for case in loaded.cases:
+            step, = case.steps
+            key = step.json["key"]
+            self.assertEqual(step.run, ["sergulath", "overlay", "--profile", "trimasel",
+                                        "--key", key, "--format", "json"])
+            for actual, found, ok in ((key, True, True), (key, False, False), ("unrelated", True, False)):
+                with self.subTest(key=key, actual=actual, found=found):
+                    row = json.dumps({"key": actual, "found": found, "visible": False})
+                    done = subprocess.CompletedProcess(step.run, 0, row, "")
+                    with mock.patch.object(host, "run_within", return_value=done):
+                        self.assertEqual(suite.run_step(step).ok, ok)
+
+
 class BundledAstarotSuiteTest(unittest.TestCase):
     def test_astarot_e2e_suite_loads_all_26_cases(self):
         loaded = suite.load(Path("suites/astarot-e2e.toml"))

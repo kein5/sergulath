@@ -124,26 +124,31 @@ def _summary(args) -> int:
     return output.OK if result.hmd_samples else output.NOT_MET
 
 
+def input_refusal(args) -> str:
+    """Check live sampling options without loading a profile or connecting to devices."""
+    if args.action == "summary":
+        return ""
+    if args.count < 1:
+        return "--count must be 1 or more"
+    if not math.isfinite(args.interval) or args.interval < 0:
+        return "--interval must be finite and non-negative"
+    if args.frame and (error := frame.validate_ssh_name("--frame-host", args.frame_host)):
+        return error
+    if args.csv == "" or (host.WINDOWS and args.csv and not args.csv.strip(" ")):
+        return "--csv requires a non-empty path"
+    if args.overlay and any(not key.strip() for key in args.overlay):
+        return "--overlay requires a non-empty key"
+    return ""
+
+
 def run(args) -> int:
     if args.action == "summary":
         return _summary(args)
-    if args.count < 1:
-        output.note("--count must be 1 or more")
-        return output.USAGE
-    if not math.isfinite(args.interval) or args.interval < 0:
-        output.note("--interval must be finite and non-negative")
-        return output.USAGE
-    if args.frame and (error := frame.validate_ssh_name("--frame-host", args.frame_host)):
-        output.note(error)
-        return output.USAGE
-    if args.csv == "" or (host.WINDOWS and args.csv and not args.csv.strip(" ")):
-        output.note("--csv requires a non-empty path")
+    if why := input_refusal(args):
+        output.note(why)
         return output.USAGE
     source = None
     keys = args.overlay
-    if keys and any(not key.strip() for key in keys):
-        output.note("--overlay requires a non-empty key")
-        return output.USAGE
     if args.profile is not None:
         profile, source = profiles.load_with_source(args.profile)
         overlays = profile.get("overlays", {})

@@ -38,6 +38,7 @@ from ..core import suite as core
 from . import app as app_command
 from . import overlay as overlay_command
 from . import soak as soak_command
+from . import watch as watch_command
 from ._run import refusal
 
 NAME = "suite"
@@ -130,6 +131,10 @@ def _parse_inner(parser: argparse.ArgumentParser, argv: list[str]):
 MISSING_PROFILE = "specify --profile explicitly instead of defaulting to ASTAROT"
 
 
+INPUT_CHECKS = {"app": app_command.input_refusal, "soak": soak_command.input_refusal,
+                "watch": watch_command.input_refusal}
+
+
 def refused(suite: core.Suite, cases: list[core.PlannedCase], *, require_profile=False) -> Iterator[tuple[str, list[str], str]]:
     """(where, command, why) for each `sergulath` command to be run that its parser or profile refuses: a mistake
     in the file, unless a step expects that exit code. Explicit profile checks still apply to such steps."""
@@ -156,11 +161,8 @@ def refused(suite: core.Suite, cases: list[core.PlannedCase], *, require_profile
             continue
         if getattr(inner, "profile", None) is implicit:
             yield where, argv, MISSING_PROFILE
-        elif not expects_usage and inner.command == "soak":
-            if why := soak_command.input_refusal(inner):
-                yield where, argv, why
-        elif not expects_usage and inner.command == "app":
-            if why := app_command.input_refusal(inner):
+        elif not expects_usage and inner.tool in INPUT_CHECKS:
+            if why := INPUT_CHECKS[inner.tool](inner):
                 yield where, argv, why
         elif not expects_usage and (inner.command, getattr(inner, "action", None)) == ("overlay", "press"):
             if why := overlay_command.press_refusal(inner):

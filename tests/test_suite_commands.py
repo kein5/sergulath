@@ -119,6 +119,30 @@ class RefusedCommandTest(unittest.TestCase):
                 self.assertNotIn("bad case file", err)
                 self.assertTrue(self.changed.exists())
 
+    def test_watch_checks_sampling_options_before_setup_but_summary_reads_a_file(self):
+        watch = ["sergulath", "watch", "--profile", str(self.root / "future.toml"), "--overlay", "PRIVATE"]
+        for options, reason in (
+                (["--count", "0"], "--count"),
+                (["--interval", "nan"], "--interval"),
+                (["--interval", "-1"], "--interval"),
+                (["--overlay", " "], "--overlay"),
+                (["--csv", ""], "--csv"),
+                (["--frame", "--frame-host", "bad host"], "--frame-host")):
+            with self.subTest(options=options):
+                text = case("A", step(watch + options))
+                for action in ("plan", "run"):
+                    code, out, err = self.suite(action, text)
+                    self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                    self.assertNotIn("PRIVATE", err)
+                    if action == "run":
+                        self.assertIn(reason, err)
+
+        text = case("A", step(watch + ["--interval", "0", "--count", "1"]),
+                    step(watch + ["--count", "0"], ", exit = [2]"),
+                    step(["sergulath", "watch", "--count", "0", "summary", "--input", "future.jsonl"]))
+        code, _, err = self.suite("plan", text, options=("--require-profile",))
+        self.assertEqual(code, output.OK, err)
+
     def test_soak_options_are_checked_before_setup_only_for_selected_steps(self):
         soak = ["sergulath", "soak", "--profile", str(self.root / "future.toml"), "--overlay", "PRIVATE"]
         for options, reason in (

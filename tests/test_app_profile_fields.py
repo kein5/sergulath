@@ -1,5 +1,6 @@
 """Commands that act on the app refuse a profile they cannot use before they end, start or press anything."""
 
+import json
 import os
 import tempfile
 import unittest
@@ -61,6 +62,22 @@ class AppProfileFieldsTest(unittest.TestCase):
                 self.assertEqual(code, output.NOT_MET if problem else output.OK, err)
                 if problem:
                     self.assertIn(problem, out)
+                self.assertEqual(self.acted.mock_calls, [])
+
+    def test_home_check_only_needs_labels_used_to_return_to_the_main_page(self):
+        command = ["profiles", "check", "--for", "app-home", "--lang", "en", "--format", "json"]
+        base = "[app]\n" + PROCESS + TITLE + labels("page", "details_prefix", "tab_one", "tab_multi", "sample_start")
+        for text, problem in ((base, None), (base + 'close_settings = ""\n', "ui.en.close_settings"),
+                              (base.replace('back = "back"\n', ''), "ui.en.back")):
+            with self.subTest(problem=problem):
+                self.profile.write_text(text, encoding="utf-8")
+                code, out, err = _run([*command, "--profile", str(self.profile)])
+                self.assertEqual(code, output.NOT_MET if problem else output.OK, err)
+                report = json.loads(out)
+                self.assertEqual(report["lang"], "en")
+                self.assertNotIn("line", report)
+                if problem:
+                    self.assertIn(problem, [i["path"] for i in report["items"] if i["status"] != "ok"])
                 self.assertEqual(self.acted.mock_calls, [])
 
     def test_an_unusable_field_stops_the_command_before_it_acts(self):

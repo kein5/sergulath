@@ -1,6 +1,6 @@
 # Diagnosing an interrupted SteamVR session
 
-Design for 0.4.0, decision set 403, question 7 (2026-12-19). The proposed
+Design for 0.4.0, decision set 403, question 7 (2026-12-19). The read-only command
 `sergulath lock diagnose` explains what remains and where the owner can undo it.
 It never performs recovery. The commands in the recovery tables already exist
 on develop at `25b72f7`.
@@ -54,9 +54,52 @@ is null when that cannot be read. It does not change the status. The text names
 `sergulath steamvr start` only when nothing must be undone or checked first,
 because SteamVR may have been stopped on purpose.
 
-The JSON object leaves out the `target` and `comparison` of a finding, the
-`owner` of a snapshot and the `reason` of a process. The rest of this page is
-still the plan.
+### Read the current JSON output
+
+Run `sergulath lock diagnose --format json` in the inspecting folder. It writes
+one JSON object on one line. This excerpt shows the fields needed to interpret
+a pending VR View change in another folder. The path is illustrative and the
+example is indented for readability.
+
+```json
+{
+  "status": "blocked",
+  "exit": 1,
+  "mine": false,
+  "pids": [],
+  "steamvr_running": true,
+  "findings": [
+    {
+      "kind": "view",
+      "state": "pending",
+      "keys": {"steamvr.showMirrorView": "after"},
+      "reason": null
+    }
+  ],
+  "next": {
+    "actor": "owner",
+    "reason": "pending_change",
+    "folder": "D:\\work\\comparison-video-vr",
+    "check": "sergulath lock diagnose",
+    "command": "sergulath view close",
+    "effect": "starts_or_restarts_steamvr"
+  }
+}
+```
+
+Here the server is running and no recorded process holds the lease, but the
+mirror setting still matches the value applied by the other session. Read
+`keys` as a mapping from setting names to comparisons. A null `keys` means
+the comparison was unavailable.
+
+Stop the inspecting job. Give the owner the folder and the check in `next`.
+The owner should recheck there and coordinate exclusive access before closing
+the view. Closing it can restart SteamVR. Never execute `next.command` blindly,
+and never interpret a missing command as permission to release a lease.
+
+The remaining sections describe the design. The proposed JSON below includes
+fields the CLI does not emit, including a separate `comparison` and `target`
+on findings, `owner` on snapshots and `reason` on process entries.
 
 ## What the next operator sees
 
@@ -86,6 +129,8 @@ not still exist. Never close it from the inspecting checkout.
 
 ## CLI contract
 
+This section describes the proposed contract.
+
 Add a sibling to `lock status`. Keep status, its filtered lease, `lease_id`,
 exit codes and release protocol unchanged. A new command can report an orphan
 with no effective lease and can decline to classify a damaged file. Keep it
@@ -94,8 +139,8 @@ or `--format json`. No prompts, cleanup flags, callbacks or interactive actions.
 
 Follow [output.py](../sergulath/output.py). Send data to stdout and diagnostics
 to stderr. Use one JSON Lines object for the entire observation so a consumer
-cannot mistake the first finding for the final decision. This is a proposed
-example with the same illustrative paths, condensed to one finding.
+cannot mistake the first finding for the final decision. The following proposal uses the same illustrative paths. For automation, use
+[the current output](#read-the-current-json-output) above.
 
 ```json
 {"status":"blocked","exit":1,"cwd":"D:/work/acceptance","state_dir":"D:/state","lease_file":"D:/state/steamvr-lease.json","owner":"D:/work/comparison-video-vr","mine":false,"command":"view open","since":"2026-12-12T12:00:00+0900","pids":[],"roots":["D:/work/acceptance","D:/work/comparison-video-vr"],"findings":[{"kind":"view","state":"pending","owner":"D:/work/comparison-video-vr","folder":"D:/work/comparison-video-vr","snapshot":"D:/work/comparison-video-vr/records/settings/20261212T120000-view.json","since":"2026-12-12T12:00:00+0900","target":"D:/config/steamvr.vrsettings","keys":["steamvr.showMirrorView"],"comparison":"after","reason":"foreign_hold"}],"next":{"actor":"owner","folder":"D:/work/comparison-video-vr","check":"sergulath lock diagnose","command":"sergulath view close","effect":"starts_or_restarts_steamvr"},"limits":["other_roots_unsearched","runtime_not_probed"]}

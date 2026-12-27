@@ -134,6 +134,21 @@ class DiagnoseTest(unittest.TestCase):
                 self.assertIn(str(self.a), text)
                 saved.unlink()
 
+    def test_documented_view_diagnosis_matches_the_cli_in_another_folder(self):
+        guide = Path(__file__).resolve().parents[1] / "docs" / "lease-diagnosis.md"
+        section = guide.read_text(encoding="utf-8").split("### Read the current JSON output", 1)[1]
+        example = json.loads(section.split("```json", 1)[1].split("```", 1)[0])
+        self.leave("view open")
+        record, _ = self.diagnose("blocked", output.NOT_MET)
+        self.assertEqual(record["next"]["folder"], str(self.a))
+        example["next"]["folder"] = str(self.a)
+        finding, = record["findings"]
+        expected, = example.pop("findings")
+        self.assertEqual({key: finding[key] for key in expected}, expected)
+        step = example.pop("next")
+        self.assertEqual({key: record["next"][key] for key in step}, step)
+        self.assertEqual({key: record[key] for key in example}, example)
+
     def test_changes_are_undone_newest_first(self):
         older = self.leave("settings set")
         newer = self.leave("view open")

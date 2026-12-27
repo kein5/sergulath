@@ -125,6 +125,16 @@ SteamVR にヘッドセットもコントローラーもない回も、`watch` �
 
 `--format json` では区間ごとに `invalid_pose` を 1 行ずつ出力します。終了コードが 1 の場合も、最後に `summary` を 1 行出力します。このとき `hmd_samples` は 0 ですが、`missing_hmd` や `frame_errors` が 1 以上になることがあります。終了コードは 0 が集計完了、1 が HMD 標本なし、2 が不正形式（途中で切れた JSON 行を含む）、4 がファイル障害です。
 
+保存済みの記録から OpenVR のオーバーレイを 1 つ調べるには、キーを正確に指定します。次の例では `watch --profile trimasel --format json` で保存した JSON Lines を読みます。
+
+```sh
+sergulath watch summary --input records/watch.jsonl --overlay-key trimasel.keyboard --format json
+```
+
+出力は `overlay_summary` の 1 行です。`samples` は指定したキーの標本番号を重複なく数えた値です。内訳は表示中の `visible`、登録済みで非表示の `hidden`、見つからなかった `not_found` です。表示の判定には OpenVR の表示フラグだけを使います。
+
+`missing` は 0 から記録全体の最大番号までのうち、このキーの行がない回数です。Frame の行は OpenVR の観測に含めません。同じ番号の行は時刻と登録状態と表示状態が一致する必要があります。検索エラーも `not_found` に含みます。観測が 1 件以上あれば終了コードは 0 です。観測がなければ 1 を返します。HMD の行は不要です。
+
 記録には部屋やデスクトップ、ファイルの名前が写ることがあります。`records/` は git の管理から外しています。
 
 ### 人が PC の前にいなくても字幕を確かめる

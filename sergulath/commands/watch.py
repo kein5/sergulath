@@ -14,6 +14,8 @@ launcher on the wrist ever attaches to the hand and fades in while the headset i
 `watch summary --input FILE` reads such a record again, saved with --format json, and lists the
 intervals in which the headset had no valid pose. It works offline. Exit 1 when the record has no
 headset sample, 2 when it is damaged.
+With --overlay-key KEY, count visible, hidden, not found and missing samples for that OpenVR
+key instead. Exit 1 when the recording has no sample for the key.
 """
 
 from __future__ import annotations
@@ -58,6 +60,7 @@ def add_arguments(parser) -> None:
     sub = parser.add_subparsers(dest="action")
     summary = sub.add_parser("summary", help="summarize saved watch JSON Lines offline")
     summary.add_argument("--input", required=True, type=_input_path, metavar="FILE", help="output of watch --format json")
+    summary.add_argument("--overlay-key", metavar="KEY", help="summarize one recorded OpenVR overlay instead of the headset")
     output.add_format(summary, default=argparse.SUPPRESS)
 
 
@@ -107,7 +110,16 @@ def _frame_part(target: frame.Target, sample: int, when: str, fmt: str) -> str:
 
 
 def _summary(args) -> int:
+    if args.overlay_key is not None and not args.overlay_key.strip():
+        output.note("--overlay-key requires a non-empty key")
+        return output.USAGE
     try:
+        if args.overlay_key is not None:
+            counts = watch_summary.summarize_overlay(args.input, args.overlay_key)
+            output.emit({"source": "overlay_summary", **asdict(counts)},
+                        f"overlay {counts.key!r} samples={counts.samples} visible={counts.visible} hidden={counts.hidden} "
+                        f"not found={counts.not_found} missing={counts.missing}", args.format)
+            return output.OK if counts.samples else output.NOT_MET
         result = watch_summary.summarize(args.input)
     except ValueError as e:
         output.note(f"{str(args.input)!r}: {e}")

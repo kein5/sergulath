@@ -125,6 +125,14 @@ The summary counts standby and Frame probe failures (SSH, initialization or inte
 
 With `--format json`, each run gets one `invalid_pose` row. A single `summary` row comes last, even when the exit code is 1. In that case, `hmd_samples` is 0, but `missing_hmd` and `frame_errors` can still be nonzero. Exit codes are 0 for success, 1 for no HMD samples, 2 for malformed input (including a truncated JSON line) and 4 for a file error.
 
+To inspect one OpenVR overlay offline, select its exact key. This example reads a JSON Lines recording made with `watch --profile trimasel --format json`.
+
+```sh
+sergulath watch summary --input records/watch.jsonl --overlay-key trimasel.keyboard --format json
+```
+
+The single `overlay_summary` row counts distinct sample numbers for that key (`samples`). Each is either `visible`, `hidden` (found but not visible) or `not_found`. Lookup errors also count as `not_found`. Visibility uses the OpenVR flag alone. `missing` counts numbers from zero through the last recorded sample with no row for this key. Frame rows do not supply OpenVR observations. Repeated rows must agree on time, found and visible. Exit 0 means at least one observation, even if the overlay was never found. Exit 1 means none. No headset row is needed.
+
 Records can show a room, a desktop or file names. Git ignores `records/`.
 
 ### Checking a caption without anyone at the PC

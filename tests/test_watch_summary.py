@@ -28,6 +28,31 @@ class WatchSummaryTest(unittest.TestCase):
         self.path = Path(folder.name) / "watch.jsonl"
         self.args = ["watch", "summary", "--input", str(self.path)]
 
+    def test_overlay_summary_counts_exact_keys_once_without_a_headset(self):
+        key = "panel.left"
+        shown = _row(3, "overlay", key=key, found=True, visible=True)
+        self.record(shown, _row(0, "overlay", key=key, found=True, visible=False), shown,
+                    _row(1, "overlay", key="panel", found=True, visible=True),
+                    _row(1, "frame", key=key, found=True, visible=True),
+                    _row(2, "overlay", key=key, found=False, visible=False), _row(4, "no_devices"))
+        code, out, err = _run(self.args + ["--overlay-key", key, "--format", "json"])
+        self.assertEqual((code, err), (output.OK, ""))
+        self.assertEqual(json.loads(out), dict(source="overlay_summary", key=key, samples=3,
+                                               visible=1, hidden=1, not_found=1, missing=2))
+        self.assertEqual(_run(self.args)[0], output.NOT_MET)
+        code, out, _ = _run(self.args + ["--overlay-key", "absent", "--format", "json"])
+        self.assertEqual((code, json.loads(out)["missing"]), (output.NOT_MET, 5))
+
+    def test_overlay_summary_rejects_ambiguous_samples_without_partial_output(self):
+        first = _row(0, "overlay", key="K", found=True, visible=True)
+        for change in ({"found": False}, {"visible": False}, {"found": 1}, {"time": "later"}):
+            with self.subTest(change=change):
+                self.record(first, {**first, **change})
+                code, out, err = _run(self.args + ["--overlay-key", "K"])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn("line 2", err)
+        self.assertEqual(_run(self.args + ["--overlay-key", " "])[0], output.USAGE)
+
     def test_all_valid_poses_succeed_without_invalid_runs(self):
         self.record(_hmd(0, valid=True), _hmd(1, valid=True))
         code, out, err = _run(self.args + ["--format", "json"])

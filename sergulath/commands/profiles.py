@@ -1,10 +1,11 @@
 """sergulath profiles: list bundled profiles or check one offline.
 
   profiles                          List the bundled profiles.
-  profiles check --profile NAME|FILE --for overlay|overlay-press|app-status|app-window|caption-sample|upgrade|logs
+  profiles check --profile NAME|FILE --for overlay|overlay-press|app-status|app-window|app-home|caption-sample|upgrade|logs
                                     Whether the profile has what that command reads on this
                                     system, and no key that SERGULATH does not know. For
-                                    caption-sample, --lang and --line choose the labels. Exit 1
+                                    app-home, --lang chooses the labels. For caption-sample,
+                                    use --lang and --line. Exit 1
                                     when something is missing, invalid or unknown.
 
 Neither starts SteamVR or the app. See docs/profiles.md.
@@ -28,7 +29,7 @@ def add_arguments(parser) -> None:
     inspect.add_argument("--profile", required=True, help="bundled name or TOML file path")
     inspect.add_argument("--for", dest="target", required=True, choices=check.TARGETS,
                          help="the command that will use the profile (app-window: app press/type, overlay-press: overlay press --button, logs: logs --source app)")
-    inspect.add_argument("--lang", default="ja", help="caption UI language (default ja)")
+    inspect.add_argument("--lang", default="ja", help="UI language for app-home or caption-sample (default ja)")
     inspect.add_argument("--line", choices=("one", "multi"), default="one", help="caption line (default one)")
     output.add_format(inspect, default=argparse.SUPPRESS)  # inherit the parent format
 
@@ -53,7 +54,10 @@ def _check(args) -> int:
     system = profiles.platform()
     record = {"profile": args.profile, "platform": system, "target": args.target, "items": items, "summary": counts}
     title = f"{_display(args.profile)} ({system}) for {args.target}"
-    if args.target == "caption-sample":
+    if args.target == "app-home":
+        record["lang"] = args.lang
+        title += f" ({_display(args.lang)})"
+    elif args.target == "caption-sample":
         record.update(lang=args.lang, line=args.line)
         title += f" ({_display(args.lang)}, {args.line})"
     lines = [title]

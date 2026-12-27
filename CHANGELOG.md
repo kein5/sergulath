@@ -9,6 +9,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 - `suite plan` and `suite run` accept `--require-profile` to catch commands that would silently default to ASTAROT before setup runs.
 - `profiles check --for logs` checks the app log path and optional fallback paths without opening any log files.
 - `profiles check --for app-window` checks the fields for `app press` and `app type` without requiring caption labels.
+- `profiles check --for app-home` checks the window and labels needed to return to the main page.
 - A starter suite for your own app, `examples/myapp-suite.toml`, to go with the starter profile. Its cases only read, and [docs/profiles.md](docs/profiles.md#write-a-suite-for-your-app) says how to use it.
 
 ### Changed

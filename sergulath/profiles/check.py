@@ -7,7 +7,9 @@ from pathlib import PurePosixPath, PureWindowsPath
 
 from ..core import app, upgrade
 
-TARGETS = ("overlay", "overlay-press", "app-status", "app-window", "caption-sample", "upgrade", "logs")
+TARGETS = ("overlay", "overlay-press", "app-status", "app-window", "app-home", "caption-sample", "upgrade", "logs")
+WINDOW_TARGETS = ("caption-sample", "app-window", "app-home")
+HOME_LABELS = ("sample_stop", "close_settings", "back", "open_settings")
 # What commands read from [app] to find the app's process, and to work in its windows.
 PROCESS_FIELDS = ("app.process", "app.legacy_process")
 WINDOW_FIELDS = (*PROCESS_FIELDS, "app.main_window_title", "app.other_windows", "app.exe", "app.legacy_exe")
@@ -199,14 +201,14 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
             strings(info["legacy_process"], "app.legacy_process")
         # Window actions need the executable only when the main window is hidden.
         if target != "upgrade" and app.given_executable() is None:
-            string(info, "exe", "app", optional=target in ("caption-sample", "app-window"))
+            string(info, "exe", "app", optional=target in WINDOW_TARGETS)
             if "legacy_exe" in info:
                 strings(info["legacy_exe"], "app.legacy_exe")
-        if target in ("caption-sample", "app-window", "upgrade"):
+        if target in WINDOW_TARGETS or target == "upgrade":
             string(info, "main_window_title", "app")
         if target == "upgrade":
             table(info, "check_settings", "app.check_settings", optional=True)
-        if target in ("caption-sample", "app-window"):
+        if target in WINDOW_TARGETS:
             windows = table(info, "other_windows", "app.other_windows", optional=True)
             for role, titles in (windows or {}).items():
                 if isinstance(titles, str):
@@ -214,14 +216,15 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
                 else:
                     strings(titles, f"app.other_windows.{role}")
 
-    if target == "caption-sample":
+    if target in ("caption-sample", "app-home"):
         ui = table(profile, "ui", "ui")
         prefix = f"ui.{lang}"
         labels = table(ui, lang, prefix) if ui is not None else None
         if labels is not None:
-            for key in ("open_settings", "page", "details_prefix", f"tab_{line}", "sample_start", "sample_stop", "back"):
-                string(labels, key, prefix)
-            string(labels, "close_settings", prefix, optional=True)
+            keys = HOME_LABELS if target == "app-home" else (
+                "open_settings", "page", "details_prefix", f"tab_{line}", "sample_start", "sample_stop", "back", "close_settings")
+            for key in keys:
+                string(labels, key, prefix, optional=key == "close_settings")
     return items
 
 

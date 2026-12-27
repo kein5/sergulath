@@ -24,7 +24,7 @@ from pathlib import Path
 from .. import output, profiles
 from ..core import app, host, overlay, png, steamvr, uia, window_capture
 from ..profiles import check
-from .app import HOME_LABELS, home_steps
+from .app import home_steps
 
 NAME = "caption"
 HELP = "send the app's sample caption, and check that the caption overlay renders"
@@ -52,7 +52,7 @@ def _sample(args, profile) -> int:
         output.note(f"the profile has no [ui.{args.lang}] labels")
         return output.USAGE
     reads = (("open_settings", "page", "details_prefix", f"tab_{args.line}", "sample_start", "sample_stop")
-             if args.state == "start" else HOME_LABELS)
+             if args.state == "start" else check.HOME_LABELS)
     problems = check.unusable(profile, "caption-sample", *check.WINDOW_FIELDS,
                               *(f"ui.{args.lang}.{label}" for label in reads), lang=args.lang, line=args.line)
     if problems:

@@ -86,9 +86,6 @@ def add_arguments(parser) -> None:
     output.add_format(typing)
 
 
-HOME_LABELS = ("sample_stop", "close_settings", "back", "open_settings")
-
-
 def home_steps(labels: dict, stop_timeout: float = 0.5) -> list:
     """Back to the main page from wherever a case stopped: every press is optional, then the main
     page's settings button must be there. A settings window (0.7.0-beta.3 and later) is closed;
@@ -112,7 +109,7 @@ def _fields(args) -> tuple[str, ...]:
     if args.action == "stop":
         return check.PROCESS_FIELDS
     if args.action == "home":  # see home_steps
-        return (*check.WINDOW_FIELDS, *(f"ui.{args.lang}.{label}" for label in HOME_LABELS))
+        return (*check.WINDOW_FIELDS, *(f"ui.{args.lang}.{label}" for label in check.HOME_LABELS))
     return check.WINDOW_FIELDS
 
 
@@ -136,7 +133,7 @@ def run(args) -> int:
         if not _valid_names(info.get("legacy_process", [])):
             output.note("app.legacy_process must be a list of non-empty strings")
             return output.USAGE
-    target = {"status": "app-status", "home": "caption-sample"}.get(args.action, "app-window")
+    target = {"status": "app-status", "home": "app-home"}.get(args.action, "app-window")
     problems = check.unusable(profile, target, *_fields(args), lang=getattr(args, "lang", "ja"))
     if problems:
         output.note(f"app {args.action} cannot use profile {args.profile}: " + "; ".join(problems))

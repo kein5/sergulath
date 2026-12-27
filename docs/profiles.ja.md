@@ -40,6 +40,7 @@ sergulath profiles check --profile ./myapp.toml --for overlay
 sergulath profiles check --profile ./myapp.toml --for overlay-press
 sergulath profiles check --profile astarot --for app-status --format json
 sergulath profiles check --profile ./myapp.toml --for app-window
+sergulath profiles check --profile ./myapp.toml --for app-home --lang en
 sergulath profiles check --profile ./myapp.toml --for logs
 sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en --line one
 sergulath profiles check --profile ./myapp.toml --for upgrade
@@ -51,6 +52,7 @@ sergulath profiles check --profile ./myapp.toml --for upgrade
 - `logs` は `logs --source app` 用の設定を確認します。`app.log` には空白以外の文字を含む文字列が必要です。`app.legacy_log` を指定した場合はリストの各項目も確認します。ログの有無や日時の書式は調べません。
 - `app-status` は `app.process` と、環境変数 `SERGULATH_APP_EXE` で指定していない場合は `app.exe` を確認します。
 - `app-window` は `app press` と `app type` に使うプロセス名とウィンドウのタイトルを確認します。字幕用の設定は不要です。メイン画面が非表示の場合は `SERGULATH_APP_EXE` か `app.exe` を指定しておきます。
+- `app-home` は同じウィンドウ設定に加えて、指定した言語の `sample_stop` と `back` と `open_settings` を確認します。既定の言語は `ja` です。`close_settings` は任意です。
 - `caption-sample` は `app.process`、`app.main_window_title` と、指定言語の開始・停止両方の名前を確認します。既定は `--lang ja --line one` です。`tab_one` と `tab_multi` は選んだ方だけが必要です。`back` は必須、`close_settings` は任意です。`[captions]` は不要です。メイン画面が隠れていると、再表示には開始時に `SERGULATH_APP_EXE`、停止時に同変数か `app.exe` が必要です。
 - `upgrade` は `upgrade check` と `upgrade channel` が読む項目を確認します。`app.process` と `app.main_window_title` は必須で、`[upgrade]` のキーは書いたものだけを確認します。`models_dir` はアプリのフォルダーの中のフォルダーです。`registry_keys` には `HKEY_CURRENT_USER` の下のキーを、その名前を付けずに `'Software\MyApp'` のように書きます。更新チャネルは `http(s)` のアドレス、`base_version` は `1.2.0` のようなバージョンです。書かなかったキーには ASTAROT の値を使います。
 

@@ -6,6 +6,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ### Added
 
+- A bundled `trimasel` profile for observing six OpenVR overlays on Windows. Hardware verification is pending.
+
 - `suite plan` and `suite run` accept `--require-profile` to catch commands that would silently default to ASTAROT before setup runs.
 - `profiles check --for logs` checks the app log path and optional fallback paths without opening any log files.
 - `profiles check --for app-window` checks the fields for `app press` and `app type` without requiring caption labels.

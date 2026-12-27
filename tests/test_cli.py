@@ -787,6 +787,16 @@ class ProfilesCommandTest(unittest.TestCase):
             with mock.patch.object(Path, "open", side_effect=PermissionError("denied")):
                 self.assertEqual(_run(argv + [str(path)])[0], output.FAILED)
 
+    def test_trimasel_observation_profile_keeps_dotted_keys_intact(self):
+        args = ["profiles", "check", "--profile", "trimasel", "--format", "json", "--for"]
+        code, out, err = _run([*args, "overlay"])
+        self.assertEqual(code, output.OK, err)
+        keys = {"keyboard", "launcher", "pointer.left", "pointer.right", "beam.left", "beam.right"}
+        self.assertEqual({item["path"] for item in json.loads(out)["items"]},
+                         {"overlays.trimasel." + key for key in keys})
+        self.assertEqual(profiles.load_bundled("trimasel")["app"]["process"], "trimasel.exe")
+        self.assertEqual(_run([*args, "overlay-press"])[0], output.NOT_MET)
+
     def test_lists_astarot_without_steamvr(self):
         with tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
             Path("astarot").write_text('[overlays]\nLOCAL = "local"', encoding="utf-8")

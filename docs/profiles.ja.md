@@ -2,7 +2,9 @@
 
 プロセス名、インストール先、オーバーレイのキー、ボタン名などは、アプリごとに1つの TOML ファイルである**プロファイル**に置きます。
 
-同梱されているプロファイルは [ASTAROT](https://github.com/kein5/astarot) 用の `astarot`（`sergulath/profiles/astarot.toml`）の1件だけです。下記のスキーマの実例として最も完全なものでもあります。
+同梱プロファイルは既定の `astarot` と Windows での観測用の `trimasel` です。後者の [OpenVR のキー6件](https://github.com/kein5/trimasel/blob/4322ec4a3cc774dfffe96cee2e8f038a049d64ad/crates/trimasel-overlay/src/app.rs)とプロセス名 `trimasel.exe` はソースで確認しました。実機では未確認です。
+
+`sergulath profiles check --profile trimasel --for overlay` で設定を確認できます。SteamVR と TRIMASEL の起動後は `sergulath overlay --profile trimasel --placement` で配置を調べます。ボタン座標とインストール先は含みません。`app status` を使うときは `SERGULATH_APP_EXE` に実行ファイルのパスを指定してください。
 
 ## 自分のプロファイルを使う
 

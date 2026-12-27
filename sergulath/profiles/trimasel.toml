@@ -1,0 +1,15 @@
+# Windows observation profile. Source: kein5/trimasel at 4322ec4a3cc774dfffe96cee2e8f038a049d64ad
+# crates/trimasel-app/Cargo.toml and crates/trimasel-overlay/src/app.rs
+# No measured button positions or assumed install path.
+name = "TRIMASEL"
+
+[app]
+process = "trimasel.exe"
+
+[overlays]
+"trimasel.keyboard" = "Keyboard"
+"trimasel.pointer.left" = "Left pointer"
+"trimasel.pointer.right" = "Right pointer"
+"trimasel.beam.left" = "Left laser"
+"trimasel.beam.right" = "Right laser"
+"trimasel.launcher" = "Launcher"

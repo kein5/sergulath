@@ -75,6 +75,20 @@ checked: the Frame stays read-only in these checks.
 pyopenvr 2.12's `exportLiveToBuffer` and `getLiveCollisionBoundsInfo` wrappers pass the length by
 value and read one quad only; `sergulath.core.chaperone` calls the function table directly.
 
+## Standing height for recording
+
+With a calibrated virtual headset, run `sergulath chaperone apply --height-offset 0.85`
+to raise the headset and both hands by 0.85 m in standing space. For example, a tracked height
+of 0.75 m then reads 1.60 m. Choose the difference between the desired and observed heights.
+A negative value lowers the poses. The command checks the committed origin and leaves the seated
+origin, floor dimensions and wall definitions alone. It cannot supply missing tracking or
+guarantee how a particular avatar bends its knees.
+
+Use `sergulath chaperone restore` after capture. This restarts SteamVR and checks the saved
+play areas. Restore before another adjustment. Keep the same SteamVR configuration and working
+directory throughout. The null and ASVR drivers support this check. Physical devices still
+require explicit opt-in. Do not walk with a shifted floor or rely on its safety bounds.
+
 ## Also found
 
 A SteamVR started moments after the previous one quit sometimes never got the Steam Frame back:

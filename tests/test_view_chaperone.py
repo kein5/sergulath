@@ -27,6 +27,28 @@ def _window(title="VRビュー"):
     return window_capture.Window(1, 2, "vrmonitor.exe", title, True, False)
 
 
+class StandingHeightTest(unittest.TestCase):
+    def test_moves_only_the_standing_origin_along_its_local_up(self):
+        vr = mock.Mock()
+        setup = vr.VRChaperoneSetup.return_value
+        pose = SimpleNamespace(m=[[0, -1, 0, 2], [1, 0, 0, 3], [0, 0, 1, 4]])
+        setup.getWorkingStandingZeroPoseToRawTrackingPose.return_value = True, pose
+        self.assertAlmostEqual(chaperone.offset_height(vr, 0.85), 0.85)
+        self.assertEqual(pose.m, [[0, -1, 0, 2.85], [1, 0, 0, 3], [0, 0, 1, 4]])
+        setup.setWorkingStandingZeroPoseToRawTrackingPose.assert_called_once_with(pose)
+        setup.setWorkingSeatedZeroPoseToRawTrackingPose.assert_not_called()
+        setup.setWorkingPlayAreaSize.assert_not_called()
+        setup.commitWorkingCopy.assert_called_once_with(vr.EChaperoneConfigFile_Temp)
+
+    def test_uncalibrated_origin_is_left_alone(self):
+        vr = mock.Mock()
+        setup = vr.VRChaperoneSetup.return_value
+        setup.getWorkingStandingZeroPoseToRawTrackingPose.return_value = False, None
+        with self.assertRaisesRegex(RuntimeError, "calibrated"):
+            chaperone.offset_height(vr, -0.2)
+        setup.commitWorkingCopy.assert_not_called()
+
+
 class VrViewBlankTest(unittest.TestCase):
     def test_the_toolbar_does_not_count(self):
         width, height = 100, 100

@@ -275,6 +275,33 @@ class ChaperoneTest(unittest.TestCase):
                     self.client.assert_not_called()
                     self.assertEqual(self.core.mock_calls, [])
 
+    def test_height_offset_is_exclusive_and_finite(self):
+        for tail in (["nan"], ["inf"], ["0"], ["1", "--walls"]):
+            with self.subTest(tail=tail):
+                code, _, _ = _run(["chaperone", "apply", "--height-offset", *tail])
+                self.assertEqual(code, output.USAGE)
+        with self.assertRaises(SystemExit) as error:
+            _run(["chaperone", "apply", "--height-offset", "1", "--size", "2", "2"])
+        self.assertEqual(error.exception.code, output.USAGE)
+        self.client.assert_not_called()
+        self.core.snapshot.assert_not_called()
+
+    def test_capture_height_uses_the_snapshot_and_checks_the_readback(self):
+        self.headset.return_value = "asvr"
+        self.core.read.return_value = State("ok", (2, 2))
+        for measured, expected in [(0.85000002, output.OK), (0.0, output.NOT_MET)]:
+            self.core.offset_height.return_value = measured
+            code, out, err = _run(["chaperone", "apply", "--height-offset", "0.85", "--format", "json"])
+            self.assertEqual(code, expected, err)
+            self.assertEqual(json.loads(out)["height_offset_m"], measured)
+            self.core.assert_has_calls([mock.call.snapshot(self.vr), mock.call.offset_height(self.vr, 0.85)])
+        self.core.apply.assert_not_called()
+
+    def test_capture_height_keeps_the_real_headset_guard(self):
+        self.headset.return_value = "vrlink"
+        self.assertEqual(_run(["chaperone", "apply", "--height-offset", "0.85"])[0], output.FAILED)
+        self.core.snapshot.assert_not_called()
+
     def test_pending_snapshot_blocks_apply_before_openvr(self):
         self.core.pending.return_value = [Path("old.json")]
         self.assertEqual(_run(self.apply)[0], output.FAILED)

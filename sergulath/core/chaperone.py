@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import math
 import time
 import uuid
 from contextlib import suppress
@@ -129,6 +130,29 @@ def snapshot(openvr, path: Path | None = None, snapshot_dir: Path | None = None)
     finally:
         temporary.unlink(missing_ok=True)
     return out
+
+
+def offset_height(openvr, metres: float) -> float:
+    """Raise standing poses by lowering the standing origin along its own up axis."""
+    setup = openvr.VRChaperoneSetup()
+    setup.revertWorkingCopy()
+    ok, origin = setup.getWorkingStandingZeroPoseToRawTrackingPose()
+    if not ok:
+        raise RuntimeError("no calibrated standing origin")
+    before = [row[3] for row in origin.m]
+    up = [row[1] for row in origin.m]
+    for row in origin.m:
+        row[3] -= metres * row[1]
+    if not all(math.isfinite(row[3]) for row in origin.m):
+        raise ValueError("height offset exceeds the OpenVR coordinate range")
+    setup.setWorkingStandingZeroPoseToRawTrackingPose(origin)
+    if not setup.commitWorkingCopy(openvr.EChaperoneConfigFile_Temp):
+        raise RuntimeError("SteamVR refused the height offset")
+    setup.revertWorkingCopy()
+    ok, current = setup.getWorkingStandingZeroPoseToRawTrackingPose()
+    if not ok:
+        raise RuntimeError("could not read the standing origin after commit")
+    return sum((before[i] - current.m[i][3]) * up[i] for i in range(3))
 
 
 def apply(openvr, width: float, depth: float, with_walls: bool) -> None:

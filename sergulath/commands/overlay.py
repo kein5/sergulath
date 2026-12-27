@@ -157,13 +157,20 @@ def _bgra_keys(args, profile: dict, keys: list[str]) -> set[str]:
     return profiles.bgra_keys(profile)
 
 
-def _fields(args, profile: dict) -> list[str]:
-    """What the listing reads from the profile."""
+def _listing_problems(args, profile: dict) -> list[str]:
     table = "legacy_overlays" if args.legacy else "overlays"
     fields = [table]
-    if args.key:  # only for their labels, which a profile need not have
-        fields = [f"{table}.{key}" for key in args.key] if profile.get(table, {}) != {} else []
-    return [*fields, *(["overlay_pixels"] if args.save and args.pixels == "profile" else [])]
+    labels = profile.get(table, {})
+    if args.key and isinstance(labels, dict):
+        # Dots belong to OpenVR keys. "panel.left" is not a field inside "panel".
+        selected = {key: labels[key] for key in args.key if key in labels}
+        if selected:
+            profile = {**profile, table: selected}
+        else:
+            fields = []  # Explicit keys need no labels.
+    if args.save and args.pixels == "profile":
+        fields.append("overlay_pixels")
+    return check.unusable(profile, "overlay", *fields)
 
 
 def run(args) -> int:
@@ -177,7 +184,7 @@ def run(args) -> int:
         output.note("--key requires a non-empty key")
         return output.USAGE
     profile = profiles.load(args.profile)
-    if problems := check.unusable(profile, "overlay", *_fields(args, profile)):
+    if problems := _listing_problems(args, profile):
         output.note(f"overlay cannot use profile {args.profile}: " + "; ".join(problems))
         return output.USAGE
     labels = profile.get("legacy_overlays" if args.legacy else "overlays", {})

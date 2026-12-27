@@ -91,6 +91,22 @@ class OverlayCommandTest(unittest.TestCase):
             self.assertEqual(code, output.OK, err)
             self.assertEqual(json.loads(out)["label"], "panel\n\x1b[2J")
 
+    def test_only_the_exact_overlay_key_needs_a_valid_label(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "custom.toml"
+            for table, flags in (("overlays", []), ("legacy_overlays", ["--legacy"])):
+                for key, other in (("panel", "panel.left"), ("panel.left", "panel")):
+                    with self.subTest(table=table, key=key), mock.patch.dict(_FakeOverlay.shown, {key: (True, 1.0, 1.0)}):
+                        path.write_text(f'[{table}]\n"{key}" = "chosen"\n"{other}" = 3\n', encoding="utf-8")
+                        args = ["overlay", "--profile", str(path), *flags, "--format", "json", "--key", key]
+                        with mock.patch.object(steamvr, "background_client", _fake_client):
+                            code, out, err = _run(args)
+                            self.assertEqual(code, output.OK, err)
+                            self.assertEqual(json.loads(out)["label"], "chosen")
+                        with mock.patch.object(steamvr, "background_client") as client:
+                            self.assertEqual(_run([*args, "--key", other])[0], output.USAGE)
+                            client.assert_not_called()
+
     def test_json_lines_one_object_per_overlay(self):
         with mock.patch.object(steamvr, "background_client", _fake_client):
             code, out, _ = _run(["overlay", "--format", "json"])

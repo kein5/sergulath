@@ -38,6 +38,7 @@ If the value matches neither, or the file is not valid TOML in UTF-8, a command 
 ```sh
 sergulath profiles check --profile ./myapp.toml --for overlay
 sergulath profiles check --profile ./myapp.toml --for overlay-press
+sergulath profiles check --profile ./myapp.toml --for app-process
 sergulath profiles check --profile astarot --for app-status --format json
 sergulath profiles check --profile ./myapp.toml --for app-window
 sergulath profiles check --profile ./myapp.toml --for app-home --lang en
@@ -49,6 +50,7 @@ sergulath profiles check --profile ./myapp.toml --for upgrade
 - `overlay` requires at least one entry in `[overlays]`. In both that table and the optional `[legacy_overlays]`, keys must be nonblank and free of NUL characters. Descriptions must be nonblank strings. If present, `overlay_pixels.bgra` must be a list of strings. `overlay` and `caption check --save` check the fields they use and exit with 2 on invalid input before connecting to SteamVR.
 - `overlay-press` checks the fields behind `overlay press --button`. It needs at least one button, every point as `[u, v]` from 0 to 1, and every rectangle around the point of the same name. A rectangle without a matching button shows up as a missing button, because the press would ignore it. If present, `laser.pitch_up_deg` must be a finite number and each `[holders]` value must be `left` or `right`. `overlay press --at` needs no buttons. `overlay press` applies the same rules to the overlay and button you name, and exits with 2 before it moves the hand if a value is invalid.
 - `logs` checks the profile for `logs --source app`. It requires a nonblank `app.log` string and checks every entry in the optional `app.legacy_log` list, even when the primary log exists. It does not open the logs or check timestamps.
+- `app-process` checks `app.process` and any `app.legacy_process` names for `soak` without `--pid` and for `app stop`. It needs no executable path and does not inspect or stop running processes.
 - `app-status` checks `app.process` and, unless `SERGULATH_APP_EXE` overrides it, `app.exe`.
 - `app-window` checks the process and main window title for `app press` and `app type`, plus any alternate window titles. It needs no caption labels. If the main window is hidden, set `SERGULATH_APP_EXE` or supply `app.exe` to reopen it.
 - `app-home` checks the same window settings plus `sample_stop`, `back` and `open_settings` in the selected language (default `ja`). Only set `close_settings` if needed.

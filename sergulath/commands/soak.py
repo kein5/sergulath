@@ -116,7 +116,7 @@ def run(args) -> int:
     profile, source = profiles.load_with_source(args.profile)
     pid = args.pid
     if pid is None:
-        problems = check.unusable(profile, "caption-sample", *check.PROCESS_FIELDS)
+        problems = check.unusable(profile, "app-process", *check.PROCESS_FIELDS)
         if problems:
             output.note(f"soak without --pid cannot use profile {args.profile}: " + "; ".join(problems))
             return output.USAGE

@@ -38,6 +38,7 @@ sergulath watch --profile ./myapp.toml --overlay MYAPP0 --count 10 --interval 1
 ```sh
 sergulath profiles check --profile ./myapp.toml --for overlay
 sergulath profiles check --profile ./myapp.toml --for overlay-press
+sergulath profiles check --profile ./myapp.toml --for app-process
 sergulath profiles check --profile astarot --for app-status --format json
 sergulath profiles check --profile ./myapp.toml --for app-window
 sergulath profiles check --profile ./myapp.toml --for app-home --lang en
@@ -50,6 +51,7 @@ sergulath profiles check --profile ./myapp.toml --for upgrade
   `overlay_pixels.bgra` は文字列のリストです。`overlay` と `caption check --save` は使う項目に誤りがあれば SteamVR に接続する前に終了コード 2 で止まります。
 - `overlay-press` は `overlay press --button` が読む項目を確認します。ボタンが1つ以上あり、座標がすべて 0 から 1 の `[u, v]` で、矩形がすべて同じ名前のボタンの座標を囲んでいる必要があります。対応するボタンのない矩形は実行時に無視されるため、ボタンの欠落として表示します。`laser.pitch_up_deg` は書く場合は有限の数値、`[holders]` の値は `left` か `right` です。`overlay press --at` にはボタンの記載は要りません。`overlay press` も、指定したオーバーレイとボタンに同じ規則を当てます。不正な値があれば、仮想の手を動かす前に終了コード 2 で止まります。
 - `logs` は `logs --source app` 用の設定を確認します。`app.log` には空白以外の文字を含む文字列が必要です。`app.legacy_log` を指定した場合はリストの各項目も確認します。ログの有無や日時の書式は調べません。
+- `app-process` は `app.process` と任意の `app.legacy_process` を確認します。`--pid` なしの `soak` と `app stop` が使う名前です。実行ファイルのパスは不要です。プロセスの検索や停止は行いません。
 - `app-status` は `app.process` と、環境変数 `SERGULATH_APP_EXE` で指定していない場合は `app.exe` を確認します。
 - `app-window` は `app press` と `app type` に使うプロセス名とウィンドウのタイトルを確認します。字幕用の設定は不要です。メイン画面が非表示の場合は `SERGULATH_APP_EXE` か `app.exe` を指定しておきます。
 - `app-home` は同じウィンドウ設定に加えて、指定した言語の `sample_stop` と `back` と `open_settings` を確認します。既定の言語は `ja` です。`close_settings` は任意です。

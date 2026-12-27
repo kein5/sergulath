@@ -1,7 +1,7 @@
 """sergulath profiles: list bundled profiles or check one offline.
 
   profiles                          List the bundled profiles.
-  profiles check --profile NAME|FILE --for overlay|overlay-press|app-status|app-window|app-home|caption-sample|upgrade|logs
+  profiles check --profile NAME|FILE --for overlay|overlay-press|app-process|app-status|app-window|app-home|caption-sample|upgrade|logs
                                     Whether the profile has what that command reads on this
                                     system, and no key that SERGULATH does not know. For
                                     app-home, --lang chooses the labels. For caption-sample,
@@ -28,7 +28,8 @@ def add_arguments(parser) -> None:
     inspect = sub.add_parser("check", help="check a profile offline for one command")
     inspect.add_argument("--profile", required=True, help="bundled name or TOML file path")
     inspect.add_argument("--for", dest="target", required=True, choices=check.TARGETS,
-                         help="the command that will use the profile (app-window: app press/type, overlay-press: overlay press --button, logs: logs --source app)")
+                         help="the command that will use the profile (app-process: soak without --pid or app stop, "
+                              "app-window: app press/type, overlay-press: overlay press --button, logs: logs --source app)")
     inspect.add_argument("--lang", default="ja", help="UI language for app-home or caption-sample (default ja)")
     inspect.add_argument("--line", choices=("one", "multi"), default="one", help="caption line (default one)")
     output.add_format(inspect, default=argparse.SUPPRESS)  # inherit the parent format

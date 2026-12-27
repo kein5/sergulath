@@ -48,6 +48,25 @@ class AppProfileFieldsTest(unittest.TestCase):
         self.profile.write_text(text, encoding="utf-8")
         return _run([command[0], "--profile", str(self.profile), *command[1:]])
 
+    def test_process_check_needs_no_executable_or_process_lookup(self):
+        command = ["profiles", "check", "--for", "app-process", "--profile", str(self.profile)]
+        with mock.patch.dict(os.environ), mock.patch.object(host, "process_table") as lookup:
+            del os.environ["SERGULATH_APP_EXE"]
+            for fields, problem in (
+                    (PROCESS, None),
+                    (PROCESS + 'legacy_process = ["old.exe"]', None),
+                    ('legacy_process = ["old.exe"]', "missing: app.process"),
+                    ('process = " "', "invalid: app.process"),
+                    (PROCESS + 'legacy_process = [""]', "invalid: app.legacy_process")):
+                with self.subTest(fields=fields):
+                    self.profile.write_text("[app]\n" + fields, encoding="utf-8")
+                    code, out, err = _run(command)
+                    self.assertEqual(code, output.NOT_MET if problem else output.OK, err)
+                    if problem:
+                        self.assertIn(problem, out)
+            lookup.assert_not_called()
+            self.assertEqual(self.acted.mock_calls, [])
+
     def test_window_check_needs_no_caption_labels_and_never_controls_the_app(self):
         command = ["profiles", "check", "--for", "app-window"]
         for fields, problem in (

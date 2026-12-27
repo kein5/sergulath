@@ -7,7 +7,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 
 from ..core import app, upgrade
 
-TARGETS = ("overlay", "overlay-press", "app-status", "app-window", "app-home", "caption-sample", "upgrade", "logs")
+TARGETS = ("overlay", "overlay-press", "app-process", "app-status", "app-window", "app-home", "caption-sample", "upgrade", "logs")
 WINDOW_TARGETS = ("caption-sample", "app-window", "app-home")
 HOME_LABELS = ("sample_stop", "close_settings", "back", "open_settings")
 # What commands read from [app] to find the app's process, and to work in its windows.
@@ -199,6 +199,8 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
         string(info, "process", "app")
         if "legacy_process" in info:
             strings(info["legacy_process"], "app.legacy_process")
+        if target == "app-process":
+            return items
         # Window actions need the executable only when the main window is hidden.
         if target != "upgrade" and app.given_executable() is None:
             string(info, "exe", "app", optional=target in WINDOW_TARGETS)

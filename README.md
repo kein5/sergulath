@@ -246,7 +246,7 @@ A Steam Frame left on a desk loses tracking and goes to sleep. Its controllers d
 | The VR View and the play area | `sergulath view open` / `close`, `sergulath chaperone show` / `apply` / `restore` | [docs/checks/view-and-chaperone.md](docs/checks/view-and-chaperone.md) |
 | An app's end-to-end cases in one run | `sergulath suite run --cases suites/astarot-e2e.toml` (ASTAROT's 26 cases; the app runs with its own settings folder) | [docs/checks/e2e-suite.md](docs/checks/e2e-suite.md) |
 
-To preview E16 offline, use `plan`. It reads only the case file. The matching `run` stops and restarts ASTAROT and switches SteamVR to the virtual headset.
+To preview E16 offline, use `plan`. It reads the case file and checks the launcher's button against the available app profile. The matching `run` stops and restarts ASTAROT and switches SteamVR to the virtual headset.
 
 ```sh
 sergulath suite plan --cases suites/astarot-e2e.toml --only E16
@@ -254,6 +254,31 @@ sergulath suite run  --cases suites/astarot-e2e.toml --only E16
 ```
 
 Someone still needs to wear a headset with active tracking to check captions in the VR View or wake-up from standby. To check whether tracking returns, someone has to lift the headset. Anything the standalone headset draws itself also needs a person to check it.
+
+## Check TRIMASEL overlay registration
+
+From the repository root, check the bundled process name and overlay keys, then preview the six cases. These commands work without SteamVR or a headset.
+
+```sh
+sergulath profiles check --profile trimasel --for app-process
+sergulath profiles check --profile trimasel --for overlay
+sergulath suite plan --cases suites/trimasel-overlays.toml --require-profile
+```
+
+For a live check on Windows, use a PC available for testing with SteamVR and TRIMASEL already running. Check for an existing lease or pending recovery first.
+
+```sh
+sergulath lock status
+sergulath lock diagnose
+```
+
+Continue only if both return 0. Use a fresh recording folder for each run to keep previous logs.
+
+```sh
+sergulath suite run --cases suites/trimasel-overlays.toml --require-profile --record records/trimasel-01 --format json
+```
+
+Each case looks for one exact key. All six must be found: the keyboard, launcher, two pointers and two lasers. A hidden overlay still counts. The suite sends no input and leaves the app running. A pass establishes registration only. Visibility and typing still need separate checks.
 
 ## Temporary SteamVR power settings
 

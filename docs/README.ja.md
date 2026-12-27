@@ -246,7 +246,7 @@ sergulath hmd run --with-driver -- python examples/astarot_launcher_e2e.py 6
 | VR表示とプレイエリア | `sergulath view open` / `close`、`sergulath chaperone show` / `apply` / `restore` | [docs/checks/view-and-chaperone.md](checks/view-and-chaperone.md) |
 | アプリの E2E のケースを一度に | `sergulath suite run --cases suites/astarot-e2e.toml`（ASTAROT の 26 件。アプリは専用の設定フォルダーで動かす） | [docs/checks/e2e-suite.md](checks/e2e-suite.md) |
 
-E16 の操作順は実行前に `plan` で確認できます。`plan` が読むのはケース定義ファイルだけです。同じ指定で `run` を実行すると ASTAROT を停止・再起動し、SteamVR を仮想ヘッドセットに切り替えます。
+E16 の操作順は実行前に `plan` で確認できます。`plan` はケース定義を読み、参照できるプロファイルでランチャーのボタン設定も確認します。同じ指定で `run` を実行すると ASTAROT を停止・再起動し、SteamVR を仮想ヘッドセットに切り替えます。
 
 ```sh
 sergulath suite plan --cases suites/astarot-e2e.toml --only E16
@@ -254,6 +254,31 @@ sergulath suite run  --cases suites/astarot-e2e.toml --only E16
 ```
 
 VR表示の字幕や待機からの復帰を確認するには、人がヘッドセットをかぶって位置が取れている必要があります。追跡が戻るかを調べるにはヘッドセットを持ち上げます。単体で動くヘッドセット自身が描く画面の確認にも人が必要です。
+
+## TRIMASEL のオーバーレイ登録を確認する
+
+リポジトリのルートで同梱プロファイルのプロセス名とキーを確認し、6 件の実行計画を表示します。ここまでは SteamVR もヘッドセットも不要です。
+
+```sh
+sergulath profiles check --profile trimasel --for app-process
+sergulath profiles check --profile trimasel --for overlay
+sergulath suite plan --cases suites/trimasel-overlays.toml --require-profile
+```
+
+実機では検証に使える Windows PC で SteamVR と TRIMASEL が起動している状態から始めます。先に利用権と復旧待ちの有無を調べます。
+
+```sh
+sergulath lock status
+sergulath lock diagnose
+```
+
+どちらも終了コード 0 の場合に進みます。前回のログを残すため、記録先は毎回新しいフォルダーを指定してください。
+
+```sh
+sergulath suite run --cases suites/trimasel-overlays.toml --require-profile --record records/trimasel-01 --format json
+```
+
+キーボードとランチャーに加え、左右のポインターとレーザーを 1 件ずつ調べます。6 件すべてのキーが登録されていれば非表示でも合格です。入力操作は行わず、アプリも起動したままにします。実際の表示や文字入力は別に確認する必要があります。
 
 ## SteamVR の電源設定を一時的に変える
 

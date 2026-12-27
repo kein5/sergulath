@@ -39,12 +39,14 @@ If the value matches neither, or the file is not valid TOML in UTF-8, a command 
 sergulath profiles check --profile ./myapp.toml --for overlay
 sergulath profiles check --profile ./myapp.toml --for overlay-press
 sergulath profiles check --profile astarot --for app-status --format json
+sergulath profiles check --profile ./myapp.toml --for logs
 sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en --line one
 sergulath profiles check --profile ./myapp.toml --for upgrade
 ```
 
 - `overlay` checks for at least one key and string description in `[overlays]` for the default listing. If present, `[legacy_overlays]` must be a table and `overlay_pixels.bgra` a list of strings. `overlay` and `caption check --save` apply the same rules to what they read, and exit with 2 before they connect to SteamVR.
 - `overlay-press` checks the fields behind `overlay press --button`. It needs at least one button, every point as `[u, v]` from 0 to 1, and every rectangle around the point of the same name. A rectangle without a matching button shows up as a missing button, because the press would ignore it. If present, `laser.pitch_up_deg` must be a finite number and each `[holders]` value must be `left` or `right`. `overlay press --at` needs no buttons. `overlay press` applies the same rules to the overlay and button you name, and exits with 2 before it moves the hand if a value is invalid.
+- `logs` checks the profile for `logs --source app`. It requires a nonblank `app.log` string and checks every entry in the optional `app.legacy_log` list, even when the primary log exists. It does not open the logs or check timestamps.
 - `app-status` checks `app.process` and, unless `SERGULATH_APP_EXE` overrides it, `app.exe`.
 - `caption-sample` checks `app.process`, `app.main_window_title` and the selected language's labels for both start and stop. Defaults are `--lang ja --line one`. Only the selected tab (`tab_one` or `tab_multi`) is required. Stop needs `back`, while `close_settings` is optional. You can omit `[captions]`. If the main window is hidden, bringing it back requires `SERGULATH_APP_EXE` on start and either that variable or `app.exe` on stop.
 - `upgrade` checks what `upgrade check` and `upgrade channel` read: `app.process`, `app.main_window_title` and every `[upgrade]` key that you give. `models_dir` must be a folder inside the app's folder. `registry_keys` must be keys below `HKEY_CURRENT_USER`, written without that name (`'Software\MyApp'`). Channels are `http(s)` addresses, and `base_version` is a version such as `1.2.0`. ASTAROT's values stand in for the keys you leave out.

@@ -623,6 +623,25 @@ class ProfilesCommandTest(unittest.TestCase):
                     self.assertEqual(result["summary"]["invalid"], int(system == "linux"))
                     self.assertEqual(result["items"][-1]["path"], "app.exe")
 
+    def test_check_application_logs_needs_paths_but_no_executable_or_existing_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "logs.toml"
+            argv = ["profiles", "check", "--for", "logs", "--profile", str(path), "--format", "json"]
+            for fields, problems in (
+                    ('log = "future.log"', {}),
+                    ('log = "future.log"\nlegacy_log = ["old.log"]', {}),
+                    ('legacy_log = ["old.log"]', {"app.log": "missing"}),
+                    ('log = " "', {"app.log": "invalid"}),
+                    ('log = 3', {"app.log": "invalid"}),
+                    ('log = "new.log"\nlegacy_log = "old.log"', {"app.legacy_log": "invalid"}),
+                    ('log = "new.log"\nlegacy_log = ["old.log", ""]', {"app.legacy_log": "invalid"})):
+                with self.subTest(fields=fields):
+                    path.write_text("[app]\n" + fields, encoding="utf-8")
+                    code, out, err = _run(argv)
+                    self.assertEqual(code, output.NOT_MET if problems else output.OK, err)
+                    items = json.loads(out)["items"]
+                    self.assertEqual({i["path"]: i["status"] for i in items if i["status"] != "ok"}, problems)
+
     def test_check_reports_missing_versions_without_breaking_profile_loading(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "profile.toml"

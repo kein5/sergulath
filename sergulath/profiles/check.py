@@ -7,7 +7,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 
 from ..core import app, upgrade
 
-TARGETS = ("overlay", "overlay-press", "app-status", "caption-sample", "upgrade")
+TARGETS = ("overlay", "overlay-press", "app-status", "caption-sample", "upgrade", "logs")
 # What commands read from [app] to find the app's process, and to work in its windows.
 PROCESS_FIELDS = ("app.process", "app.legacy_process")
 WINDOW_FIELDS = (*PROCESS_FIELDS, "app.main_window_title", "app.other_windows", "app.exe", "app.legacy_exe")
@@ -188,6 +188,12 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
             if key in facts:
                 record(f"upgrade.{key}", expected, "ok" if fits(facts[key]) else "invalid")
     info = table(profile, "app", "app")
+    if target == "logs":
+        if info is not None:
+            string(info, "log", "app")
+            if "legacy_log" in info:
+                strings(info["legacy_log"], "app.legacy_log")
+        return items
     if info is not None:
         string(info, "process", "app")
         if "legacy_process" in info:

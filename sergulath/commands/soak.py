@@ -81,38 +81,36 @@ def _format_summary(summary: soak_core.SoakSummary) -> str:
     return text
 
 
-def run(args) -> int:
+def input_refusal(args) -> str:
+    """Check options without loading the profile or contacting the app or SteamVR."""
     if args.pid is not None and args.pid <= 0:
-        output.note("--pid must be 1 or more")
-        return output.USAGE
+        return "--pid must be 1 or more"
     if not math.isfinite(args.duration) or args.duration < 0:
-        output.note("--duration must be finite and 0 or more")
-        return output.USAGE
+        return "--duration must be finite and 0 or more"
     if not math.isfinite(args.interval) or args.interval <= 0:
-        output.note("--interval must be finite and greater than 0")
-        return output.USAGE
+        return "--interval must be finite and greater than 0"
     try:
         soak_core.planned_samples(args.duration, args.interval)
     except ValueError as e:
-        output.note(str(e))
-        return output.USAGE
+        return str(e)
     if not math.isfinite(args.warmup) or args.warmup < 0:
-        output.note("--warmup must be finite and 0 or more")
-        return output.USAGE
+        return "--warmup must be finite and 0 or more"
     if not math.isfinite(args.max_growth_mb) or args.max_growth_mb < 0:
-        output.note("--max-growth-mb must be finite and 0 or more")
-        return output.USAGE
+        return "--max-growth-mb must be finite and 0 or more"
     if not math.isfinite(args.max_slope_mb_per_hour) or args.max_slope_mb_per_hour < 0:
-        output.note("--max-slope-mb-per-hour must be finite and 0 or more")
-        return output.USAGE
+        return "--max-slope-mb-per-hour must be finite and 0 or more"
     if not (0.0 <= args.min_alpha <= 1.0):
-        output.note("--min-alpha must be between 0 and 1")
-        return output.USAGE
+        return "--min-alpha must be between 0 and 1"
     if args.csv == "" or (host.WINDOWS and args.csv and not args.csv.strip(" ")):
-        output.note("--csv requires a non-empty path")
-        return output.USAGE
+        return "--csv requires a non-empty path"
     if args.overlay and any(not key.strip() for key in args.overlay):
-        output.note("--overlay requires a non-empty key")
+        return "--overlay requires a non-empty key"
+    return ""
+
+
+def run(args) -> int:
+    if why := input_refusal(args):
+        output.note(why)
         return output.USAGE
 
     profile, source = profiles.load_with_source(args.profile)

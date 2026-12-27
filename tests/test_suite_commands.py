@@ -119,6 +119,30 @@ class RefusedCommandTest(unittest.TestCase):
                 self.assertNotIn("bad case file", err)
                 self.assertTrue(self.changed.exists())
 
+    def test_soak_options_are_checked_before_setup_only_for_selected_steps(self):
+        soak = ["sergulath", "soak", "--profile", str(self.root / "future.toml"), "--overlay", "PRIVATE"]
+        for options, reason in (
+                (["--interval", "0"], "--interval"),
+                (["--duration", "1e308", "--interval", "1e-308"], "--duration / --interval"),
+                (["--warmup", "nan"], "--warmup"),
+                (["--min-alpha", "1.1"], "--min-alpha"),
+                (["--overlay", " "], "--overlay"),
+                (["--csv", ""], "--csv")):
+            with self.subTest(options=options):
+                text = case("A", step(soak + options), slow=True)
+                self.assertEqual(self.suite("plan", text)[0], output.OK)
+                for action in ("plan", "run"):
+                    code, out, err = self.suite(action, text, options=("--slow",))
+                    self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                    self.assertNotIn("PRIVATE", err)
+                    if action == "run":
+                        self.assertIn(reason, err)
+
+        text = case("A", step(soak + ["--interval", "0"], ", exit = [2]"),
+                    step(soak + ["--duration", "0", "--min-alpha", "1"]))
+        code, _, err = self.suite("plan", text, options=("--require-profile",))
+        self.assertEqual(code, output.OK, err)
+
     def test_a_run_changes_nothing_when_no_case_will_run(self):
         good = step(["sergulath", "profiles"])
         idle = [case("L", good, slow=True), case("M", good, manual="needs a person"), case("U", good, unsupported="no means yet")]

@@ -2,7 +2,9 @@
 
 A **profile** is a TOML file describing one app, including its process name, install path, overlay keys and button names.
 
-One profile is bundled: `astarot` (for [ASTAROT](https://github.com/kein5/astarot)), in `sergulath/profiles/astarot.toml`. It is also the most complete worked example of the schema below.
+The bundled profiles are `astarot` (the default and full example) and `trimasel` (Windows observation). The latter uses the [six OpenVR keys](https://github.com/kein5/trimasel/blob/4322ec4a3cc774dfffe96cee2e8f038a049d64ad/crates/trimasel-overlay/src/app.rs) and the process name `trimasel.exe` from source. Hardware verification is pending.
+
+Check the keys offline with `sergulath profiles check --profile trimasel --for overlay`. With SteamVR and TRIMASEL running, use `sergulath overlay --profile trimasel --placement`. The profile has no measured buttons or install path. For `app status`, set `SERGULATH_APP_EXE` to the executable.
 
 ## Using your own profile
 

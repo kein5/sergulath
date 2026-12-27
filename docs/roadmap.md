@@ -12,7 +12,7 @@ v0.1.0 (2026-12-01) and v0.2.0 (2026-12-24) are published. Both contain source o
 
 0.2.0 waited for real hardware, not for features. The VR View lease from 2026-12-12 was recovered on 2026-12-19, and I1 and S1 passed on 2026-12-23 and 24. `docs/checks/astarot-090.md` records the results and how they were measured.
 
-ASTAROT is the only bundled profile. Its wrist-launcher coordinates were re-measured against ASTAROT 0.9.0 on 2026-12-19. On Linux the CLI and the unit tests run, but nothing that needs a running SteamVR compositor has been measured yet.
+The bundled TRIMASEL profile lists the overlay keys from its source code. Hardware verification is pending. ASTAROT's wrist-launcher coordinates were re-measured against ASTAROT 0.9.0 on 2026-12-19. On Linux the CLI and the unit tests run, but nothing that needs a running SteamVR compositor has been measured yet.
 
 ## Versions
 

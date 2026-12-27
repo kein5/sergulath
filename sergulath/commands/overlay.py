@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import argparse
 import math
 from pathlib import Path
 
@@ -42,7 +43,7 @@ def add_arguments(parser) -> None:
     output.add_format(parser)
     sub = parser.add_subparsers(dest="action", metavar="ACTION")
     p = sub.add_parser("press", help="click a spot on an overlay with a virtual controller")
-    p.add_argument("--profile", default="astarot", help="app profile: a bundled name or a TOML file path (default astarot; see docs/profiles.md)")
+    p.add_argument("--profile", default=argparse.SUPPRESS, help="app profile: a bundled name or a TOML file path (default astarot; see docs/profiles.md)")
     p.add_argument("--overlay", required=True, metavar="KEY", help="overlay key, such as ASTAROT3")
     where = p.add_mutually_exclusive_group(required=True)
     where.add_argument("--at", nargs=2, type=float, metavar=("U", "V"), help="0..1 from the left and the top")
@@ -56,7 +57,7 @@ def add_arguments(parser) -> None:
     effect = p.add_mutually_exclusive_group()
     effect.add_argument("--expect-visible", metavar="KEY", help="require KEY to transition from hidden to visible")
     effect.add_argument("--expect-hidden", metavar="KEY", help="require KEY to transition from visible to hidden")
-    output.add_format(p)
+    output.add_format(p, default=argparse.SUPPRESS)
 
 
 def _press_profile_problems(args, profile: dict) -> list[str]:

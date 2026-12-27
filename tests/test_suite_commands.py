@@ -199,6 +199,32 @@ class RefusedCommandTest(unittest.TestCase):
                 for secret in hidden:
                     self.assertNotIn(secret, err)
 
+    def test_start_options_are_checked_before_setup_without_reading_future_files(self):
+        start = ["sergulath", "app", "start", "--profile", str(self.root / "future.toml")]
+        directory = ["--settings-dir", str(self.root / "settings")]
+        for args, reason in (
+                (["--verify-isolation", *directory, "--fresh"], "--require-isolation"),
+                (["--require-isolation"], "--settings-dir"),
+                (["--fresh"], "--settings-dir"),
+                ([*directory, "--set", "key=SECRET"], "--fresh"),
+                (["--wait", "inf"], "--wait"),
+                (["--wait", "-1"], "--wait"),
+                (["--exe", ""], "non-empty")):
+            with self.subTest(args=args):
+                argv = start + args
+                for action in ("plan", "run"):
+                    code, out, err = self.suite(action, case("A", step(argv)))
+                    self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                    self.assertNotIn("SECRET", err)
+                    if action == "run":
+                        self.assertIn(reason, err)
+                self.assertEqual(self.suite("plan", case("A", step(argv, ", exit = [2]")))[0], output.OK)
+
+        valid = start + directory + ["--verify-isolation", "--require-isolation", "--fresh", "--wait", "0"]
+        code, _, err = self.suite("plan", case("A", step(valid)), options=("--require-profile",))
+        self.assertEqual(code, output.OK, err)
+        self.assertFalse((self.root / "settings").exists())
+
     def test_bad_window_input_stops_before_setup_without_printing_text(self):
         for args, reason in (
                 (["press", "OK", ""], "non-empty NAME"),

@@ -121,7 +121,25 @@ def _all_pids(names: list[str]) -> list[tuple[str, int]]:
     return found
 
 
+def _start_refusal(args) -> str:
+    if args.verify_isolation and not (args.require_isolation and args.fresh):
+        return "--verify-isolation requires --require-isolation and --fresh"
+    if not args.settings_dir and (args.require_isolation or args.fresh or args.set):
+        return "--require-isolation, --fresh and --set need --settings-dir: the user's own settings are never written"
+    if host.WINDOWS and args.settings_dir and not args.settings_dir.strip(" "):
+        return "--settings-dir must not contain only spaces"
+    if args.settings_dir == "" or args.exe == "" or not math.isfinite(args.wait) or args.wait < 0:
+        return "expected non-empty paths and a finite non-negative --wait"
+    if host.WINDOWS and args.exe and not args.exe.strip(" "):
+        return "--exe must not contain only spaces"
+    if args.set and not args.fresh:
+        return "--set requires --fresh"
+    return ""
+
+
 def input_refusal(args) -> str:
+    if args.action == "start":
+        return _start_refusal(args)
     if args.action == "press" and "" in args.names:
         return ("--prefix" if args.prefix else "app press") + " requires a non-empty NAME for each control"
     if args.action == "type" and args.field == "":
@@ -199,8 +217,6 @@ def run(args) -> int:
 
 def _config(args, info: dict, config_format: str) -> bytes | None:
     if not args.fresh:
-        if args.set:
-            raise ValueError("--set requires --fresh")
         return None
     if config_format != "astarot-json":
         raise ValueError("--fresh and --set require the ASTAROT config format")
@@ -269,16 +285,8 @@ def _start(args) -> int:
         return output.USAGE
     try:
         mapping, config_format = app_core.isolation_settings(info)
-        if args.verify_isolation and not (args.require_isolation and args.fresh):
-            raise ValueError("--verify-isolation requires --require-isolation and --fresh")
-        if not args.settings_dir and (args.require_isolation or args.fresh or args.set):
-            raise ValueError("--require-isolation, --fresh and --set need --settings-dir: the user's own settings are never written")
-        if host.WINDOWS and args.settings_dir and not args.settings_dir.strip(" "):
-            raise ValueError("--settings-dir must not contain only spaces")
-        if args.settings_dir == "" or args.exe == "" or not math.isfinite(args.wait) or args.wait < 0:
-            raise ValueError("expected non-empty paths and a finite non-negative --wait")
-        if host.WINDOWS and args.exe and not args.exe.strip(" "):
-            raise ValueError("--exe must not contain only spaces")
+        if why := input_refusal(args):
+            raise ValueError(why)
         config = _config(args, info, config_format)
     except ValueError as exc:
         output.note(str(exc))

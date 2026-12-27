@@ -7,6 +7,7 @@
 #   sergulath profiles check --profile ./myapp-profile.toml --for overlay
 #   sergulath profiles check --profile ./myapp-profile.toml --for overlay-press
 #   sergulath profiles check --profile ./myapp-profile.toml --for app-status
+#   sergulath profiles check --profile ./myapp-profile.toml --for logs
 #   sergulath profiles check --profile ./myapp-profile.toml --for caption-sample --lang en --line one
 #
 # Listing overlays only needs [overlays]. For caption-sample, uncomment [ui.en] and its labels.

@@ -44,7 +44,7 @@ sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en -
 sergulath profiles check --profile ./myapp.toml --for upgrade
 ```
 
-- `overlay` checks for at least one key and string description in `[overlays]` for the default listing. If present, `[legacy_overlays]` must be a table and `overlay_pixels.bgra` a list of strings. `overlay` and `caption check --save` apply the same rules to what they read, and exit with 2 before they connect to SteamVR.
+- `overlay` requires at least one entry in `[overlays]`. In both that table and the optional `[legacy_overlays]`, keys must be nonblank and free of NUL characters. Descriptions must be nonblank strings. If present, `overlay_pixels.bgra` must be a list of strings. `overlay` and `caption check --save` check the fields they use and exit with 2 on invalid input before connecting to SteamVR.
 - `overlay-press` checks the fields behind `overlay press --button`. It needs at least one button, every point as `[u, v]` from 0 to 1, and every rectangle around the point of the same name. A rectangle without a matching button shows up as a missing button, because the press would ignore it. If present, `laser.pitch_up_deg` must be a finite number and each `[holders]` value must be `left` or `right`. `overlay press --at` needs no buttons. `overlay press` applies the same rules to the overlay and button you name, and exits with 2 before it moves the hand if a value is invalid.
 - `logs` checks the profile for `logs --source app`. It requires a nonblank `app.log` string and checks every entry in the optional `app.legacy_log` list, even when the primary log exists. It does not open the logs or check timestamps.
 - `app-status` checks `app.process` and, unless `SERGULATH_APP_EXE` overrides it, `app.exe`.

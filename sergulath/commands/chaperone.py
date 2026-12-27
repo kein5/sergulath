@@ -5,6 +5,7 @@
   chaperone apply --size W D [--walls]    Snapshot chaperone_info.vrchap, then set a W x D metre
                                           play area (and four walls around it with --walls) through
                                           the chaperone setup API. It takes effect at once.
+  chaperone apply --height-offset M       Shift standing poses by M metres for capture (positive raises).
   chaperone restore                       Stop SteamVR, write the file back as the snapshot kept it,
                                           start SteamVR through Steam, and compare. If `hmd off` ran
                                           first, the virtual headset's play area is left out.
@@ -36,8 +37,10 @@ def add_arguments(parser) -> None:
     show = sub.add_parser("show", help="print the play area and bounds (read-only)")
     output.add_format(show)
     change = sub.add_parser("apply", help="snapshot, then set a play area")
-    change.add_argument("--size", nargs=2, type=float, required=True, metavar=("WIDTH", "DEPTH"),
-                        help="play area in metres (x, z), each finite and greater than 0")
+    mode = change.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--height-offset", type=float, metavar="M", help="raise standing poses by M metres for capture")
+    mode.add_argument("--size", nargs=2, type=float, metavar=("WIDTH", "DEPTH"),
+                      help="play area in metres (x, z), each finite and greater than 0")
     change.add_argument("--walls", action="store_true", help="also set four walls around it")
     change.add_argument("--real-headset", action="store_true",
                         help="allow it while a real headset is SteamVR's headset (unchecked on a Steam Frame)")
@@ -71,7 +74,11 @@ def _show(args) -> int:
 
 
 def _apply(args) -> int:
-    if not all(math.isfinite(metres) and metres > 0 for metres in args.size):
+    offset = args.height_offset
+    if offset is not None and (not math.isfinite(offset) or offset == 0 or args.walls):
+        output.note("--height-offset needs a finite nonzero distance and cannot be used with --walls")
+        return output.USAGE
+    if args.size and not all(math.isfinite(metres) and metres > 0 for metres in args.size):
         output.note("--size WIDTH and DEPTH must be finite and greater than 0")
         return output.USAGE
     if chaperone.pending():
@@ -79,18 +86,29 @@ def _apply(args) -> int:
         return output.FAILED
     with steamvr.background_client() as openvr:
         headset = _headset(openvr)
-        if headset != "null" and not args.real_headset:
+        virtual = headset == "null" or (offset is not None and headset == "asvr")
+        if not virtual and not args.real_headset:
             output.note(f"SteamVR's headset is {headset or 'none'}, not the virtual one; "
                         "use `sergulath hmd on` or pass --real-headset")
             return output.FAILED
         snapshot = chaperone.snapshot(openvr)
-        width, depth = args.size
         try:
-            chaperone.apply(openvr, width, depth, args.walls)
+            if offset is not None:
+                measured = chaperone.offset_height(openvr, offset)
+            else:
+                width, depth = args.size
+                chaperone.apply(openvr, width, depth, args.walls)
         except Exception as e:  # noqa: BLE001 - the snapshot stays pending; say how to undo
             output.note(f"{e}; the file may have changed: run `sergulath chaperone restore`")
             return output.FAILED
         state = chaperone.read(openvr)
+    if offset is not None:
+        applied = math.isclose(measured, offset, abs_tol=1e-5)
+        output.emit({**state.to_dict(), "applied": applied, "snapshot": str(snapshot),
+                     "requested_m": offset, "height_offset_m": measured},
+                    f"standing height change {measured:+.4f} m; snapshot {snapshot.name}; "
+                    "undo with `sergulath chaperone restore`", args.format)
+        return output.OK if applied else output.NOT_MET
     applied = state.play_area == (round(width, 3), round(depth, 3))
     output.emit({**state.to_dict(), "applied": applied, "snapshot": str(snapshot)},
                 _text(state) + f"; snapshot {snapshot.name}; undo with `sergulath chaperone restore`", args.format)

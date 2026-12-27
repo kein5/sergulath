@@ -110,15 +110,19 @@ sergulath overlay press --profile ./myapp.toml --overlay MYAPP0 --button confirm
 ```sh
 cp examples/myapp-suite.toml ./myapp-suite.toml
 # ./myapp-suite.toml を編集し、MYAPP のプレースホルダーを置き換える
-sergulath suite plan --cases ./myapp-suite.toml     # 何を実行するか（SteamVR もアプリも不要）
-sergulath suite run --cases ./myapp-suite.toml
+sergulath suite plan --cases ./myapp-suite.toml --require-profile     # 何を実行するか（SteamVR もアプリも不要）
+sergulath suite run --cases ./myapp-suite.toml --require-profile
 ```
 
 ひな形のケースは読み取りだけなので、SteamVR と自分のアプリを先に起動しておきます。`./myapp.toml` は `suite` を実行するフォルダーから探します。
 
 `--profile` を受け付けるコマンドには必ず自分のプロファイルを指定してください。省いたコマンドは ASTAROT を対象にします（`app`、`overlay`、`caption`、`logs`、`soak`、`upgrade`）。
 
-たとえば setup に `["sergulath", "app", "stop"]` と書くと、この PC の ASTAROT が終了します。`suite plan` はこの書き忘れを警告しません。
+たとえば準備中に `["sergulath", "app", "stop"]` を実行すると ASTAROT が終了します。`--require-profile` を付けると `suite plan` と `suite run` は指定漏れを検出して準備前に終了コード 2 を返します。
+
+上記の 6 コマンドについては準備や後片付けの処理も検査します。対応するコマンドが `--` の後で呼ぶ子コマンドも対象です。
+
+`--profile astarot` と明記した場合は実行できます。外部スクリプトの中身や指定先が意図したアプリかどうかは確認しません。
 
 書式は [The case file](checks/e2e-suite.md#the-case-file)（英語）にあります。setup と teardown、仮想ヘッドセット、オーバーレイのボタン操作の書き方は `suites/astarot-e2e.toml` が例になります。
 

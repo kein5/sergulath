@@ -107,15 +107,15 @@ Success means exit 0 with `before_visible: false` and `after_visible: true`. The
 ```sh
 cp examples/myapp-suite.toml ./myapp-suite.toml
 # edit ./myapp-suite.toml: replace the MYAPP placeholders
-sergulath suite plan --cases ./myapp-suite.toml     # what would run, without SteamVR or the app
-sergulath suite run --cases ./myapp-suite.toml
+sergulath suite plan --cases ./myapp-suite.toml --require-profile     # what would run, without SteamVR or the app
+sergulath suite run --cases ./myapp-suite.toml --require-profile
 ```
 
 Its cases only read, so start SteamVR and your app first. They look for `./myapp.toml` in the folder where you run `suite`.
 
 Name your profile in every command that takes `--profile`. Without it, `app`, `overlay`, `caption`, `logs`, `soak` and `upgrade` act on ASTAROT.
 
-For example, a setup of `["sergulath", "app", "stop"]` would end the ASTAROT on this PC, and `suite plan` does not warn about it.
+A setup of `["sergulath", "app", "stop"]` would stop ASTAROT. With `--require-profile`, both `suite plan` and `suite run` reject such omissions before setup (exit 2). This checks the six commands above, including those in hooks and after `--` in supported wrappers. It allows an explicit `--profile astarot`. It does not inspect external scripts or verify that you picked the right profile.
 
 For the format, see [The case file](checks/e2e-suite.md#the-case-file). `suites/astarot-e2e.toml` shows setup and teardown, the virtual headset and buttons pressed on an overlay.
 

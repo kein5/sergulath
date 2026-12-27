@@ -1,10 +1,10 @@
 """sergulath suite: run end-to-end cases from a case file and sum them up.
 
   suite list --cases FILE            The cases, their groups and whether they can run.
-  suite plan --cases FILE [--only ID ...] [--slow]
+  suite plan --cases FILE [--only ID ...] [--slow] [--require-profile]
                                      Preview setup, cases and teardown offline. Exit 0 even
                                      with no planned cases. Reset is conditional on failure.
-  suite run --cases FILE [--only ID ...] [--slow] [--record DIR] [--strict-cleanup]
+  suite run --cases FILE [--only ID ...] [--slow] [--require-profile] [--record DIR] [--strict-cleanup]
                                      Run setup, the cases in order, then teardown (always, also
                                      after a failure or an interruption). When no case will run,
                                      setup and teardown do not either. One line per case, then
@@ -52,6 +52,8 @@ def add_arguments(parser) -> None:
         p.add_argument("--cases", required=True, metavar="FILE", help="case file (TOML)")
         if name in ("plan", "run"):
             p.add_argument("--only", action="append", metavar="ID", help="select only this case (repeatable)")
+            p.add_argument("--require-profile", action="store_true",
+                           help="reject commands that default to ASTAROT unless they name --profile")
             p.add_argument("--slow", action="store_true", help="include the long cases (slow = true)")
         if name == "run":
             p.add_argument("--record", metavar="DIR", help="log each command under DIR, with what it printed until its time was up (none if it could not start)")
@@ -123,23 +125,36 @@ def _parse_inner(parser: argparse.ArgumentParser, argv: list[str]):
     return args
 
 
-def refused(suite: core.Suite, cases: list[core.PlannedCase]) -> Iterator[tuple[str, list[str], str]]:
+MISSING_PROFILE = "specify --profile explicitly instead of defaulting to ASTAROT"
+
+
+def refused(suite: core.Suite, cases: list[core.PlannedCase], *, require_profile=False) -> Iterator[tuple[str, list[str], str]]:
     """(where, command, why) for each `sergulath` command to be run that its parser or profile refuses: a mistake
-    in the file, unless a step expects that exit code."""
+    in the file, unless a step expects that exit code. Explicit profile checks still apply to such steps."""
     from .. import cli  # it imports the commands
 
-    parser = cli.build_parser()
     planned = [item.case for item in cases if item.state == core.PLANNED]
+    implicit = object()
+    parser = cli.build_parser(default_profile=implicit) if require_profile and planned else cli.build_parser()
     hooks = {"suite.setup": suite.setup, "suite.teardown": suite.teardown, "suite.reset": suite.reset}
     for name in dict.fromkeys(case.phase for case in planned if case.phase):
         hooks |= {f"phase.{name}.setup": suite.phases[name].setup, f"phase.{name}.teardown": suite.phases[name].teardown}
-    commands = [(f"{where}, command {n}", argv) for where, hook in hooks.items() for n, argv in enumerate(hook, 1)]
-    commands += [(f"case {case.id}, step {n}", step.run) for case in planned for n, step in enumerate(case.steps, 1)
-                 if output.USAGE not in step.exit]
-    for where, argv in commands:
+    commands = [(f"{where}, command {n}", argv, False) for where, hook in hooks.items() for n, argv in enumerate(hook, 1)]
+    commands += [(f"case {case.id}, step {n}", step.run, output.USAGE in step.exit)
+                 for case in planned for n, step in enumerate(case.steps, 1)]
+    for where, argv, expects_usage in commands:
+        if expects_usage and not require_profile:
+            continue
         if why := refusal(parser, argv):
-            yield where, argv, why
-        elif (inner := _parse_inner(parser, argv)) and (inner.command, getattr(inner, "action", None)) == ("overlay", "press"):
+            if not expects_usage:
+                yield where, argv, why
+            continue
+        inner = _parse_inner(parser, argv)
+        if inner is None:
+            continue
+        if getattr(inner, "profile", None) is implicit:
+            yield where, argv, MISSING_PROFILE
+        elif not expects_usage and (inner.command, getattr(inner, "action", None)) == ("overlay", "press"):
             if why := overlay_command.press_refusal(inner):
                 yield where, argv, why
 
@@ -231,9 +246,9 @@ def run(args) -> int:
         return output.USAGE
 
     selected = core.select(suite, args.only, args.slow)
-    mistakes = list(refused(suite, selected))
+    mistakes = list(refused(suite, selected, require_profile=args.require_profile))
     for where, argv, why in mistakes:
-        if args.action == "plan":  # it shows no arguments
+        if args.action == "plan" and why != MISSING_PROFILE:  # it shows no arguments
             why = f"`{' '.join(dict.fromkeys(('sergulath', _operation(argv)[0])))}` does not take these arguments"
         output.note(_one_line(f"bad case file: {where}: {why}"))
     if mistakes:

@@ -115,7 +115,9 @@ sergulath suite run --cases ./myapp-suite.toml --require-profile
 
 Its cases only read, so start SteamVR and your app first. They look for `./myapp.toml` in the folder where you run `suite`.
 
-Name your profile in every command that takes `--profile`. Without it, `app`, `overlay`, `caption`, `logs`, `soak` and `upgrade` act on ASTAROT.
+Without an explicit `--profile`, `app`, `overlay`, `caption`, `soak` and `upgrade` default to ASTAROT. So does `logs` when it includes the app log (no `--source`, or at least one `--source app`).
+
+With `--require-profile`, name a profile even for `logs --source vrserver` or `logs --source vrcompositor`. The suite checks the arguments of all six commands. When you request only SteamVR logs, `logs` itself never opens the profile.
 
 A setup of `["sergulath", "app", "stop"]` would stop ASTAROT. With `--require-profile`, both `suite plan` and `suite run` reject such omissions before setup (exit 2). This checks the six commands above, including those in hooks and after `--` in supported wrappers. It allows an explicit `--profile astarot`. It does not inspect external scripts or verify that you picked the right profile.
 

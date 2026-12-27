@@ -120,7 +120,9 @@ sergulath suite run --cases ./myapp-suite.toml --require-profile
 
 ひな形のケースは読み取りだけなので、SteamVR と自分のアプリを先に起動しておきます。`./myapp.toml` は `suite` を実行するフォルダーから探します。
 
-`--profile` を受け付けるコマンドには必ず自分のプロファイルを指定してください。省いたコマンドは ASTAROT を対象にします（`app`、`overlay`、`caption`、`logs`、`soak`、`upgrade`）。
+自分のアプリを対象にするには `--profile` を指定します。`app` と `overlay` では省くと ASTAROT が対象になります。`caption`、`soak`、`upgrade` も同様です。`logs` もアプリのログを読む場合は同じです。`--source` を省くか、指定先に `app` を含めるとアプリのログを読みます。
+
+`--require-profile` は上記の 6 コマンドの引数を一律に検査します。`logs --source vrserver` や `logs --source vrcompositor` にも `--profile` を指定してください。SteamVR のログだけを読む場合、`logs` 自体はプロファイルを開きません。
 
 たとえば準備中に `["sergulath", "app", "stop"]` を実行すると ASTAROT が終了します。`--require-profile` を付けると `suite plan` と `suite run` は指定漏れを検出して準備前に終了コード 2 を返します。
 

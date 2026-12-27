@@ -495,6 +495,24 @@ class CommandsTest(unittest.TestCase):
                 self.assertIn("log", err)
 
     @mock.patch.object(host, "WINDOWS", True)
+    def test_press_accepts_profile_and_json_on_either_side_of_press(self):
+        from sergulath.core import press
+
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder) / "custom.toml"
+            profile.write_text("[buttons.APP]\nopen = [0.2, 0.7]\n", encoding="utf-8")
+            options = ["--profile", str(profile), "--format", "json"]
+            result = press.PressResult("APP", "right", [0.2, 0.7])
+            for before, after in ((options, []), ([], options), (["--profile", "astarot", "--format", "text"], options)):
+                with self.subTest(before=before, after=after), \
+                        mock.patch.object(steamvr, "background_client", return_value=contextlib.nullcontext(object())), \
+                        mock.patch.object(press, "press", return_value=result):
+                    code, out, err = _run(["overlay", *before, "press", *after, "--overlay", "APP",
+                                           "--button", "open", "--dry-run"])
+                    self.assertEqual(code, output.NOT_MET, err)
+                    self.assertEqual(json.loads(out)["button"], "open")
+
+    @mock.patch.object(host, "WINDOWS", True)
     def test_press_reports_the_hit_and_exits_1_without_one(self):
         from sergulath.core import press
 

@@ -20,6 +20,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- `overlay press` keeps `--profile` and `--format` given before `press`. It used to fall back to ASTAROT and text output.
 - `overlay --save`, `caption check --save` and `frame overlays --save` save an image in the folder asked for whatever the overlay's key: characters that a file name cannot hold (including DEL) and the first letter of Windows reserved device names (`CON`, `NUL`, `AUX`, `PRN`, `COM1`–`COM9`, `LPT1`–`LPT9`) are written as `%XX`. A key with `/` could not be saved, `../` was written outside the folder, and `CON`/`NUL` hit Windows device names instead of creating a file.
 - `png.encode_rgba` refuses non-positive or above-PNG-limit (`> 2^31 - 1`) image dimensions with `ValueError` instead of writing a 0-pixel PNG or failing in `struct.pack` with `struct.error`.
 - `overlay` and `caption check` verify that `GetOverlayImageData` fits inside the readback buffer, retrying cleanly when an overlay grows between the size probe and pixel read instead of slicing truncated pixel data and failing later during PNG encoding.

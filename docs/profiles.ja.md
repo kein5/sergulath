@@ -69,7 +69,36 @@ button_bounds = "1.2.0"
 
 どの`--for`を選んでも、`profiles check`は値のある表ごとに版を確認します。版が抜けていると`missing`、空文字列や空白だけの文字列、文字列以外の値は`invalid`と表示し、終了コード1を返します。インストール済みの版との照合はしません。
 
-同梱のASTAROT3の座標は0.6.0-beta.2で測り、矩形はその座標を基に決めました。[0.9.0の事前確認](checks/astarot-090.md)では再測定できませんでした。
+同梱の `ASTAROT3` の座標と矩形は [ASTAROT 0.9.0 で測り直しました](checks/astarot-090.md)。
+
+## 自分のアプリで操作の結果を確かめる
+
+ここでは `MYAPP0` の `confirm` を押すと、非表示の `MYAPP1` が開く例を使います。ひな形でボタンと矩形の設定を有効にしてください。キーと座標、矩形、測定時のアプリのバージョンには実際の値を使います。
+
+まずプロファイルを検査します。次の行では起動済みの SteamVR から両方の状態を読み取ります。どちらも入力は送りません。
+
+```sh
+sergulath profiles check --profile ./myapp.toml --for overlay-press
+sergulath overlay --profile ./myapp.toml --key MYAPP0 --key MYAPP1 --format json
+```
+
+両方の `found` が `true` で、`MYAPP0` だけが見えていることを確認してください。
+
+次の操作には仮想コントローラーのドライバーが必要です。`--dry-run` でも仮想の手を接続して動かします。引き金は引きません。
+
+```sh
+sergulath overlay press --profile ./myapp.toml --overlay MYAPP0 --button confirm --dry-run --format json
+```
+
+`hit` が `true` でもボタンに当たったとは限りません。`hit_uv` が測定した矩形の内側にあるかを確認してください。
+
+次のコマンドを実行すると、アプリにトリガー入力を送ります。操作してよい環境でだけ実行してください。
+
+```sh
+sergulath overlay press --profile ./myapp.toml --overlay MYAPP0 --button confirm --expect-visible MYAPP1 --format json
+```
+
+成功すると終了コードは 0 で、`before_visible` は `false`、`after_visible` は `true` です。引き金を離してから 3 秒以内に同じパネルが表示されないと失敗します。再試行の前に状態を読み直してください。
 
 ## 自分のアプリ用のスイートを書く
 

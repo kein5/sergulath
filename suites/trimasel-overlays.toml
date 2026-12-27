@@ -1,0 +1,56 @@
+# Windows, TRIMASEL at 4322ec4. Start SteamVR and TRIMASEL before running.
+# Check registration only: hidden overlays can still be registered.
+# Requires the bundled trimasel profile for a live run.
+# sergulath suite plan --cases suites/trimasel-overlays.toml --require-profile
+# sergulath suite run --cases suites/trimasel-overlays.toml --require-profile
+
+[suite]
+name = "trimasel-overlays"
+
+[[case]]
+id = "T-01"
+group = "overlay"
+title = "Keyboard is registered"
+steps = [
+    { run = ["sergulath", "overlay", "--profile", "trimasel", "--key", "trimasel.keyboard", "--format", "json"], json = { key = "trimasel.keyboard", found = true } },
+]
+
+[[case]]
+id = "T-02"
+group = "overlay"
+title = "Left pointer is registered"
+steps = [
+    { run = ["sergulath", "overlay", "--profile", "trimasel", "--key", "trimasel.pointer.left", "--format", "json"], json = { key = "trimasel.pointer.left", found = true } },
+]
+
+[[case]]
+id = "T-03"
+group = "overlay"
+title = "Right pointer is registered"
+steps = [
+    { run = ["sergulath", "overlay", "--profile", "trimasel", "--key", "trimasel.pointer.right", "--format", "json"], json = { key = "trimasel.pointer.right", found = true } },
+]
+
+[[case]]
+id = "T-04"
+group = "overlay"
+title = "Left laser is registered"
+steps = [
+    { run = ["sergulath", "overlay", "--profile", "trimasel", "--key", "trimasel.beam.left", "--format", "json"], json = { key = "trimasel.beam.left", found = true } },
+]
+
+[[case]]
+id = "T-05"
+group = "overlay"
+title = "Right laser is registered"
+steps = [
+    { run = ["sergulath", "overlay", "--profile", "trimasel", "--key", "trimasel.beam.right", "--format", "json"], json = { key = "trimasel.beam.right", found = true } },
+]
+
+[[case]]
+id = "T-06"
+group = "overlay"
+title = "Launcher is registered"
+steps = [
+    { run = ["sergulath", "overlay", "--profile", "trimasel", "--key", "trimasel.launcher", "--format", "json"], json = { key = "trimasel.launcher", found = true } },
+]

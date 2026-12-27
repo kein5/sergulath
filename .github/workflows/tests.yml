@@ -71,10 +71,20 @@ jobs:
                   paths = {item["path"] for item in report["items"] if item["status"] == "ok"}
                   if f"overlays.{key}" not in paths:
                       raise SystemExit(f"Unexpected profile report: {report}")
-              summary = records("suite", "plan", "--cases", "./suite.toml")[-1]
-              if summary["source"] != "summary" or not summary["planned"]:
-                  raise SystemExit(f"No runnable starter cases: {summary}")
+              # Include the long soak in the plan without running it.
+              plan = ["suite", "plan", "--cases", "./suite.toml", "--require-profile", "--slow"]
+              summary = records(*plan)[-1]
+              if summary["source"] != "summary" or not summary["planned"] or summary["skipped"]:
+                  raise SystemExit(f"Unexpected starter plan with --slow: {summary}")
               print(summary)
+
+              # A valid command with an implicit app must fail for the missing profile.
+              (root / "suite.toml").write_text(
+                  '[suite]\nname = "implicit"\n[[case]]\nid = "A"\ntitle = "status"\n'
+                  'steps = [{ run = ["sergulath", "app", "status"] }]\n', encoding="utf-8")
+              rejected = subprocess.run(["sergulath", *plan], cwd=root, capture_output=True)
+              if rejected.returncode != 2 or b"--profile" not in rejected.stderr:
+                  raise SystemExit(f"Expected an explicit profile error: {rejected}")
       - name: Without a desktop, window capture ends with "unsupported" on Linux
         if: runner.os == 'Linux'
         run: |

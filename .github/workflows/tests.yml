@@ -48,6 +48,33 @@ jobs:
           sergulath --version
           sergulath --help
           sergulath profiles --format json
+      - name: Check bundled and custom profiles outside the checkout
+        shell: python {0}
+        run: |
+          import json
+          import shutil
+          import subprocess
+          import tempfile
+          from pathlib import Path
+
+          with tempfile.TemporaryDirectory() as folder:
+              root = Path(folder)
+              shutil.copyfile("examples/myapp-profile.toml", root / "myapp.toml")
+              shutil.copyfile("examples/myapp-suite.toml", root / "suite.toml")
+
+              def records(*args):
+                  data = subprocess.check_output(["sergulath", *args, "--format", "json"], cwd=root)
+                  return [json.loads(line) for line in data.splitlines()]
+
+              for profile, key in (("astarot", "ASTAROT0"), ("./myapp.toml", "MYAPP0")):
+                  report, = records("profiles", "check", "--profile", profile, "--for", "overlay")
+                  paths = {item["path"] for item in report["items"] if item["status"] == "ok"}
+                  if f"overlays.{key}" not in paths:
+                      raise SystemExit(f"Unexpected profile report: {report}")
+              summary = records("suite", "plan", "--cases", "./suite.toml")[-1]
+              if summary["source"] != "summary" or not summary["planned"]:
+                  raise SystemExit(f"No runnable starter cases: {summary}")
+              print(summary)
       - name: Without a desktop, window capture ends with "unsupported" on Linux
         if: runner.os == 'Linux'
         run: |

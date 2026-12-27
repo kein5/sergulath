@@ -69,7 +69,34 @@ Replace `MYAPP0` with the overlay key. Set `buttons` to the app version you meas
 
 For every `--for` target, `profiles check` requires a nonblank version string for each nonempty measurement table. It reports the field path as `missing` or `invalid` and exits with 1. It does not compare versions with the installed app.
 
-The bundled ASTAROT3 points were measured on 0.6.0-beta.2. The rectangles use those points as their basis. The [0.9.0 preflight](checks/astarot-090.md) produced no new measurements.
+The bundled `ASTAROT3` points and rectangles were [remeasured on ASTAROT 0.9.0](checks/astarot-090.md).
+
+## Verify a press in your own app
+
+Suppose pressing `confirm` on `MYAPP0` reveals an existing hidden panel, `MYAPP1`. Uncomment the button, bounds and target version tables in the starter profile. Replace the keys, point, bounds and measurement versions with your own values.
+
+Check the profile offline, then read both overlays from the running app in SteamVR. Neither command sends input.
+
+```sh
+sergulath profiles check --profile ./myapp.toml --for overlay-press
+sergulath overlay --profile ./myapp.toml --key MYAPP0 --key MYAPP1 --format json
+```
+
+Check that both records have `found: true` and only `MYAPP0` is visible. The next step needs the virtual controller driver. Even with `--dry-run`, it connects and moves a virtual hand. It leaves the trigger alone.
+
+```sh
+sergulath overlay press --profile ./myapp.toml --overlay MYAPP0 --button confirm --dry-run --format json
+```
+
+A `hit` on the overlay can miss the button. Check that `hit_uv` falls inside the measured rectangle.
+
+The following command pulls the trigger. Run it only where you intend to operate the app.
+
+```sh
+sergulath overlay press --profile ./myapp.toml --overlay MYAPP0 --button confirm --expect-visible MYAPP1 --format json
+```
+
+Success means exit 0 with `before_visible: false` and `after_visible: true`. The same panel must become visible within three seconds of trigger release. Read the state again before retrying a failed check.
 
 ## Write a suite for your app
 

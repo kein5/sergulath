@@ -124,6 +124,18 @@ def _all_pids(names: list[str]) -> list[tuple[str, int]]:
     return found
 
 
+def input_refusal(args) -> str:
+    if args.action == "press" and "" in args.names:
+        return ("--prefix" if args.prefix else "app press") + " requires a non-empty NAME for each control"
+    if args.action == "type" and args.field == "":
+        return "--field requires a non-empty NAME"
+    if args.action == "press" and (not math.isfinite(args.timeout) or args.timeout < 0):
+        return "--timeout must be finite and 0 or more"
+    if args.action == "type" and "" in args.then:
+        return "--then requires a non-empty NAME"
+    return ""
+
+
 def run(args) -> int:
     if args.action == "start":
         return _start(args)
@@ -163,17 +175,8 @@ def run(args) -> int:
         output.emit({"stopped": before, "running": left}, f"stopped {len(before)}" + (f"; still running {left}" if left else ""),
                     args.format)
         return output.FAILED if left else output.OK
-    if args.action == "press" and "" in args.names:
-        output.note(("--prefix" if args.prefix else "app press") + " requires a non-empty NAME for each control")
-        return output.USAGE
-    if args.action == "type" and args.field == "":
-        output.note("--field requires a non-empty NAME")
-        return output.USAGE
-    if args.action == "press" and (not math.isfinite(args.timeout) or args.timeout < 0):
-        output.note("--timeout must be finite and 0 or more")
-        return output.USAGE
-    if args.action == "type" and "" in args.then:
-        output.note("--then requires a non-empty NAME")
+    if why := input_refusal(args):
+        output.note(why)
         return output.USAGE
     if args.action in ("press", "type", "home"):
         uia.require_supported(f"app {args.action}")

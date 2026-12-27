@@ -186,6 +186,29 @@ class RefusedCommandTest(unittest.TestCase):
                 for secret in hidden:
                     self.assertNotIn(secret, err)
 
+    def test_bad_window_input_stops_before_setup_without_printing_text(self):
+        for args, reason in (
+                (["press", "OK", ""], "non-empty NAME"),
+                (["press", "OK", "--timeout", "nan"], "--timeout"),
+                (["press", "OK", "--timeout", "-1"], "--timeout"),
+                (["type", "--field", "", "--text", "SECRET"], "--field"),
+                (["type", "--field", "Message", "--text", "SECRET", "--then", ""], "--then")):
+            argv = ["sergulath", "app", *args]
+            with self.subTest(args=args):
+                for action in ("plan", "run"):
+                    code, out, err = self.suite(action, case("A", step(argv)))
+                    self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                    self.assertNotIn("SECRET", err)
+                    if action == "run":
+                        self.assertIn(reason, err)
+                self.assertEqual(self.suite("plan", case("A", step(argv, ", exit = [2]")))[0], output.OK)
+
+    def test_empty_text_and_zero_wait_are_valid_window_inputs(self):
+        text = case("A", step(["sergulath", "app", "type", "--field", "Message", "--text", ""]),
+                    step(["sergulath", "app", "press", "OK", "--timeout", "0"]))
+        code, _, err = self.suite("plan", text)
+        self.assertEqual(code, output.OK, err)
+
     def test_direct_press_is_checked_before_setup_without_disclosing_arguments_in_plan(self):
         profile = self.root / "private.toml"
         profile.write_text("[laser]\npitch_up_deg = nan\n", encoding="utf-8")

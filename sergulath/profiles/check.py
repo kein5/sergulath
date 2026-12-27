@@ -7,7 +7,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 
 from ..core import app, upgrade
 
-TARGETS = ("overlay", "overlay-press", "app-status", "caption-sample", "upgrade", "logs")
+TARGETS = ("overlay", "overlay-press", "app-status", "app-window", "caption-sample", "upgrade", "logs")
 # What commands read from [app] to find the app's process, and to work in its windows.
 PROCESS_FIELDS = ("app.process", "app.legacy_process")
 WINDOW_FIELDS = (*PROCESS_FIELDS, "app.main_window_title", "app.other_windows", "app.exe", "app.legacy_exe")
@@ -197,17 +197,16 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
         string(info, "process", "app")
         if "legacy_process" in info:
             strings(info["legacy_process"], "app.legacy_process")
-        # Status always resolves the executable. Sample stop only needs this fallback
-        # when the main window is hidden, and start requires an explicit override then.
+        # Window actions need the executable only when the main window is hidden.
         if target != "upgrade" and app.given_executable() is None:
-            string(info, "exe", "app", optional=target == "caption-sample")
+            string(info, "exe", "app", optional=target in ("caption-sample", "app-window"))
             if "legacy_exe" in info:
                 strings(info["legacy_exe"], "app.legacy_exe")
-        if target in ("caption-sample", "upgrade"):
+        if target in ("caption-sample", "app-window", "upgrade"):
             string(info, "main_window_title", "app")
         if target == "upgrade":
             table(info, "check_settings", "app.check_settings", optional=True)
-        if target == "caption-sample":
+        if target in ("caption-sample", "app-window"):
             windows = table(info, "other_windows", "app.other_windows", optional=True)
             for role, titles in (windows or {}).items():
                 if isinstance(titles, str):

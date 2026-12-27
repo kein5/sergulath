@@ -136,8 +136,8 @@ def run(args) -> int:
         if not _valid_names(info.get("legacy_process", [])):
             output.note("app.legacy_process must be a list of non-empty strings")
             return output.USAGE
-    problems = check.unusable(profile, "app-status" if args.action == "status" else "caption-sample", *_fields(args),
-                              lang=getattr(args, "lang", "ja"))
+    target = {"status": "app-status", "home": "caption-sample"}.get(args.action, "app-window")
+    problems = check.unusable(profile, target, *_fields(args), lang=getattr(args, "lang", "ja"))
     if problems:
         output.note(f"app {args.action} cannot use profile {args.profile}: " + "; ".join(problems))
         return output.USAGE

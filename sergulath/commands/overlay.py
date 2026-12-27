@@ -78,12 +78,18 @@ def _press_profile_problems(args, profile: dict) -> list[str]:
     return []
 
 
-def press_refusal(args) -> str:
-    """Why an `overlay press --button` command cannot use its profile, or "" when it can (or the profile is not there yet)."""
-    if args.button is None:
-        return ""
+def _target_problem(args) -> str:
     if not args.overlay.strip():
         return "--overlay must not be blank"
+    if args.at is not None and not all(0 <= value <= 1 for value in args.at):
+        return "--at coordinates must be between 0 and 1 inclusive"
+    return ""
+
+
+def press_refusal(args) -> str:
+    """Check the target even when setup has yet to create the profile."""
+    if problem := _target_problem(args):
+        return problem
     try:
         profile = profiles.load(args.profile)
     except profiles.UnknownProfile:
@@ -101,8 +107,8 @@ def _press(args) -> int:
     if args.dry_run and (args.expect_visible or args.expect_hidden):
         output.note("a dry run cannot verify a visibility change")
         return output.USAGE
-    if not args.overlay.strip():
-        output.note("--overlay must not be blank")
+    if problem := _target_problem(args):
+        output.note(problem)
         return output.USAGE
     if not math.isfinite(args.distance) or args.distance <= 0:
         output.note("--distance must be finite and positive")
@@ -123,9 +129,6 @@ def _press(args) -> int:
         bounds = profile.get("button_bounds", {}).get(args.overlay, {}).get(args.button)
     else:
         u, v = args.at
-        if not (0 <= u <= 1 and 0 <= v <= 1):
-            output.note("--at coordinates must be between 0 and 1 inclusive")
-            return output.USAGE
     pitch = float(profile.get("laser", {}).get("pitch_up_deg", 0.0))
     with steamvr.background_client() as openvr:
         result = press.press(openvr, args.overlay, u, v, hand=args.hand, distance_m=args.distance,

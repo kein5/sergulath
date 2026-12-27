@@ -10,6 +10,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- `suite plan` and `suite run` check the target and aiming settings of `overlay press --at` before setup. Invalid coordinates used to fail only after setup ran.
 - `audio check` refuses to listen for less time than `--min-active` (exit 2) unless a command follows `--`. It answered silence whatever was playing, so `--expect silence` passed.
 - `suite run --record` also keeps a log of a command whose time is up, with what it printed until then. It kept none, so the record had nothing on the steps that hang.
 - `suite run` and `suite plan` refuse a case file (exit 2) in which a `sergulath` command to be run has an action or option that it does not have, or presses an overlay button missing or invalid in its profile, and name the case and step. The mistake was found in the middle of a run, after setup had restarted SteamVR, and `suite plan` said nothing. A step whose `exit` has 2 is let through, as is a profile path that does not exist yet.

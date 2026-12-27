@@ -163,6 +163,27 @@ class RefusedCommandTest(unittest.TestCase):
                 for secret in hidden:
                     self.assertNotIn(secret, err)
 
+    def test_direct_press_is_checked_before_setup_without_disclosing_arguments_in_plan(self):
+        profile = self.root / "private.toml"
+        profile.write_text("[laser]\npitch_up_deg = nan\n", encoding="utf-8")
+        future = self.root / "future.toml"
+        for path, key, u, v, reason in (
+                (future, "SECRET", "-0.1", "0", "--at"),
+                (future, "SECRET", "1", "1.1", "--at"),
+                (future, "SECRET", "nan", "1", "--at"),
+                (future, "SECRET", "0", "inf", "--at"),
+                (future, " ", "0", "1", "--overlay"),
+                (profile, "SECRET", "0", "1", "laser.pitch_up_deg")):
+            with self.subTest(key=key, u=u, v=v):
+                argv = ["sergulath", "overlay", "press", "--profile", str(path), "--overlay", key, "--at", u, v]
+                code, out, err = self.suite("plan", case("A", step(argv)))
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertNotIn("SECRET", err)
+                self.assertNotIn(str(path), err)
+                code, out, err = self.suite("run", case("A", step(argv)))
+                self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False))
+                self.assertIn(reason, err)
+
     def test_overlay_press_that_exists_or_may_be_meant_is_let_through(self):
         missing = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "language"]
         custom = self.root / "custom.toml"
@@ -173,6 +194,8 @@ class RefusedCommandTest(unittest.TestCase):
                 ("bundled button exists", case("A", step(["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "log"])), ()),
                 ("custom button exists", case("A", step(["sergulath", "overlay", "press", "--profile", str(custom), "--overlay", "APP", "--button", "ok"])), ()),
                 ("profile not created yet", case("A", step(["sergulath", "overlay", "press", "--profile", str(future), "--overlay", "APP", "--button", "ok"])), ()),
+                ("corners without a profile yet", case("A", step(["sergulath", "overlay", "press", "--profile", str(future),
+                                                                    "--overlay", "APP", "--at", "0", "1"])), ()),
                 ("direct coordinates", case("A", step(["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--at", "0.5", "0.5"])), ()),
                 ("exit 2 is wanted", case("A", step(missing, ", exit = [2]")), ()),
                 ("manual", case("A", step(missing), manual="needs a person") + good, ()),

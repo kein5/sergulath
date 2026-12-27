@@ -129,19 +129,18 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
                     string(entry, section, prefix)
 
     if target == "overlay":
-        table(profile, "legacy_overlays", "legacy_overlays", optional=True)
         pixels = table(profile, "overlay_pixels", "overlay_pixels", optional=True)
         if pixels and "bgra" in pixels:
             strings(pixels["bgra"], "overlay_pixels.bgra")
-        overlays = table(profile, "overlays", "overlays")
-        if overlays == {}:
-            record("overlays", "at least one overlay", "missing")
-        elif overlays:
-            for key in overlays:
-                if key.strip():
-                    string(overlays, key, "overlays")
+        for section in ("overlays", "legacy_overlays"):
+            overlays = table(profile, section, section, optional=section == "legacy_overlays")
+            if section == "overlays" and overlays == {}:
+                record(section, "at least one overlay", "missing")
+            for key in overlays or {}:
+                if key.strip() and "\0" not in key:
+                    string(overlays, key, section)
                 else:
-                    record(f"overlays.{key!r}", "non-empty overlay key", "invalid")
+                    record(f"{section}.{key!r}", "non-blank overlay key without NUL", "invalid")
         return items
 
     if target == "overlay-press":

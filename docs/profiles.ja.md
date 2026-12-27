@@ -43,7 +43,8 @@ sergulath profiles check --profile ./myapp.toml --for caption-sample --lang en -
 sergulath profiles check --profile ./myapp.toml --for upgrade
 ```
 
-- `overlay` は通常の一覧用に、キーと説明（文字列）が1組以上ある `[overlays]` を確認します。書いてあれば `[legacy_overlays]` が表であることと、`overlay_pixels.bgra` が文字列のリストであることも確認します。`overlay` と `caption check --save` も自分が読む項目に同じ規則を当て、SteamVR に接続する前に終了コード 2 で止まります。
+- `overlay` では `[overlays]` に最低1件の登録が必要です。任意の `[legacy_overlays]` も含めてキーと説明には空白以外の文字を含む文字列を使います。キーに NUL 文字は使えません。
+  `overlay_pixels.bgra` は文字列のリストです。`overlay` と `caption check --save` は使う項目に誤りがあれば SteamVR に接続する前に終了コード 2 で止まります。
 - `overlay-press` は `overlay press --button` が読む項目を確認します。ボタンが1つ以上あり、座標がすべて 0 から 1 の `[u, v]` で、矩形がすべて同じ名前のボタンの座標を囲んでいる必要があります。対応するボタンのない矩形は実行時に無視されるため、ボタンの欠落として表示します。`laser.pitch_up_deg` は書く場合は有限の数値、`[holders]` の値は `left` か `right` です。`overlay press --at` にはボタンの記載は要りません。`overlay press` も、指定したオーバーレイとボタンに同じ規則を当てます。不正な値があれば、仮想の手を動かす前に終了コード 2 で止まります。
 - `app-status` は `app.process` と、環境変数 `SERGULATH_APP_EXE` で指定していない場合は `app.exe` を確認します。
 - `caption-sample` は `app.process`、`app.main_window_title` と、指定言語の開始・停止両方の名前を確認します。既定は `--lang ja --line one` です。`tab_one` と `tab_multi` は選んだ方だけが必要です。`back` は必須、`close_settings` は任意です。`[captions]` は不要です。メイン画面が隠れていると、再表示には開始時に `SERGULATH_APP_EXE`、停止時に同変数か `app.exe` が必要です。

@@ -37,6 +37,7 @@ from ..core import host
 from ..core import suite as core
 from . import app as app_command
 from . import overlay as overlay_command
+from . import soak as soak_command
 from ._run import refusal
 
 NAME = "suite"
@@ -155,6 +156,9 @@ def refused(suite: core.Suite, cases: list[core.PlannedCase], *, require_profile
             continue
         if getattr(inner, "profile", None) is implicit:
             yield where, argv, MISSING_PROFILE
+        elif not expects_usage and inner.command == "soak":
+            if why := soak_command.input_refusal(inner):
+                yield where, argv, why
         elif not expects_usage and inner.command == "app":
             if why := app_command.input_refusal(inner):
                 yield where, argv, why

@@ -22,6 +22,9 @@ Run it from the repository's root (the case file's paths are relative to it).
 Repeat `--only` to select several IDs in file order. Only planned cases switch phases.
 Both refuse the file (exit 2) when a `sergulath` command to be run has an action or option that
 it does not have, or presses an overlay button that its profile does not have.
+For a direct press, both coordinates after `--at` must be in [0, 1] and the overlay key must
+not be blank. The suite checks these even if setup will create the profile. If the profile
+already exists, it also checks the laser angle and the holder for that overlay.
 
 ```sh
 sergulath suite plan --cases suites/astarot-e2e.toml --only E25 --format json

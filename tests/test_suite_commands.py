@@ -59,6 +59,29 @@ class RefusedCommandTest(unittest.TestCase):
                 self.assertEqual((code, self.changed.exists()), (output.USAGE, False), err)
                 self.assertIn("'pres'", err)
 
+    def test_require_profile_rejects_implicit_targets_before_setup(self):
+        nested = ["sergulath", "hmd", "run", "--", "sergulath", "app", "status"]
+        text = case("A", step(nested), step(["sergulath", "overlay", "--key", "PRIVATE"], ", exit = [2]"))
+        head = 'teardown = [["sergulath", "app", "stop"]]'
+        self.assertEqual(self.suite("plan", text, head=head)[0], output.OK)
+        for action in ("plan", "run"):
+            with self.subTest(action=action):
+                code, out, err = self.suite(action, text, head=head, options=("--require-profile",))
+                self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False))
+                for where in ("suite.teardown", "case A, step 1", "case A, step 2"):
+                    self.assertIn(where, err)
+                self.assertIn("--profile", err)
+                self.assertNotIn("PRIVATE", err)
+
+    def test_require_profile_allows_explicit_choices_and_ignores_unplanned_steps(self):
+        text = case("A", step(["sergulath", "app", "--profile=astarot", "status"]),
+                    step(["sergulath", "overlay", "press", "--profile", "future.toml", "--overlay", "X", "--at", "0", "1"]),
+                    step(["sergulath", "watch", "--count", "1"]), step(["external", "app", "stop"]))
+        text += case("B", step(["sergulath", "app", "stop"]), slow=True)
+        code, _, err = self.suite("plan", text, options=("--require-profile",))
+        self.assertEqual(code, output.OK, err)
+        self.assertEqual(self.suite("plan", text, options=("--require-profile", "--slow"))[0], output.USAGE)
+
     def test_a_plan_says_where_but_shows_no_arguments(self):
         code, out, err = self.suite("plan", case("B", step(TYPO)))
         self.assertEqual((code, out), (output.USAGE, ""))

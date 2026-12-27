@@ -3,8 +3,8 @@
 #
 #   cp examples/myapp-profile.toml ./myapp.toml
 #   cp examples/myapp-suite.toml ./myapp-suite.toml
-#   sergulath suite plan --cases ./myapp-suite.toml
-#   sergulath suite run --cases ./myapp-suite.toml
+#   sergulath suite plan --cases ./myapp-suite.toml --require-profile
+#   sergulath suite run --cases ./myapp-suite.toml --require-profile
 #
 # These cases only read: start SteamVR and your app first. Nothing here starts, stops or
 # changes anything.

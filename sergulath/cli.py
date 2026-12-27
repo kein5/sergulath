@@ -38,7 +38,7 @@ Suite steps and child commands can invoke these commands too.
 driver run and hmd run pass through the child's exit code unless --strict-restore reports recovery failure (4)."""
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(*, default_profile="astarot") -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="sergulath",
         description="Operate and check SteamVR overlay apps on a real headset.",
@@ -51,6 +51,8 @@ def build_parser() -> argparse.ArgumentParser:
         p = sub.add_parser(command.NAME, help=command.HELP, description=command.__doc__,
                            formatter_class=argparse.RawDescriptionHelpFormatter)
         command.add_arguments(p)
+        if p.get_default("profile") == "astarot":
+            p.set_defaults(profile=default_profile)
         p.set_defaults(run=command.run, tool=command.NAME)  # `command` is taken: hmd/driver run use it for CMD
     return parser
 

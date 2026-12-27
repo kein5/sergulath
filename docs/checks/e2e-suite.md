@@ -17,7 +17,7 @@ Run it from the repository's root (the case file's paths are relative to it).
 
 ## Preview a run offline
 
-`suite list` shows case attributes. `suite plan` reads only the TOML file and shows what
+`suite list` shows case attributes. `suite plan` reads the case file and available overlay press profiles. It shows what
 `suite run` would do if setup succeeds and the run finishes without interruption.
 Repeat `--only` to select several IDs in file order. Only planned cases switch phases.
 Both refuse the file (exit 2) when a `sergulath` command to be run has an action or option that

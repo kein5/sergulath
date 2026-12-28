@@ -102,6 +102,18 @@ def _emit_changes(changes, fmt, snapshot=None) -> None:
 
 
 def input_refusal(args) -> str:
+    # Suite diagnostics must not echo keys or values from the case file.
+    if args.action == "show":
+        try:
+            for key in args.keys:
+                settings.split(key)
+        except ValueError:
+            return "settings show requires keys in section.name form"
+    if args.action == "set":
+        try:
+            _parse_pairs(args.pairs)
+        except (ValueError, RecursionError):
+            return "settings set requires section.name=VALUE with finite numbers"
     if args.action != "restore":
         return ""
     if args.timeout is not None and (not args.restart or not math.isfinite(args.timeout) or args.timeout <= 0):

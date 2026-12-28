@@ -357,6 +357,8 @@ def _parse_helper_output(completed: subprocess.CompletedProcess[str], backend: s
         return {"ok": False, "error": f"{backend} returned invalid JSON: {e.msg}"}
     if not isinstance(parsed, dict):
         return {"ok": False, "error": f"{backend} returned unexpected JSON: {type(parsed).__name__}"}
+    if not isinstance(parsed.get("ok"), bool):
+        return {"ok": False, "error": f"{backend} returned an invalid response: expected boolean ok"}
     return parsed
 
 

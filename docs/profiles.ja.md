@@ -111,7 +111,7 @@ sergulath overlay press --profile ./myapp.toml --overlay MYAPP0 --button confirm
 
 上の例に `--require-on-target` を加えると、狙った範囲を外した場合に終了コード 1 を返します。`--dry-run` を省くとコントローラーを動かす前に終了コード 2 を返します。
 
-繰り返し確認するときは[照準確認のスイート](../examples/myapp-aim-suite.toml)をコピーし、`MYAPP0` と `confirm` を置き換えます。`myapp.toml` と同じ場所で `sergulath suite plan --cases myapp-aim-suite.toml --require-profile` を実行すると、操作せずに計画を確認できます。`plan` を `run` に変えるとプロファイルと表示状態を確認してから仮想の手を動かします。引き金は引きません。
+繰り返し確認するときは[照準確認のスイート](../examples/myapp-aim-suite.toml)をコピーし、`MYAPP0` と `confirm` を置き換えます。`myapp.toml` と同じ場所で `sergulath suite plan --cases myapp-aim-suite.toml --require-profile` を実行すると、操作せずに計画を確認できます。`plan` を `run` に変えるとプロファイルを検査し、ドライバーの登録と応答を確認します。続いてオーバーレイの表示を確認できた場合だけ仮想の手を動かします。引き金は引きません。
 
 次のコマンドを実行すると、アプリにトリガー入力を送ります。操作してよい環境でだけ実行してください。
 

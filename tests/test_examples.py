@@ -169,7 +169,11 @@ class AimSuiteTest(unittest.TestCase):
             code, _, err = _run(["suite", "plan", "--cases", str(path), "--require-profile"])
             self.assertEqual(code, output.OK, err)
         case, = suite.load(path).cases
-        check, visible, aim = case.steps
+        check, driver, visible, aim = case.steps
+        self.assertEqual(driver.run, ["sergulath", "driver", "status", "--require-loaded", "--format", "json"])
+        for registered, loaded in ((True, True), (True, False), (False, True), (False, False)):
+            reply = json.dumps({"registered": registered, "loaded": loaded})
+            self.assertEqual(suite.json_matches(reply, driver.json), registered and loaded)
         self.assertIn("overlay-press", check.run)
         self.assertIs(visible.json["visible"], True)
         args = cli.build_parser().parse_args(aim.run[1:])

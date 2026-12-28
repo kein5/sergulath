@@ -52,7 +52,7 @@ def wait_visible(key, want, timeout=3.0):
 sg("steamvr", "wait", "--until", "tracking", "--timeout", "60")
 sg("controller", "connect", "--hand", "left")
 sg("controller", "connect", "--hand", "right")
-sg("controller", "dashboard", "close")  # SteamVR opens it when no game runs; apps get no buttons then
+sg("controller", "dashboard", "close", "--require-input")
 time.sleep(2)
 sg("controller", "pose", "--hand", "left", "--show", "ASTAROT3")
 time.sleep(6)  # the launcher shows after the wrist is looked at, then plays its intro

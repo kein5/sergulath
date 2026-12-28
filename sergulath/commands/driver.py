@@ -9,7 +9,8 @@
                                     through its status window, starts it again through Steam and
                                     waits until the driver answers (exit 4 if it never does).
   driver unregister [--restart]     Remove it again, and with --restart start SteamVR without it.
-  driver status                     Whether it is registered, loaded, and what its controllers do.
+  driver status [--require-loaded]  Report registration and controller state. By default, registration
+                                    alone is enough. With --require-loaded the driver must also answer.
   driver worn on | off              Tell SteamVR on this PC that someone wears the headset (its
                                     proximity input), so it does not go to standby during a check
                                     nobody wears. Needs the driver loaded; ends with SteamVR.
@@ -53,6 +54,8 @@ def add_arguments(parser) -> None:
             p.add_argument("--suite-hmd-v1", action="store_true", help=argparse.SUPPRESS)
         output.add_format(p)
     status = sub.add_parser("status", help="registered, loaded, and the controllers' state")
+    status.add_argument("--require-loaded", action="store_true",
+                        help="exit 1 unless the driver is registered and answers the state request")
     output.add_format(status)
     worn = sub.add_parser("worn", help="tell SteamVR on this PC that the headset is worn, or stop that")
     worn.add_argument("state", choices=("on", "off"), help="on until SteamVR ends, or off")
@@ -106,7 +109,8 @@ def run(args) -> int:
     if args.action == "status":
         record = _status_record()
         output.emit(record, _status_text(record), args.format)
-        return output.OK if record["registered"] else output.NOT_MET
+        met = record["registered"] and (not args.require_loaded or record["loaded"])
+        return output.OK if met else output.NOT_MET
     if args.action == "worn":
         driver.hold_worn(args.state == "on")
         output.emit({"worn": args.state == "on"},

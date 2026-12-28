@@ -125,13 +125,22 @@ The summary counts standby and Frame probe failures (SSH, initialization or inte
 
 With `--format json`, each run gets one `invalid_pose` row. A single `summary` row comes last, even when the exit code is 1. In that case, `hmd_samples` is 0, but `missing_hmd` and `frame_errors` can still be nonzero. Exit codes are 0 for success, 1 for no HMD samples, 2 for malformed input (including a truncated JSON line) and 4 for a file error.
 
-To inspect one OpenVR overlay offline, select its exact key. This example reads a JSON Lines recording made with `watch --profile trimasel --format json`.
+To check the TRIMASEL keyboard, start SteamVR and TRIMASEL on Windows. Create the `records` folder if needed. Choose an unused file name in both commands because `>` overwrites an existing file.
+
+The first command samples the keyboard three times, one second apart. The second reads that file offline. For another app, use its profile and the same exact key in both commands.
 
 ```sh
-sergulath watch summary --input records/watch.jsonl --overlay-key trimasel.keyboard --format json
+sergulath watch --profile trimasel --overlay trimasel.keyboard --count 3 --interval 1 --format json > records/keyboard.jsonl
+sergulath watch summary --input records/keyboard.jsonl --overlay-key trimasel.keyboard --format json
 ```
 
 The single `overlay_summary` row counts distinct sample numbers for that key (`samples`). Each is either `visible`, `hidden` (found but not visible) or `not_found`. Lookup errors also count as `not_found`. Visibility uses the OpenVR flag alone. `missing` counts numbers from zero through the last recorded sample with no row for this key. Frame rows do not supply OpenVR observations. Repeated rows must agree on time, found and visible. Exit 0 means at least one observation, even if the overlay was never found. Exit 1 means none. No headset row is needed.
+
+If the keyboard was visible once and hidden twice, the result looks like this. Check `visible` to tell whether it appeared. Exit 0 alone cannot tell you.
+
+```json
+{"source":"overlay_summary","key":"trimasel.keyboard","samples":3,"visible":1,"hidden":2,"not_found":0,"missing":0}
+```
 
 Records can show a room, a desktop or file names. Git ignores `records/`.
 
@@ -334,7 +343,7 @@ Run `sergulath --help` to list commands. For a command's options, use its own he
 | Command | What it does | Stage |
 |---|---|---|
 | `sergulath watch` | Samples headset and controller connection, pose validity, tracking result and the headset's activity level at a fixed interval | 0, done |
-| `sergulath watch summary` | Finds intervals of invalid headset poses in a saved JSON Lines session, offline | 0, done |
+| `sergulath watch summary` | Summarizes invalid headset poses or one overlay's visibility from saved JSON Lines | 0, done |
 | `sergulath logs` | Builds one timeline from `vrserver.txt`, `vrcompositor.txt` (with what SteamVR moved to `*.previous.txt`) and the app's log (local time with its offset) | 0, done |
 
 ### Capture and captions

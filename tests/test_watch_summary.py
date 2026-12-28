@@ -375,6 +375,16 @@ class RoundWithoutDevicesTest(unittest.TestCase):
         totals = json.loads(out.splitlines()[-1])
         return code, totals["hmd_samples"], totals["missing_hmd"], totals["frame_errors"]
 
+    def test_trimasel_recording_keeps_unfound_overlays_when_the_headset_leaves(self):
+        recording = self.watch([True, False], "--profile", "trimasel", "--format", "json")
+        path = self.folder / "watch.jsonl"
+        path.write_text(recording, encoding="utf-8")
+        key = "trimasel.keyboard"
+        code, out, err = _run(["watch", "summary", "--input", str(path), "--overlay-key", key, "--format", "json"])
+        self.assertEqual((code, err), (output.OK, ""))
+        self.assertEqual(json.loads(out), dict(source="overlay_summary", key=key, samples=2,
+                                               visible=0, hidden=0, not_found=2, missing=0))
+
     def test_rounds_after_the_headset_went_count_as_missing(self):
         for options, frame_errors in [([], 0), (["--overlay", "A"], 0), (["--frame"], 5)]:
             with self.subTest(options=options):

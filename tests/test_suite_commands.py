@@ -308,6 +308,21 @@ class RefusedCommandTest(unittest.TestCase):
         code, _, err = self.suite("plan", text)
         self.assertEqual(code, output.OK, err)
 
+    def test_overlay_listing_is_checked_before_setup_without_loading_a_future_profile(self):
+        listing = ["sergulath", "overlay", "--profile", str(self.root / "future.toml"), "--key", "PRIVATE"]
+        for option, value in (("--key", " "), ("--save", "")):
+            invalid = listing + [option, value]
+            for action in ("plan", "run"):
+                with self.subTest(option=option, action=action):
+                    code, out, err = self.suite(action, case("A", step(invalid)))
+                    self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                    self.assertNotIn("PRIVATE", err)
+                    if action == "run":
+                        self.assertIn(option, err)
+            text = case("A", step(listing), step(invalid, ", exit = [2]"))
+            code, _, err = self.suite("plan", text, options=("--require-profile",))
+            self.assertEqual(code, output.OK, err)
+
     def test_direct_press_is_checked_before_setup_without_disclosing_arguments_in_plan(self):
         profile = self.root / "private.toml"
         profile.write_text("[laser]\npitch_up_deg = nan\n", encoding="utf-8")

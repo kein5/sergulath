@@ -162,17 +162,27 @@ def add_arguments(parser) -> None:
     output.add_format(parser)
 
 
-def run(args) -> int:
+def _filters(args) -> tuple[datetime | None, str]:
+    """Return the cutoff and any error without opening the profile or logs."""
     if not math.isfinite(args.minutes) or args.minutes < 0:
-        output.note("--minutes must be finite and 0 or more")
-        return output.USAGE
+        return None, "--minutes must be finite and 0 or more"
     try:
         since = datetime.now().astimezone() - timedelta(minutes=args.minutes) if args.minutes > 0 else None
     except OverflowError:
-        output.note("--minutes is too large")
-        return output.USAGE
+        return None, "--minutes is too large"
     if args.grep is not None and not args.grep.strip():  # nearly every line has it: a check would always pass
-        output.note("--grep must not be blank")
+        return None, "--grep must not be blank"
+    return since, ""
+
+
+def input_refusal(args) -> str:
+    return _filters(args)[1]
+
+
+def run(args) -> int:
+    since, problem = _filters(args)
+    if problem:
+        output.note(problem)
         return output.USAGE
     sources = set(args.source or ("vrserver", "vrcompositor", "app"))
     folder = steamvr_status.steam_logs_folder()

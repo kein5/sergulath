@@ -131,16 +131,25 @@ def state() -> dict:
 
 def hold_worn(on: bool, timeout: float = 3.0) -> None:
     """Hold the headset's proximity input on this PC at true, or let go of it; wait until SteamVR took it."""
-    send("worn hold" if on else "worn release")
     if not on:
+        send("worn release")
         return
-    deadline = time.monotonic() + timeout
-    while (error := state().get("worn_error")) != 0:
-        if time.monotonic() >= deadline:
-            send("worn release")
-            raise DriverError("SteamVR did not take the headset's proximity input "
-                              + (f"(input error {error})" if error is not None else "(no answer in time)"))
-        time.sleep(0.1)
+    try:
+        send("worn hold")
+        deadline = time.monotonic() + timeout
+        while True:
+            error = state().get("worn_error")
+            if error is not None and type(error) is not int:
+                raise DriverError("invalid worn_error in driver state reply")
+            if error == 0:
+                return
+            if time.monotonic() >= deadline:
+                reason = f"input error {error}" if error is not None else "no answer in time"
+                raise DriverError(f"SteamVR did not take the headset's proximity input ({reason})")
+            time.sleep(0.1)
+    except BaseException:
+        send("worn release")
+        raise
 
 
 def set_pose(openvr, hand: str, standing) -> list[float]:

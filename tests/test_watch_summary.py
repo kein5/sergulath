@@ -166,11 +166,16 @@ class WatchSummaryTest(unittest.TestCase):
             code, out, _ = _run(args + ["found"])
             self.assertEqual(code, output.OK if state in ("visible", "hidden") else output.NOT_MET)
             self.assertEqual(json.loads(out)["final_state"], state)
+            code, out, _ = _run(args + ["not-found"])
+            self.assertEqual(code, output.OK if state == "not_found" else output.NOT_MET)
+            self.assertEqual(json.loads(out)["final_state"], state)
             for wanted in ("visible", "hidden"):
                 with self.subTest(state=state, wanted=wanted):
                     code, out, err = _run(args + [wanted])
                     self.assertEqual((code, err), (output.OK if state == wanted else output.NOT_MET, ""))
                     self.assertEqual(json.loads(out)["final_state"], state)
+        self.record()
+        self.assertEqual(_run(args + ["not-found"])[0], output.NOT_MET)
         self.assertEqual(_run(self.args + ["--require-final", "hidden"])[0], output.USAGE)
         with self.assertRaises(SystemExit) as error:
             _run(args + ["hidden", "--require-visible"])

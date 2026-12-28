@@ -160,6 +160,8 @@ Use `--require-all visible` or `--require-all hidden` to check every sample numb
 
 Use `--require-final visible` or `--require-final hidden` to check the highest sample number in the recording, regardless of line order. The summary adds `final_state`. A different state, a failed lookup (`not_found`) or no row for the key (`missing`) gives exit 1. This checks the recording only.
 
+Use `--require-final not-found` to check for an explicit failed lookup in the last sample (`final_state=not_found`). A missing row or an empty recording gives exit 1. A failed lookup alone cannot confirm that the app exited.
+
 To check for a change, use `--require-transition visible` or `--require-transition hidden` instead of `--require-visible`. The summary adds `became_visible` and `became_hidden`. A switch counts only between consecutive sample numbers that both found the key. An initially visible overlay alone does not count as appearing. Exit 1 means no matching switch. A switch alone does not prove what caused it.
 
 ```sh

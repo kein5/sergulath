@@ -387,6 +387,27 @@ class CommandsTest(unittest.TestCase):
                 self.assertEqual(json.loads(report), json.loads(out))
                 self.assertEqual(json.loads(report)["loaded"], loaded)
 
+    def test_driver_status_preserves_partial_replies_without_guessing_input_state(self):
+        reply = {"left": {"connected": "false", "buttons": {"trigger": "false", "grip": False,
+                                                                     "menu": False, "system": False}},
+                 "right": {"connected": True}, "hold_worn": "false"}
+        with mock.patch.object(driver, "is_registered", return_value=True), \
+                mock.patch.object(driver, "state", return_value=reply):
+            args = ["driver", "status", "--require-loaded"]
+            code, out, err = _run([*args, "--format", "json"])
+            self.assertEqual(code, output.OK, err)
+            self.assertEqual(json.loads(out)["controllers"], reply)
+            code, out, err = _run(args)
+            self.assertEqual(code, output.OK, err)
+            self.assertIn("left: unknown", out)
+            self.assertIn("right: connected", out)
+            self.assertEqual(out.count("pressed unknown"), 2)
+            self.assertNotIn("reported as worn", out)
+            reply["right"]["buttons"] = {"trigger": False}
+            self.assertEqual(_run(args)[1].count("pressed unknown"), 2)
+            reply["right"]["buttons"].update(grip=True, menu=False, system=False)
+            self.assertIn("pressed ['grip']", _run(args)[1])
+
     def test_driver_status_without_steamvr_says_not_loaded(self):
         with mock.patch.object(driver, "is_registered", lambda *a: False), \
                 mock.patch.object(driver, "state", side_effect=driver.DriverNotLoaded("no")):

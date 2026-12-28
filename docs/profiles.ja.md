@@ -25,6 +25,8 @@ sergulath watch --profile ./myapp.toml --count 10 --interval 1
 sergulath watch --profile ./myapp.toml --overlay MYAPP0 --count 10 --interval 1
 ```
 
+`app` のどの操作でも、操作名の前後に `--profile` を指定できます。`app status --profile ./myapp.toml` と `app --profile ./myapp.toml status` は同じアプリを調べます。
+
 `watch --profile` は、毎回、現行の `[overlays]` のキーをプロファイルの記載順に読み取ります。`--overlay KEY` を繰り返すと、一致するキーだけに絞れます。プロファイルにないキーは読み取らず、標準エラーにその名前を表示します。キーが多いほど読み取りに時間がかかり、読み取りが終わってから指定した間隔だけ待ちます。プロファイルを省略すると、明示したキーだけを監視します。
 
 対象のキーが 0 件なら観測を始めずに終了コード 1 を返します。対象のオーバーレイが SteamVR で見つからない場合も観測結果に残ります（JSON では `found: false`）。CSV に記録するのはデバイスだけです。`--csv` にはプロファイルと別のファイルを指定してください。同じファイルを指す場合、`watch` も `soak` も上書きを防ぐため終了コード 2 を返します。

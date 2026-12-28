@@ -1,4 +1,6 @@
-"""sergulath app: the app under check (from its profile): status, start, stop, press.
+"""sergulath app: status, start, stop, press, type and home for the selected app.
+
+Use --profile before or after any action name to select a bundled profile or TOML file.
 
   app status                       Whether it runs, its process ids and executable.
   app start [--profile FILE] [--exe FILE] [--settings-dir DIR [--require-isolation]]
@@ -57,7 +59,6 @@ def add_arguments(parser) -> None:
     status = sub.add_parser("status", help="whether the app runs")
     output.add_format(status)
     start = sub.add_parser("start", help="start the app")
-    start.add_argument("--profile", default=argparse.SUPPRESS, metavar="FILE", help="bundled profile name or TOML path")
     start.add_argument("--verify-isolation", action="store_true",
                        help="start ASTAROT in a new subfolder of DIR and require fresh shell and core logs")
     start.add_argument("--require-isolation", action="store_true",
@@ -84,6 +85,9 @@ def add_arguments(parser) -> None:
     typing.add_argument("--text", required=True, help="the field's new text")
     typing.add_argument("--then", action="append", default=[], metavar="NAME", help="press this button after (repeatable)")
     output.add_format(typing)
+    for action in (status, start, stop, press, home, typing):
+        action.add_argument("--profile", default=argparse.SUPPRESS, metavar="PROFILE",
+                            help="bundled profile name or TOML path")
 
 
 def home_steps(labels: dict, stop_timeout: float = 0.5) -> list:

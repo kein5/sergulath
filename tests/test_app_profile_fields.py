@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from sergulath import output
+from sergulath import cli, output
 from sergulath.core import app as app_core
 from sergulath.core import host, soak, uia
 from tests.test_lock import _run
@@ -47,6 +47,22 @@ class AppProfileFieldsTest(unittest.TestCase):
         self.acted.reset_mock()
         self.profile.write_text(text, encoding="utf-8")
         return _run([command[0], "--profile", str(self.profile), *command[1:]])
+
+    def test_profile_before_or_after_each_action_preserves_explicit_selection(self):
+        implicit = object()
+        parser = cli.build_parser(default_profile=implicit)
+        for command in (["app", "status"], ["app", "start"], STOP, PRESS, HOME, TYPE):
+            with self.subTest(command=command):
+                self.assertIs(parser.parse_args(command).profile, implicit)
+                option = ["--profile", str(self.profile)]
+                for argv in (["app", *option, *command[1:]], [*command, *option]):
+                    self.assertEqual(parser.parse_args(argv).profile, str(self.profile))
+
+    def test_status_after_action_uses_the_custom_process(self):
+        self.profile.write_text("[app]\n" + PROCESS, encoding="utf-8")
+        code, out, err = _run(["app", "status", "--profile", str(self.profile), "--format", "json"])
+        self.assertEqual(code, output.OK, err)
+        self.assertEqual(json.loads(out)["process"], "myapp.exe")
 
     def test_process_check_needs_no_executable_or_process_lookup(self):
         command = ["profiles", "check", "--for", "app-process", "--profile", str(self.profile)]

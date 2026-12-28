@@ -100,6 +100,7 @@ def _row(line: str) -> dict:
 
 def _rows(path: Path) -> Iterator[tuple[int, dict]]:
     device_sources: dict[int, str] = {}
+    times: dict[int, str] = {}
     with path.open("rb") as raw:
         # Windows PowerShell 5.1 redirects native output to UTF-16 with a BOM.
         utf16 = raw.peek(2).startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
@@ -109,9 +110,11 @@ def _rows(path: Path) -> Iterator[tuple[int, dict]]:
                 row = _row(line)
             except (ValueError, RecursionError) as e:
                 raise ValueError(f"line {line_number}: {e}") from e
-            source = row["source"]
+            number, when, source = row["sample"], row["time"], row["source"]
+            # Legacy device-free rounds have no timestamp and reuse sample zero.
+            if when and times.setdefault(number, when) != when:
+                raise ValueError(f"line {line_number}: conflicting times for sample {number}")
             if source in ("steamvr", "no_devices"):
-                number = row["sample"]
                 if device_sources.setdefault(number, source) != source:
                     raise ValueError(f"line {line_number}: both steamvr and no_devices for sample {number}")
             yield line_number, row

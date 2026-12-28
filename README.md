@@ -117,6 +117,8 @@ Listing overlays with `overlay` is read-only. `overlay press` can send controlle
 
 The summary sorts HMD samples by sample number before it identifies runs, even when timestamps go backward. For each run of consecutive HMD samples with `pose_valid=false`, the summary shows the first and last sample numbers and times. It checks every number from 0 through the highest number recorded by any source. A number with no HMD row counts as a missing sample and ends the run. Rounds that `watch` never reached, such as when it was stopped early, have no rows, so the summary cannot count them.
 
+All sources in a single round share one timestamp. If two nonempty times differ for the same sample number, both headset and overlay summaries report the conflicting line and exit 2.
+
 If HMD rows share a sample number, the summary counts them once when `time`, `pose_valid`, and `activity` match. If any of these fields differ, `watch summary` reports the conflicting line and exits with code 2.
 
 When SteamVR lists no headset and no controller, `watch` still records the round, as a `no_devices` row with its number and time, and the summary counts it as missing. Older recordings lack this row. Their Frame and overlay rows from such rounds have sample number 0 and an empty time, so repeated rounds share the same number.

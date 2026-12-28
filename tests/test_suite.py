@@ -481,6 +481,13 @@ class MatchTest(unittest.TestCase):
         self.assertEqual(suite.json_find('{"ok": true, "x": NaN}\n{"ok": true}', {"ok": True}), {"ok": True})
         self.assertEqual(suite.json_find('{"ok": true, "x": "NaN"}', {"ok": True}), {"ok": True, "x": "NaN"})
 
+    def test_overflowing_json_numbers_cannot_pass_thresholds(self):
+        self.assertFalse(suite.json_matches('{"x": 1e999}', {"x": {"gt": 0}}))
+        self.assertFalse(suite.json_matches('{"x": -1e999}', {"x": {"lt": 0}}))
+        out = '{"ok": true, "x": [1e999]}\n{"ok": true, "x": 1e300}'
+        self.assertEqual(suite.json_find(out, {"ok": True}), {"ok": True, "x": 1e300})
+        self.assertTrue(suite.json_matches('{"x": "1e999"}', {"x": "1e999"}))
+
     def test_a_boolean_never_equals_a_number(self):
         out = json.dumps({"on": True, "off": False, "one": 1, "zero": 0, "text": "1", "pair": [1, "a"], "nest": {"k": 1}})
         for key, want in (("on", 1), ("zero", False), ("off", {"eq": 0.0}), ("one", {"ne": 1.0}),

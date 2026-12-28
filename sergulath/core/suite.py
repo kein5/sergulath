@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import getopt
 import json
+import math
 import os
 import re
 import subprocess
@@ -347,11 +348,19 @@ def _invalid_constant(value: str):
     raise ValueError(f"invalid JSON constant {value}")
 
 
+def _finite_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("JSON number outside the finite float range")
+    return number
+
+
 def json_records(stdout: str):
     """The JSON objects among the output's lines, in order."""
     for line in stdout.split("\n"):
         try:
-            record = json.loads(line, object_pairs_hook=_unique_keys, parse_constant=_invalid_constant)
+            record = json.loads(line, object_pairs_hook=_unique_keys, parse_constant=_invalid_constant,
+                                parse_float=_finite_float)
         except (ValueError, RecursionError):
             continue
         if isinstance(record, dict):

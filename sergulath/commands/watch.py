@@ -109,7 +109,7 @@ def _overlay_part(openvr, keys: list[str], sample: int, when: str, fmt: str) -> 
             where += f" at {place['world_m']}"
         if place.get("head_distance_m") is not None:
             where += f" {place['head_distance_m']} m from head"
-        parts.append(f"{key} visible={s.visible} alpha={s.alpha:.2f} {where}")
+        parts.append(f"{key} visible={s.visible} alpha={s.alpha_text} {where}")
     return "; ".join(parts)
 
 

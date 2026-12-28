@@ -124,11 +124,11 @@ def _check(args, profile) -> int:
     with steamvr.background_client() as openvr:
         state = overlay.capture(openvr, [key], Path(args.save) if args.save else None, read_pixels=True,
                                 bgra_keys=profiles.bgra_keys(profile) if args.save else frozenset())[0]
-    rendered = state.found and state.visible and state.alpha > 0 and state.drawn_px > 0
+    rendered = state.found and state.visible and 0 < state.alpha <= 1 and state.drawn_px > 0
     record = {"line": args.line, "rendered": rendered, **state.to_dict()}
     if args.view:
         record["view"] = _save_view(args.view)
-    seen = (f"visible={state.visible} alpha={state.alpha:.2f} drawn_px={state.drawn_px}" if state.found
+    seen = (f"visible={state.visible} alpha={state.alpha_text} drawn_px={state.drawn_px}" if state.found
             else "overlay not found")
     text = f"{args.line}-line caption ({key}): " + ("rendered" if rendered else "not rendered") + f" ({seen})"
     if state.standby:

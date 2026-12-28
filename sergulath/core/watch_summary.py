@@ -100,6 +100,7 @@ def _row(line: str) -> dict:
 
 def _rows(path: Path) -> Iterator[tuple[int, dict]]:
     device_sources: dict[int, str] = {}
+    device_classes: dict[tuple[int, int], str] = {}
     times: dict[int, str] = {}
     with path.open("rb") as raw:
         # Windows PowerShell 5.1 redirects native output to UTF-16 with a BOM.
@@ -117,6 +118,10 @@ def _rows(path: Path) -> Iterator[tuple[int, dict]]:
             if source in ("steamvr", "no_devices"):
                 if device_sources.setdefault(number, source) != source:
                     raise ValueError(f"line {line_number}: both steamvr and no_devices for sample {number}")
+            if source == "steamvr" and "index" in row:
+                index = row["index"]
+                if device_classes.setdefault((number, index), row["device_class"]) != row["device_class"]:
+                    raise ValueError(f"line {line_number}: conflicting classes for device {index} in sample {number}")
             yield line_number, row
 
 

@@ -411,6 +411,20 @@ class WatchSummaryTest(unittest.TestCase):
                 self.assertEqual(code, output.OK)
                 self.assertIn("HMD samples=1", out)
 
+    def test_device_index_identifies_one_class_within_a_sample(self):
+        headset = dict(_hmd(0), index=1)
+        controller = _row(0, device_class="controller", index=1)
+        for rows in ((headset, controller), (controller, headset)):
+            self.record(*rows)
+            for options in ([], ["--overlay-key", "K"]):
+                with self.subTest(rows=rows, options=options):
+                    code, out, err = _run(self.args + options)
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("line 2", err)
+                    self.assertIn("device 1 in sample 0", err)
+        self.record(headset, headset, _row(1, device_class="controller", index=1))
+        self.assertEqual(_run(self.args)[0], output.OK)
+
     def test_bad_device_index_gives_no_partial_summary(self):
         for device in (_hmd(9), _row(9, device_class="controller", pose_valid=True)):
             for value in (-1, True, 1.0, "1", None):

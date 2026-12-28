@@ -90,6 +90,11 @@ def _row(line: str) -> dict:
         raise ValueError("expected an overlay key")
     elif "visible" in row and not isinstance(row["visible"], bool):
         raise ValueError("expected boolean overlay visible")
+    if row["source"] == "overlay":
+        if "found" in row and not isinstance(row["found"], bool):
+            raise ValueError("expected boolean overlay found")
+        if row.get("found") is False and row.get("visible"):
+            raise ValueError("an overlay that was not found cannot be visible")
     return row
 
 
@@ -136,7 +141,7 @@ def summarize_overlay(path: Path, key: str, *, transitions: bool = False, final:
         if row["source"] != "overlay" or row["key"] != key:
             continue
         found, visible = row.get("found"), row.get("visible")
-        if not isinstance(found, bool) or not isinstance(visible, bool) or (visible and not found):
+        if found is None or visible is None:
             raise ValueError(f"line {line}: expected consistent boolean found and visible for the overlay")
         state = (row["time"], found, visible)
         if states.setdefault(number, state) != state:

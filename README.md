@@ -244,6 +244,8 @@ Run `sergulath driver` in the folder of the cloned repository. The driver's sour
 
 Before sending input, run `sergulath controller state --require-connected left`. Add `--require-connected right` to check both hands. The command reports both hands and exits 1 if the driver does not report every requested hand connected. This checks the driver state only. Apps may still lack a valid pose.
 
+If the reply omits a hand, `--require-connected` checks only the requested hands. A missing requested hand gives exit 1. Text shows `unknown` for the missing hand and JSON preserves the original reply. Without the option, an incomplete pair still gives exit 4.
+
 `controller button` presses only a connected virtual controller; otherwise it exits 4. `--state up` works without one.
 
 To bring a wrist overlay into view, use its SteamVR key and the hand it follows. For example, if ASTAROT1 follows the left virtual controller, run `sergulath controller pose --hand left --show ASTAROT1`.

@@ -226,9 +226,13 @@ def run(args) -> int:
         return _dashboard(args)
     if args.action == "state":
         record = driver.state()
-        output.emit(record, "\n".join(f"{h}: {record[h]}" for h in ("left", "right")), args.format)
+        hands = ("left", "right")
+        if not args.require_connected and not all(hand in record for hand in hands):
+            raise driver.DriverError("missing hand in driver state reply")
+        output.emit(record, "\n".join(f"{h}: {record.get(h, 'unknown')}" for h in hands), args.format)
         for hand in args.require_connected:
-            if not isinstance(record[hand], dict) or record[hand].get("connected") is not True:
+            state = record.get(hand)
+            if not isinstance(state, dict) or state.get("connected") is not True:
                 return output.NOT_MET
         return output.OK
     if args.action in ("connect", "disconnect"):

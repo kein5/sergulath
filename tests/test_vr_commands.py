@@ -40,6 +40,20 @@ class ControllerTest(unittest.TestCase):
         self.driver.send.assert_not_called()
         steamvr.background_client.assert_not_called()
 
+    def test_required_hand_missing_from_reply_is_unmet_and_preserves_the_reply(self):
+        self.driver.DriverError = driver.DriverError
+        record = {"left": {"connected": True}}
+        self.driver.state.return_value = record
+        args = ["controller", "state"]
+        for hand, expected in (("left", output.OK), ("right", output.NOT_MET)):
+            code, out, err = _run([*args, "--require-connected", hand, "--format", "json"])
+            self.assertEqual(code, expected, err)
+            self.assertEqual(json.loads(out), record)
+        code, out, err = _run([*args, "--require-connected", "left", "--require-connected", "right"])
+        self.assertEqual(code, output.NOT_MET, err)
+        self.assertIn("right: unknown", out)
+        self.assertEqual(_run(args)[0], output.FAILED)
+
     def test_dashboard_status_does_not_require_a_driver_or_click(self):
         self.vr.IVROverlay.return_value.isDashboardVisible.return_value = True
         self.vr.VRSystem.return_value.isInputAvailable.return_value = False

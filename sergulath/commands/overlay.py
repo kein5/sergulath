@@ -38,6 +38,8 @@ def add_arguments(parser) -> None:
     requirement = parser.add_mutually_exclusive_group()
     requirement.add_argument("--require-all-visible", action="store_true",
                              help="when listing, require every selected key to be found and marked visible by OpenVR")
+    requirement.add_argument("--require-all-hidden", action="store_true",
+                             help="when listing, require every selected key to be found and marked hidden by OpenVR")
     requirement.add_argument("--require-all-found", action="store_true",
                              help="when listing, exit 1 if any selected overlay is not found, even if others are found")
     parser.add_argument("--legacy", action="store_true", help="use the profile's older overlay keys")
@@ -100,6 +102,7 @@ def _press_profile_problems(args, profile: dict) -> list[str]:
 def _press_option_problem(args) -> str:
     for option, supplied in (
         ("--require-all-visible", args.require_all_visible),
+        ("--require-all-hidden", args.require_all_hidden),
         ("--require-all-found", args.require_all_found),
         ("--key", args.key is not None),
         ("--legacy", args.legacy),
@@ -252,6 +255,8 @@ def run(args) -> int:
                     "reads overlays from the virtual headset's window instead")
         return output.NOT_MET
     if args.require_all_visible and any(not s.found or not s.visible for s in states):
+        return output.NOT_MET
+    if args.require_all_hidden and any(not s.found or s.visible for s in states):
         return output.NOT_MET
     if args.require_all_found and any(not s.found for s in states):
         return output.NOT_MET

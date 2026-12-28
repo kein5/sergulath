@@ -98,6 +98,8 @@ With `--require-all-found`, a missing key gives exit 1 even if other keys were f
 
 Use `--require-all-visible` instead when every selected overlay must be shown. A missing or hidden overlay gives exit 1. This checks the OpenVR visibility flag only, without testing opacity or pixels.
 
+After closing a panel, run `sergulath overlay --profile ./myapp.toml --key MYAPP1 --require-all-hidden`. Repeat `--key` to check several panels. Every key must still exist and be hidden. A missing or visible panel gives exit 1.
+
 Check that both records have `found: true` and only `MYAPP0` is visible. The next step needs the virtual controller driver. Even with `--dry-run`, it connects and moves a virtual hand. It leaves the trigger alone.
 
 ```sh

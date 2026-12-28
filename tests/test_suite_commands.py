@@ -330,6 +330,22 @@ class RefusedCommandTest(unittest.TestCase):
         self.assertEqual(code, output.OK, err)
         self.assertFalse((self.root / "settings").exists())
 
+    def test_sleep_trial_needs_a_setting_before_setup(self):
+        trial = ["sergulath", "sleep", "run", "--duration", "1", "--restart"]
+        for action in ("plan", "run"):
+            with self.subTest(action=action):
+                code, out, err = self.suite(action, case("A", step(trial)))
+                self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                if action == "run":
+                    self.assertIn("--screen-timeout", err)
+                    self.assertIn("--keep-rendering", err)
+        text = case("A", step(trial + ["--screen-timeout", "5"]), step(trial + ["--keep-rendering"]),
+                    step(["sergulath", "sleep", "status"]), step(["sergulath", "sleep", "wait", "--timeout", "1"]),
+                    step(trial, ", exit = [2]"))
+        code, _, err = self.suite("plan", text)
+        self.assertEqual(code, output.OK, err)
+        self.assertFalse(self.changed.exists())
+
     def test_audio_options_are_checked_before_setup_without_listening(self):
         audio = ["sergulath", "audio", "check", "--device"]
         for options in ([""], ["PRIVATE", "--seconds", "1e308"], ["PRIVATE", "--seconds", "0.1"],

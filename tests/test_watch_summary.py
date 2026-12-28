@@ -155,6 +155,22 @@ class WatchSummaryTest(unittest.TestCase):
                 self.record(*rows)
                 self.assertEqual(_run(args)[0], expected)
 
+    def test_require_all_not_found_needs_explicit_failures_without_gaps(self):
+        args = self.args + ["--overlay-key", "K", "--format", "json"]
+        first = _row(0, "overlay", key="K", found=False, visible=False)
+        last = _row(1, "overlay", key="K", found=False, visible=False)
+        for rows, expected in (
+                ((last, first, first), output.OK),
+                ((first, dict(last, found=True)), output.NOT_MET),
+                ((first, dict(last, found=True, visible=True)), output.NOT_MET),
+                ((last,), output.NOT_MET),
+                ((first, _hmd(1)), output.NOT_MET),
+                ((), output.NOT_MET)):
+            with self.subTest(rows=rows):
+                self.record(*rows)
+                _, summary, _ = _run(args)
+                self.assertEqual(_run(args + ["--require-all", "not-found"]), (expected, summary, ""))
+
     def test_final_state_uses_the_last_sample_even_when_the_overlay_is_missing(self):
         args = self.args + ["--overlay-key", "K", "--format", "json", "--require-final"]
         first = _row(0, "overlay", key="K", found=True, visible=True)

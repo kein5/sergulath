@@ -192,6 +192,24 @@ class ControllerTest(unittest.TestCase):
         self.assertIsNotNone(driver.read_pose(self.vr, "left", expected_index=1))
         self.assertIsNone(driver.read_pose(self.vr, "left", expected_index=2))  # added again under another number
 
+    def test_nonfinite_tracking_is_unavailable_even_when_marked_valid(self):
+        self.driver.read_pose = driver.read_pose
+        self.vr.k_unMaxTrackedDeviceCount = 2
+        system = self.vr.VRSystem.return_value
+        system.getTrackedDeviceIndexForControllerRole.return_value = 1
+        system.isTrackedDeviceConnected.return_value = True
+        system.getStringTrackedDeviceProperty.return_value = "SERGULATH-LEFT"
+        for column, value in ((3, float("nan")), (0, float("inf"))):
+            with self.subTest(column=column):
+                matrix = [row[:] for row in controller.aim.IDENTITY]
+                matrix[0][column] = value
+                system.getDeviceToAbsoluteTrackingPose.return_value = [
+                    None, SimpleNamespace(bPoseIsValid=True, mDeviceToAbsoluteTracking=matrix)]
+                code, out, _ = _run(["controller", "pose", "--hand", "left", "--position",
+                                     "0", "0", "0", "--format", "json"])
+                self.assertEqual(code, output.NOT_MET)
+                self.assertIsNone(json.loads(out)["seen"])
+
     def test_show_rejects_an_empty_key_before_connecting(self):
         for key in ("", "   ", "\t", "\u3000"):
             with self.subTest(key=key):

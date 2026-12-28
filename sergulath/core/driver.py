@@ -16,6 +16,7 @@ Even while registered, the driver adds no device until asked (`connect`).
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import socket
@@ -165,7 +166,10 @@ def read_pose(openvr, hand: str, *, expected_index: int | None = None):
     if system.getStringTrackedDeviceProperty(index, openvr.Prop_SerialNumber_String) != f"SERGULATH-{hand.upper()}":
         return None
     pose = system.getDeviceToAbsoluteTrackingPose(openvr.TrackingUniverseStanding, 0, openvr.k_unMaxTrackedDeviceCount)[index]
-    return to_rows(pose.mDeviceToAbsoluteTracking) if pose.bPoseIsValid else None
+    if not pose.bPoseIsValid:
+        return None
+    matrix = to_rows(pose.mDeviceToAbsoluteTracking)
+    return matrix if all(math.isfinite(value) for row in matrix for value in row) else None
 
 
 def wait_loaded(timeout: float = 30.0) -> None:

@@ -153,17 +153,27 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
         return items
 
     if target == "overlay-press":
+        def valid_button_name(section, key, name):
+            if "\0" not in name:
+                return True
+            record(f"{section}.{key}[{name!r}]", "button name without NUL", "invalid")
+            return False
+
         points = spots["buttons"]
         if points is not None and not any(names is None or names for names in points.values()):
             record("buttons", "at least one button", "missing")
         for key, names in (points or {}).items():
             for name, point in (names or {}).items():
+                if not valid_button_name("buttons", key, name):
+                    continue
                 record(f"buttons.{key}.{name}", "[u, v] from 0 to 1", "ok" if _is_point(point) else "invalid")
         for key, names in (spots["button_bounds"] or {}).items():
             known = None if points is None else points.get(key, {})
             if known is None:
                 continue
             for name, rectangle in (names or {}).items():
+                if not valid_button_name("button_bounds", key, name):
+                    continue
                 path = f"{key}.{name}"
                 if name not in known:  # `overlay press` would ignore the rectangle
                     record(f"buttons.{path}", f"[u, v] inside button_bounds.{path}", "missing")

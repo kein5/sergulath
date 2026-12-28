@@ -208,6 +208,20 @@ class OverlayAlphaTest(unittest.TestCase):
         self.assertEqual(len(lines), len(states), err)
         return code, [line.split("; ")[-1] for line in lines], summary
 
+    def test_invalid_alpha_fails_without_writing_nonfinite_json(self):
+        for alpha in (float("nan"), float("inf"), -0.001, 1.001):
+            with self.subTest(alpha=alpha):
+                code, lines, _ = self.soak((True, True, alpha))
+                self.assertEqual((code, lines), (output.NOT_MET, ["KEY:invalid alpha(a=invalid)"]))
+                state = overlay.OverlayState("KEY", True, True, alpha)
+                sample = _sample(0, 0, 100)
+                with mock.patch.object(overlay, "capture", return_value=[state]):
+                    sample.overlays, sample.overlay_ok = soak.sample_overlays(None, ["KEY"])
+                self.assertFalse(sample.overlay_ok)
+                self.assertIn("alpha=invalid", sample.row()[-1])
+                data = json.loads(json.dumps(sample.to_dict(), allow_nan=False))
+                self.assertIsNone(data["overlays"][0]["alpha"])
+
     def test_an_overlay_at_exactly_the_wanted_alpha_passes(self):
         for hundredth in range(101):
             wanted = f"{hundredth / 100}"

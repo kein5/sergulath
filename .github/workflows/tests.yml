@@ -198,8 +198,8 @@ jobs:
                   # Exercise both the installed entry point and the child CLI started by suite run.
                   command = [cli, "suite", "run", "--cases", "examples/myapp-watch-suite.toml", "--format", "json"]
                   for workdir, options, code, expected_cases in (
-                      (root, [], 0, {"W-01": "pass", "W-02": "pass"}),
-                      (mismatch, [], 1, {"W-01": "pass", "W-02": "fail"}),
+                      (root, [], 0, {"W-01": "pass", "W-02": "pass", "W-03": "pass"}),
+                      (mismatch, [], 1, {"W-01": "pass", "W-02": "fail", "W-03": "pass"}),
                       (mismatch, ["--only", "W-01"], 0, {"W-01": "pass"}),
                   ):
                       run = subprocess.run([*command, *options], cwd=workdir, stdout=subprocess.PIPE)

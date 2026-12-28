@@ -186,23 +186,26 @@ class AimSuiteTest(unittest.TestCase):
 
 
 class OfflineWatchSuiteTest(unittest.TestCase):
-    def test_recorded_transition_and_final_state_are_independent(self):
+    def test_transition_final_state_and_continuous_presence_are_independent(self):
         path = EXAMPLES / "myapp-watch-suite.toml"
         recording = (EXAMPLES / "myapp-watch.jsonl").read_text(encoding="utf-8")
         rows = [json.loads(line) for line in recording.splitlines()]
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "changed.jsonl"
-            rows[-1]["visible"] = False
-            target.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
             changed = Path(folder) / "changed.toml"
             changed.write_text(path.read_text(encoding="utf-8").replace(
                 '"examples/myapp-watch.jsonl"', json.dumps(str(target))), encoding="utf-8")
-            for cases, final in ((path, suite.PASS), (changed, suite.FAIL)):
-                with self.subTest(cases=cases):
+            for patch, final, presence in (({}, suite.PASS, suite.PASS),
+                                           ({"visible": False}, suite.FAIL, suite.PASS),
+                                           ({"sample": 3}, suite.PASS, suite.FAIL)):
+                with self.subTest(patch=patch):
+                    cases = changed if patch else path
+                    modified = [*rows[:-1], {**rows[-1], **patch}]
+                    target.write_text("\n".join(map(json.dumps, modified)), encoding="utf-8")
                     code, out, err = _run(["suite", "run", "--cases", str(cases), "--format", "json"])
                     self.assertEqual(code, output.OK if cases == path else output.NOT_MET, err)
                     results = {r["id"]: r["status"] for r in map(json.loads, out.splitlines()) if r["source"] == "case"}
-                    self.assertEqual(results, {"W-01": suite.PASS, "W-02": final})
+                    self.assertEqual(results, {"W-01": suite.PASS, "W-02": final, "W-03": presence})
 
 
 if __name__ == "__main__":

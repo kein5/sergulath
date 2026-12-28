@@ -140,6 +140,22 @@ def _close(args) -> int:
     return output.OK
 
 
+def _overlay_geometry(openvr, overlay, handle, key):
+    world = placement.world_matrix(openvr, overlay, handle)
+    if world is None:
+        output.note(f"{key}: its position is not known now (it follows a device without a pose, "
+                    "or is not placed in the room)")
+        return None
+    if not all(math.isfinite(v) for row in world for v in row):
+        output.note(f"{key!r}: invalid overlay transform")
+        return None
+    width_m, height_m = headset_view.overlay_size(openvr, overlay, handle)
+    if not all(math.isfinite(size) and size > 0 for size in (width_m, height_m)):
+        output.note(f"{key!r}: invalid overlay dimensions")
+        return None
+    return world, width_m, height_m
+
+
 def _save_overlay(args, window) -> int:
     """The part of the virtual headset's window where one overlay is."""
     capture = lambda: window_capture.capture_client(window.hwnd)  # noqa: E731
@@ -150,19 +166,10 @@ def _save_overlay(args, window) -> int:
         except Exception:  # noqa: BLE001 - pyopenvr raises on an unknown key
             output.note(f"no overlay {args.overlay!r}")
             return output.NOT_MET
-        visible = bool(overlay.isOverlayVisible(handle))
-        world = placement.world_matrix(openvr, overlay, handle)
-        if world is None:
-            output.note(f"{args.overlay}: its position is not known now (it follows a device without a pose, "
-                        "or is not placed in the room)")
+        geometry = _overlay_geometry(openvr, overlay, handle, args.overlay)
+        if geometry is None:
             return output.NOT_MET
-        if not all(math.isfinite(v) for row in world for v in row):
-            output.note(f"{args.overlay!r}: invalid overlay transform")
-            return output.NOT_MET
-        width_m, height_m = headset_view.overlay_size(openvr, overlay, handle)
-        if not all(math.isfinite(size) and size > 0 for size in (width_m, height_m)):
-            output.note(f"{args.overlay!r}: invalid overlay dimensions")
-            return output.NOT_MET
+        world = geometry[0]
         head = openvr.VRSystem().getDeviceToAbsoluteTrackingPose(openvr.TrackingUniverseStanding, 0, 1)[0]
         head_distance = placement.distance(placement.translation(world),
                                            placement.translation(placement.to_rows(head.mDeviceToAbsoluteTracking))) \
@@ -170,6 +177,19 @@ def _save_overlay(args, window) -> int:
         # The probe goes in front of the overlay: a nearer overlay hides a farther one.
         maps = headset_view.calibrate(openvr, capture, depth=headset_view.probe_depth(head_distance))
         time.sleep(1.0)  # the window shows the probe for a few frames after it is destroyed
+        # A hand-held panel can move while the calibration probe is on screen.
+        try:
+            current = overlay.findOverlay(args.overlay)
+        except openvr.error_code.OverlayError:
+            current = None
+        if current != handle:
+            output.note(f"{args.overlay!r}: overlay disappeared or was replaced during calibration")
+            return output.NOT_MET
+        geometry = _overlay_geometry(openvr, overlay, handle, args.overlay)
+        if geometry is None:
+            return output.NOT_MET
+        world, width_m, height_m = geometry
+        visible = bool(overlay.isOverlayVisible(handle))
         eye_from_world, raw = headset_view.eye_views(openvr)[args.eye]
         width, height, rgba = capture()
     eye_map = maps[args.eye]

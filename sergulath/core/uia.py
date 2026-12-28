@@ -347,12 +347,13 @@ def atspi_python() -> str:
 
 
 def _parse_helper_output(completed: subprocess.CompletedProcess[str], backend: str, *, tail: bool = False) -> dict:
-    out = completed.stdout.strip().splitlines()
+    # Text mode normalizes line endings. Unicode separators can be part of a JSON string.
+    out = completed.stdout.strip().rpartition("\n")[2]
     if completed.returncode != 0 or not out:
         error = (completed.stderr or "no output").strip()
         return {"ok": False, "error": error[-500:] if tail else error[:500]}
     try:
-        parsed = json.loads(out[-1])
+        parsed = json.loads(out)
     except json.JSONDecodeError as e:
         return {"ok": False, "error": f"{backend} returned invalid JSON: {e.msg}"}
     if not isinstance(parsed, dict):

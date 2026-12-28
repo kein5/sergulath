@@ -103,6 +103,8 @@ sergulath overlay press --profile ./myapp.toml --overlay MYAPP0 --button confirm
 
 `hit` が `true` でもボタンに当たったとは限りません。JSON の `on_target` は丸める前の座標を使い、引き金を引くときと同じ範囲で判定します。`--dry-run` ではオーバーレイに当たれば `on_target` が `false` でも終了コードは 0 です。
 
+上の例に `--require-on-target` を加えると、狙った範囲を外した場合に終了コード 1 を返します。`--dry-run` を省くとコントローラーを動かす前に終了コード 2 を返します。
+
 次のコマンドを実行すると、アプリにトリガー入力を送ります。操作してよい環境でだけ実行してください。
 
 ```sh

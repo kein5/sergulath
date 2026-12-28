@@ -537,6 +537,32 @@ class CommandsTest(unittest.TestCase):
         self.assertIn("does not hit", out)
 
     @mock.patch.object(host, "WINDOWS", True)
+    def test_require_on_target_checks_the_spot_only_in_a_dry_run(self):
+        from sergulath.core import press
+
+        args = ["overlay", "press", "--overlay", "ASTAROT3", "--button", "log"]
+        with mock.patch.object(steamvr, "background_client") as client, mock.patch.object(press, "press") as aim:
+            code, _, err = _run([*args, "--require-on-target"])
+            self.assertEqual(code, output.USAGE)
+            self.assertIn("--dry-run", err)
+            client.assert_not_called()
+            aim.assert_not_called()
+            args.append("--dry-run")
+            result = press.PressResult("ASTAROT3", "right", [0.58, 0.5], hit=True)
+            aim.return_value = result
+            self.assertEqual(_run(args)[0], output.OK)
+            args.append("--require-on-target")
+            code, out, _ = _run(args)
+            self.assertEqual(code, output.NOT_MET)
+            self.assertIn("outside the requested spot", out)
+            for matched in (False, True):
+                result.on_target = matched
+                code, out, _ = _run([*args, "--format", "json"])
+                self.assertEqual(code, output.OK if matched else output.NOT_MET)
+                self.assertIs(json.loads(out)["on_target"], matched)
+                self.assertTrue(aim.call_args.kwargs["dry_run"])
+
+    @mock.patch.object(host, "WINDOWS", True)
     def test_press_rejects_invalid_distance_or_timing_before_steamvr(self):
         cases = [(option, value) for option in ("--distance", "--hold")
                  for value in ("0", "-1", "nan", "inf", "-inf", "1e999")]

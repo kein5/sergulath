@@ -77,7 +77,10 @@ class WatchSummaryTest(unittest.TestCase):
         self.assertEqual(_run(args + ["--require-hidden"])[0], output.OK)
         self.assertEqual(_run(self.args + ["--require-hidden"])[0], output.USAGE)
         for conflict in (["--require-visible"], ["--require-transition", "hidden"]):
-            self.assertEqual(_run(args + ["--require-hidden", *conflict])[0], output.USAGE)
+            with self.subTest(conflict=conflict):
+                with self.assertRaises(SystemExit) as error:
+                    _run(args + ["--require-hidden", *conflict])
+                self.assertEqual(error.exception.code, output.USAGE)
 
     def test_require_visible_needs_a_key_before_opening_the_recording(self):
         code, out, err = _run(self.args + ["--require-visible"])

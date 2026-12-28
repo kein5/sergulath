@@ -325,6 +325,19 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual({i["path"]: i["status"] for i in items},
                          {"target_versions.A.buttons": "ok", "buttons.A.go": "ok"})
 
+    def test_press_tables_need_overlay_keys_the_cli_can_address(self):
+        for key in ("", "  ", "bad\0key", "panel.left"):
+            with self.subTest(key=key):
+                profile = {"buttons": {key: {"go": [0.5, 0.5]}},
+                           "button_bounds": {key: {"go": [0, 0, 1, 1]}},
+                           "holders": {key: "left"},
+                           "target_versions": {key: {"buttons": "1", "button_bounds": "1"}}}
+                items = requirements(profile, "overlay-press")
+                invalid = [item["path"] for item in items if item["status"] == "invalid"]
+                expected = [] if key == "panel.left" else [f"{section}[{key!r}]" for section in
+                                                          ("buttons", "button_bounds", "holders")]
+                self.assertCountEqual(invalid, expected)
+
     def test_overlay_press_reports_malformed_values_and_unmatched_rectangles(self):
         def problems(**changes):
             profile = {"target_versions": {"A": {"buttons": "1", "button_bounds": "1"}},

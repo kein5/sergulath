@@ -95,6 +95,14 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
             return parent[key]
         return None
 
+    def valid_overlay_key(section, key):
+        if key.strip() and "\0" not in key:
+            return True
+        # Keep an invalid key distinct from a valid press target containing literal quotes.
+        path = f"{section}[{key!r}]" if target == "overlay-press" else f"{section}.{key!r}"
+        record(path, "non-blank overlay key without NUL", "invalid")
+        return False
+
     def string(parent, key, prefix, *, optional=False):
         path = f"{prefix}.{key}"
         if key not in parent:
@@ -115,7 +123,8 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
     for section in ("buttons", "button_bounds"):
         overlays = table(profile, section, section, optional=True)
         spots[section] = None if overlays is None else {
-            key: table(overlays, key, f"{section}.{key}") for key in overlays}
+            key: table(overlays, key, f"{section}.{key}") for key in overlays
+            if target != "overlay-press" or valid_overlay_key(section, key)}
         for key, values in (spots[section] or {}).items():
             if values:
                 measured.setdefault(key, []).append(section)
@@ -139,10 +148,8 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
             if section == "overlays" and overlays == {}:
                 record(section, "at least one overlay", "missing")
             for key in overlays or {}:
-                if key.strip() and "\0" not in key:
+                if valid_overlay_key(section, key):
                     string(overlays, key, section)
-                else:
-                    record(f"{section}.{key!r}", "non-blank overlay key without NUL", "invalid")
         return items
 
     if target == "overlay-press":
@@ -169,7 +176,8 @@ def requirements(profile: dict, target: str, lang: str = "ja", line: str = "one"
             record("laser.pitch_up_deg", "finite number",
                    "ok" if type(pitch) in (int, float) and math.isfinite(pitch) else "invalid")
         for key, hand in (table(profile, "holders", "holders", optional=True) or {}).items():
-            record(f"holders.{key}", "left or right", "ok" if hand in ("left", "right") else "invalid")
+            if valid_overlay_key("holders", key):
+                record(f"holders.{key}", "left or right", "ok" if hand in ("left", "right") else "invalid")
         return items
 
     if target not in TARGETS:

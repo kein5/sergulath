@@ -42,6 +42,7 @@ from . import controller as controller_command
 from . import frame as frame_command
 from . import logs as logs_command
 from . import overlay as overlay_command
+from . import settings as settings_command
 from . import sleep as sleep_command
 from . import soak as soak_command
 from . import tts as tts_command
@@ -142,7 +143,8 @@ MISSING_PROFILE = "specify --profile explicitly instead of defaulting to ASTAROT
 INPUT_CHECKS = {"app": app_command.input_refusal, "asr": asr_command.input_refusal,
                 "audio": audio_command.input_refusal, "controller": controller_command.input_refusal,
                 "frame": frame_command.input_refusal, "logs": logs_command.input_refusal,
-                "overlay": overlay_command.input_refusal, "sleep": sleep_command.input_refusal,
+                "overlay": overlay_command.input_refusal, "settings": settings_command.input_refusal,
+                "sleep": sleep_command.input_refusal,
                 "soak": soak_command.input_refusal, "tts": tts_command.input_refusal,
                 "view": view_command.input_refusal, "watch": watch_command.input_refusal}
 

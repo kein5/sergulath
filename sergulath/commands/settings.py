@@ -101,6 +101,16 @@ def _emit_changes(changes, fmt, snapshot=None) -> None:
         output.emit(record, f"{change.key}: {before} -> {after}", fmt)
 
 
+def input_refusal(args) -> str:
+    if args.action != "restore":
+        return ""
+    if args.timeout is not None and (not args.restart or not math.isfinite(args.timeout) or args.timeout <= 0):
+        return "--timeout requires --restart and positive finite seconds"
+    if args.snapshot == "" or (host.WINDOWS and args.snapshot and not args.snapshot.strip(" ")):
+        return "--snapshot requires a non-empty path"
+    return ""
+
+
 def run(args) -> int:
     if args.action == "show":
         try:
@@ -125,11 +135,8 @@ def run(args) -> int:
     snapshot = None
     trial = False
     if args.action == "restore":  # find and check it before SteamVR is stopped
-        if args.timeout is not None and (not args.restart or not math.isfinite(args.timeout) or args.timeout <= 0):
-            output.note("--timeout requires --restart and positive finite seconds")
-            return output.USAGE
-        if args.snapshot == "" or (host.WINDOWS and args.snapshot and not args.snapshot.strip(" ")):
-            output.note("--snapshot requires a non-empty path")
+        if why := input_refusal(args):
+            output.note(why)
             return output.USAGE
         snapshot = Path(args.snapshot) if args.snapshot else settings.latest_snapshot()
         held = lock.sleep_snapshot(lock.live(lock.read()))

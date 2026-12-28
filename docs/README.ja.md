@@ -150,6 +150,12 @@ sergulath watch summary --input records/keyboard.jsonl --overlay-key trimasel.ke
 sergulath watch summary --input records/keyboard.jsonl --overlay-key trimasel.keyboard --require-visible --format json
 ```
 
+変化を調べる場合は `--require-visible` の代わりに `--require-transition visible` または `--require-transition hidden` を使います。集計には `became_visible` と `became_hidden` が加わります。標本番号が連続し、両方でキーが見つかった場合だけ変化を数えます。最初から表示中なら、それだけでは表示への切り替わりに数えません。指定した変化がなければ終了コードは 1 です。変化の原因までは特定できません。
+
+```sh
+sergulath watch summary --input records/keyboard.jsonl --overlay-key trimasel.keyboard --require-transition visible --format json
+```
+
 記録には部屋やデスクトップ、ファイルの名前が写ることがあります。`records/` は git の管理から外しています。
 
 ### 人が PC の前にいなくても字幕を確かめる

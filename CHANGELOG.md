@@ -8,6 +8,7 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 - `watch summary --overlay-key KEY --require-transition visible|hidden` checks for a recorded visibility change.
 
+- `watch summary --overlay-key KEY --require-final visible|hidden` checks the last recorded sample.
 - `watch summary --overlay-key KEY --require-hidden` requires a sample that found the overlay hidden.
 - `watch summary --overlay-key KEY --require-visible` exits 1 if no sample shows the overlay.
 

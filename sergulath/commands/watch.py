@@ -18,6 +18,7 @@ With --overlay-key KEY, count visible, hidden, not found and missing samples for
 key instead. Exit 1 when the recording has no sample for the key. With --require-visible or
 --require-hidden, at least one sample must find the key in the requested state. --require-transition
 requires a change to visible or hidden between consecutive samples that both found the key.
+--require-final checks the highest sample number in the recording, even if the key is missing there.
 """
 
 from __future__ import annotations
@@ -71,6 +72,8 @@ def add_arguments(parser) -> None:
     summary.add_argument("--overlay-key", type=_overlay_key, metavar="KEY",
                          help="summarize one recorded OpenVR overlay instead of the headset")
     condition = summary.add_mutually_exclusive_group()
+    condition.add_argument("--require-final", choices=("visible", "hidden"),
+                           help="with --overlay-key: require this state in the last sample of the recording")
     condition.add_argument("--require-transition", choices=("visible", "hidden"),
                            help="with --overlay-key: require a switch to this state in consecutive samples")
     condition.add_argument("--require-hidden", dest="required_state", action="store_const", const="hidden",
@@ -129,10 +132,14 @@ def _summary(args) -> int:
     try:
         if args.overlay_key is not None:
             direction = args.require_transition
-            counts = watch_summary.summarize_overlay(args.input, args.overlay_key, transitions=bool(direction))
+            counts = watch_summary.summarize_overlay(args.input, args.overlay_key, transitions=bool(direction),
+                                                     final=bool(args.require_final))
             matched = getattr(counts, args.required_state or "samples")
             extra = ""
-            if isinstance(counts, watch_summary.OverlayTransitions):
+            if isinstance(counts, watch_summary.OverlayFinal):
+                matched = counts.final_state == args.require_final
+                extra = f" final_state={counts.final_state}"
+            elif isinstance(counts, watch_summary.OverlayTransitions):
                 matched = counts.became_visible if direction == "visible" else counts.became_hidden
                 extra = f" became_visible={counts.became_visible} became_hidden={counts.became_hidden}"
             output.emit({"source": "overlay_summary", **asdict(counts)},
@@ -158,6 +165,8 @@ def _summary(args) -> int:
 def input_refusal(args) -> str:
     """Check watch options without opening files or connecting to devices."""
     if args.action == "summary":
+        if args.require_final and args.overlay_key is None:
+            return "--require-final requires --overlay-key"
         if args.require_transition and args.overlay_key is None:
             return "--require-transition requires --overlay-key"
         if args.required_state and args.overlay_key is None:

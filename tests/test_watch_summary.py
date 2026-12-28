@@ -106,6 +106,24 @@ class WatchSummaryTest(unittest.TestCase):
             code, out, _ = _run(args + ["visible"])
             self.assertEqual((code, json.loads(out)["became_visible"]), (output.NOT_MET, 0))
 
+    def test_final_state_uses_the_last_sample_even_when_the_overlay_is_missing(self):
+        args = self.args + ["--overlay-key", "K", "--format", "json", "--require-final"]
+        first = _row(0, "overlay", key="K", found=True, visible=True)
+        for state, last in (("visible", _row(2, "overlay", key="K", found=True, visible=True)),
+                            ("hidden", _row(2, "overlay", key="K", found=True, visible=False)),
+                            ("not_found", _row(2, "overlay", key="K", found=False, visible=False)),
+                            ("missing", _hmd(2))):
+            self.record(last, first)
+            for wanted in ("visible", "hidden"):
+                with self.subTest(state=state, wanted=wanted):
+                    code, out, err = _run(args + [wanted])
+                    self.assertEqual((code, err), (output.OK if state == wanted else output.NOT_MET, ""))
+                    self.assertEqual(json.loads(out)["final_state"], state)
+        self.assertEqual(_run(self.args + ["--require-final", "hidden"])[0], output.USAGE)
+        with self.assertRaises(SystemExit) as error:
+            _run(args + ["hidden", "--require-visible"])
+        self.assertEqual(error.exception.code, output.USAGE)
+
     def test_transition_requires_an_overlay_key(self):
         code, out, err = _run(self.args + ["--require-transition", "visible"])
         self.assertEqual((code, out), (output.USAGE, ""))

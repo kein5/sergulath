@@ -105,9 +105,10 @@ def _holding_to_show(openvr, key: str, distance: float, below: float, *, hand: s
         output.note(f"{key} does not follow a device (connect the hand it follows first)")
         return None
     device, relative = overlay.getOverlayTransformTrackedDeviceRelative(handle)
-    state = driver.state()[hand]
-    index = state["object_id"]
-    if not state["connected"] or index is None or index != getattr(device, "value", device):
+    state = driver.state().get(hand)
+    index = state.get("object_id") if isinstance(state, dict) else None
+    if (type(index) is not int or index < 0 or state.get("connected") is not True
+            or index != getattr(device, "value", device)):
         output.note(f"{key!r} does not follow the connected virtual {hand} controller")
         return None
     head_m = placement.to_rows(head.mDeviceToAbsoluteTracking)

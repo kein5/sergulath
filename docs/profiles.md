@@ -25,6 +25,8 @@ sergulath watch --profile ./myapp.toml --count 10 --interval 1
 sergulath watch --profile ./myapp.toml --overlay MYAPP0 --count 10 --interval 1
 ```
 
+Every `app` action accepts `--profile` before or after the action name. For example, `app status --profile ./myapp.toml` selects the same app as `app --profile ./myapp.toml status`.
+
 With `watch --profile`, each sample reads the current `[overlays]` keys in profile order. Repeat `--overlay KEY` to limit the reads to matching keys; a key that the profile lacks is named on stderr and not read. More keys add work to each sample, and the interval starts after those reads. Without a profile, only explicitly named overlays are read.
 
 An empty selection exits with 1 before sampling. A selected overlay that SteamVR cannot find still gets a record (`found: false` in JSON). The CSV contains device rows only. Point `--csv` at a different file from the profile. If both refer to the same file, `watch` and `soak` exit with 2 to protect the profile.

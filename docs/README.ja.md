@@ -162,6 +162,8 @@ sergulath watch summary --input records/keyboard.jsonl --overlay-key trimasel.ke
 
 最後の状態を調べるには `--require-final visible` または `--require-final hidden` を使います。行の順序にかかわらず、記録全体で番号が最大の標本を調べて `final_state` を出力します。指定と違う状態や検索失敗（`not_found`）、対象の行がない場合（`missing`）は終了コード 1 を返します。
 
+`--require-final not-found` は最後の標本に検索失敗の記録（`final_state=not_found`）があれば成功します。対象の行がない場合や空の記録では終了コード 1 を返します。検索失敗だけではアプリが終了したかどうかは分かりません。
+
 変化を調べる場合は `--require-visible` の代わりに `--require-transition visible` または `--require-transition hidden` を使います。集計には `became_visible` と `became_hidden` が加わります。標本番号が連続し、両方でキーが見つかった場合だけ変化を数えます。最初から表示中なら、それだけでは表示への切り替わりに数えません。指定した変化がなければ終了コードは 1 です。変化の原因までは特定できません。
 
 ```sh

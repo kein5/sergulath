@@ -21,6 +21,7 @@ at least one successful lookup, whether visible or hidden. With --require-visibl
 requires a change to visible or hidden between consecutive samples that both found the key.
 --require-all requires the requested state at every sample number from zero through the last.
 For both --require-all and --require-final, found accepts either visible or hidden.
+--require-final not-found needs an explicit failed lookup, not a missing row.
 --require-final checks the highest sample number in the recording, even if the key is missing there.
 """
 
@@ -77,7 +78,7 @@ def add_arguments(parser) -> None:
     condition = summary.add_mutually_exclusive_group()
     condition.add_argument("--require-all", choices=("visible", "hidden", "found"),
                            help="with --overlay-key: require this state at every sample, without gaps")
-    condition.add_argument("--require-final", choices=("visible", "hidden", "found"),
+    condition.add_argument("--require-final", choices=("visible", "hidden", "found", "not-found"),
                            help="with --overlay-key: require this state in the last sample of the recording")
     condition.add_argument("--require-transition", choices=("visible", "hidden"),
                            help="with --overlay-key: require a switch to this state in consecutive samples")
@@ -147,7 +148,7 @@ def _summary(args) -> int:
                 matched = counts.samples > 0 and not counts.missing and getattr(counts, args.require_all) == counts.samples
             elif isinstance(counts, watch_summary.OverlayFinal):
                 matched = (counts.final_state in ("visible", "hidden") if args.require_final == "found"
-                           else counts.final_state == args.require_final)
+                           else counts.final_state == args.require_final.replace("-", "_"))
                 extra = f" final_state={counts.final_state}"
             elif isinstance(counts, watch_summary.OverlayTransitions):
                 matched = counts.became_visible if direction == "visible" else counts.became_hidden

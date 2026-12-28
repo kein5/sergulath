@@ -77,8 +77,11 @@ def quaternion(m: Matrix) -> list[float]:
 
 def from_quaternion(position: list[float], q: list[float]) -> Matrix:
     """A pose at `position` turned by `q` (w, x, y, z), which can have any length but zero."""
-    length = math.hypot(*q)
-    w, x, y, z = (c / length for c in q)
+    # The norm can overflow or round to a subnormal even with finite components.
+    scale = max(map(abs, q))
+    scaled = [c / scale for c in q]
+    length = math.hypot(*scaled)
+    w, x, y, z = (c / length for c in scaled)
     return [
         [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), position[0]],
         [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), position[1]],

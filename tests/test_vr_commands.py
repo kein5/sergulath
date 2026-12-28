@@ -142,7 +142,7 @@ class ControllerTest(unittest.TestCase):
 
     def test_rotation_turns_the_same_way_at_any_length(self):
         self.driver.read_pose.return_value = controller.aim.IDENTITY
-        for length in ("0.7", "0.5", "3", "0.70710678"):  # a quarter turn about x: -z ends up pointing up
+        for length in ("0.7", "0.5", "3", "0.70710678", "1.5e308", "5e-324"):  # a quarter turn about x: -z ends up pointing up
             with self.subTest(length=length):
                 code, _, _ = _run(["controller", "pose", "--hand", "left", "--position", "1", "2", "3",
                                    "--rotation", length, length, "0", "0"])

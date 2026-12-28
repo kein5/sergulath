@@ -144,6 +144,12 @@ sergulath watch summary --input records/keyboard.jsonl --overlay-key trimasel.ke
 {"source":"overlay_summary","key":"trimasel.keyboard","samples":3,"visible":1,"hidden":2,"not_found":0,"missing":0}
 ```
 
+表示を自動判定するには集計コマンドに `--require-visible` を付けます。指定したキーの表示フラグが一度も立たなければ、集計結果を出力して終了コード 1 を返します。画像の内容は検査しません。
+
+```sh
+sergulath watch summary --input records/keyboard.jsonl --overlay-key trimasel.keyboard --require-visible --format json
+```
+
 記録には部屋やデスクトップ、ファイルの名前が写ることがあります。`records/` は git の管理から外しています。
 
 ### 人が PC の前にいなくても字幕を確かめる

@@ -6,6 +6,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ### Added
 
+- `watch summary --overlay-key KEY --require-visible` exits 1 if no sample shows the overlay.
+
 - `watch summary --overlay-key KEY` counts visible, hidden, not found and missing samples from a saved recording.
 
 - A bundled `trimasel` profile for observing six OpenVR overlays on Windows. Hardware verification is pending.

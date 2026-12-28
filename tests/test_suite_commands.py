@@ -43,6 +43,12 @@ class RefusedCommandTest(unittest.TestCase):
         self.assertRegex(second, r"bad case file: case C, step 1: .*invalid choice: 'overlai'")
         self.assertEqual(more, [])
 
+    def test_require_visible_without_an_overlay_key_stops_before_setup(self):
+        argv = ["sergulath", "watch", "summary", "--input", "future.jsonl", "--require-visible"]
+        code, out, err = self.suite("run", case("A", step(argv)))
+        self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+        self.assertIn("--overlay-key", err)
+
     def test_watch_summary_checks_the_key_before_setup_without_opening_the_recording(self):
         argv = ["sergulath", "watch", "summary", "--input", "future.jsonl", "--overlay-key"]
         blank = argv + [" "]

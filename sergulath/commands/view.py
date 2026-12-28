@@ -193,9 +193,6 @@ def _save_overlay(args, window) -> int:
 
 
 def _save(args) -> int:
-    if args.overlay and not args.headset:
-        output.note("--overlay works with --headset (the virtual headset's window) only")
-        return output.USAGE
     titles = tuple(args.title or VR_VIEW_TITLES)
     window = _find_headset_window() if args.headset else _find_vr_view(titles)
     if window is None and args.headset:
@@ -232,24 +229,28 @@ def _screenshot(args) -> int:
     return output.NOT_MET if missing else output.OK
 
 
-def run(args) -> int:
+def input_refusal(args) -> str:
+    """Validate capture options before opening a window or restarting SteamVR."""
     if args.action == "open" and (not math.isfinite(args.timeout) or args.timeout < 0):
-        output.note("--timeout must be finite and non-negative")
-        return output.USAGE
+        return "--timeout must be finite and non-negative"
     if args.action == "save" and args.overlay is not None and not args.overlay.strip():
-        output.note("--overlay requires a non-empty key")
-        return output.USAGE
+        return "--overlay requires a non-empty key"
     if args.action == "save" and any(not title.strip() for title in args.title or ()):
-        output.note("--title requires a non-empty title")
-        return output.USAGE
+        return "--title requires a non-empty title"
     if args.action == "screenshot" and (args.dir == "" or (host.WINDOWS and not args.dir.strip(" "))):
-        output.note("--dir requires a non-empty folder")
-        return output.USAGE
+        return "--dir requires a non-empty folder"
     if args.action == "screenshot" and not _valid_screenshot_name(args.name):
-        output.note("--name must be a single file name prefix without path separators or invalid characters")
-        return output.USAGE
+        return "--name must be a single file name prefix without path separators or invalid characters"
     if args.action == "save" and (args.out == "" or (host.WINDOWS and not args.out.strip(" "))):
-        output.note("--out requires a non-empty path")
+        return "--out requires a non-empty path"
+    if args.action == "save" and args.overlay and not args.headset:
+        return "--overlay works with --headset (the virtual headset's window) only"
+    return ""
+
+
+def run(args) -> int:
+    if why := input_refusal(args):
+        output.note(why)
         return output.USAGE
     if args.action != "screenshot":  # before anything changes: open restarts SteamVR, then looks for the window
         window_capture.require_supported(f"view {args.action}")

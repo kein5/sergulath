@@ -308,6 +308,28 @@ class RefusedCommandTest(unittest.TestCase):
         self.assertEqual(code, output.OK, err)
         self.assertFalse((self.root / "settings").exists())
 
+    def test_view_options_are_checked_before_setup_without_capturing(self):
+        save = ["sergulath", "view", "save", "--out", "PRIVATE.png"]
+        shot = ["sergulath", "view", "screenshot", "--dir", "PRIVATE"]
+        for argv, reason in (
+                (["sergulath", "view", "open", "--timeout", "nan"], "--timeout"),
+                (save + ["--overlay", "PRIVATE"], "--headset"),
+                (save + ["--title", " "], "--title"),
+                (["sergulath", "view", "save", "--out", ""], "--out"),
+                (shot + ["--name", "../PRIVATE"], "--name"),
+                (["sergulath", "view", "screenshot", "--dir", ""], "--dir")):
+            for action in ("plan", "run"):
+                with self.subTest(argv=argv, action=action):
+                    code, out, err = self.suite(action, case("A", step(argv)))
+                    self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                    self.assertNotIn("PRIVATE", err)
+                    if action == "run":
+                        self.assertIn(reason, err)
+        text = case("A", step(save + ["--headset", "--overlay", "panel"]), step(shot),
+                    step(save + ["--overlay", "panel"], ", exit = [2]"))
+        code, _, err = self.suite("plan", text)
+        self.assertEqual(code, output.OK, err)
+
     def test_bad_window_input_stops_before_setup_without_printing_text(self):
         for args, reason in (
                 (["press", "OK", ""], "non-empty NAME"),

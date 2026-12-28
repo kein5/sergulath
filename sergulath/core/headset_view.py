@@ -163,9 +163,14 @@ def solve(spots_uv: dict, spots_px: dict) -> dict:
     maps = {}
     for eye, ((u1, v1), (u2, v2)) in spots_uv.items():
         (x1, y1), (x2, y2) = spots_px[eye]
+        if u1 == u2 or v1 == v2 or x1 == x2 or y1 == y2:
+            raise ProbeNotFound(f"{eye} eye: calibration spots must differ on both axes")
         sx = (x2 - x1) / (u2 - u1)
         sy = (y2 - y1) / (v2 - v1)
-        maps[eye] = EyeMap(sx, x1 - sx * u1, sy, y1 - sy * v1)
+        ox, oy = x1 - sx * u1, y1 - sy * v1
+        if not all(map(math.isfinite, (sx, ox, sy, oy))) or not sx or not sy:
+            raise ProbeNotFound(f"{eye} eye: invalid calibration scale or offset")
+        maps[eye] = EyeMap(sx, ox, sy, oy)
     return maps
 
 
@@ -230,7 +235,10 @@ def _calibrate_at(openvr, capture, settle: float, depth: float) -> dict:
             clusters.sort(key=lambda c: centre(c)[0])
             for eye, cluster in zip(("left", "right"), clusters):
                 eye_from_head, raw = eyes[eye]
-                uv[eye].append(project(apply(eye_from_head, spot), raw))
+                point = project(apply(eye_from_head, spot), raw)
+                if point is None:
+                    raise ProbeNotFound(f"{eye} eye: calibration probe is behind the eye")
+                uv[eye].append(point)
                 px[eye].append(centre(cluster))
         return solve(uv, px)
     finally:

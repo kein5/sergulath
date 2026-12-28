@@ -154,6 +154,19 @@ class WatchSummaryTest(unittest.TestCase):
                     self.assertEqual((code, out), (output.USAGE, ""))
                     self.assertIn("line 2", err)
 
+    def test_one_round_must_have_one_time_across_sources(self):
+        panel = _row(0, "overlay", key="K", found=True, visible=True)
+        for other in (_hmd(0), _row(0, "frame", key="screen"), _row(0, "no_devices")):
+            for options in ([], ["--overlay-key", "K"]):
+                with self.subTest(other=other, options=options):
+                    self.record(panel, _hmd(1), dict(other, time="later"))
+                    code, out, err = _run(self.args + options)
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("line 3", err)
+                    self.assertIn("sample 0", err)
+        self.record(_hmd(0), dict(panel, time=""), dict(_hmd(1), time="earlier"))
+        self.assertEqual(_run(self.args)[0], output.OK)
+
     def test_no_devices_cannot_share_a_sample_with_a_device(self):
         empty = _row(2, "no_devices")
         panel = _row(2, "overlay", key="K", found=True, visible=True)

@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -96,6 +97,16 @@ class WristTest(unittest.TestCase):
         self.assertTrue(self.invoke(self.close))
         self.assertFalse(self.visible)
         self.assertEqual(self.sleep.call_args_list, [call(.4), call(1.5), call(.3)] * 2)
+
+    def test_panel_transition_alone_cannot_confirm_the_button_hit(self):
+        for step, before in ((self.open, False), (self.close, True)):
+            record = dict(hit=True, pressed=True, before_visible=before, after_visible=not before)
+            with self.subTest(before=before):
+                self.assertFalse(suite.json_matches(json.dumps(record), step.json))
+                record["on_target"] = False
+                self.assertFalse(suite.json_matches(json.dumps(record), step.json))
+                record["on_target"] = True
+                self.assertTrue(suite.json_matches(json.dumps(record), step.json))
 
     def test_recheck_after_hover(self):
         for last in (None, ([.421, .5], .12), ([.252, .61], .12)):

@@ -381,6 +381,18 @@ class CommandsTest(unittest.TestCase):
         record = json.loads(out)
         self.assertEqual((record["registered"], record["loaded"]), (False, False))
 
+    def test_driver_status_does_not_report_malformed_state_as_loaded(self):
+        for reply in ("", '{"left":', "null", "[]", "true", '"state"'):
+            with self.subTest(reply=reply), mock.patch.object(driver, "is_registered", return_value=False), \
+                    mock.patch.object(driver, "send", return_value=reply):
+                with self.assertRaisesRegex(driver.DriverError, "driver state"):
+                    driver.state()
+                code, out, err = _run(["driver", "status", "--format", "json"])
+                self.assertEqual(code, output.NOT_MET, err)
+                record = json.loads(out)
+                self.assertIs(record["loaded"], False)
+                self.assertNotIn("controllers", record)
+
     def worn(self, state, replies):
         sent = []
         replies = iter(replies)

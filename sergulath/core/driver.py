@@ -119,7 +119,14 @@ def click(hand: str, button: str, hold: float) -> float:
 
 
 def state() -> dict:
-    return json.loads(send("state"))
+    reply = send("state")
+    try:
+        record = json.loads(reply)
+    except (ValueError, RecursionError) as exc:
+        raise DriverError("invalid JSON in driver state reply") from exc
+    if not isinstance(record, dict):
+        raise DriverError("expected a JSON object in driver state reply")
+    return record
 
 
 def hold_worn(on: bool, timeout: float = 3.0) -> None:

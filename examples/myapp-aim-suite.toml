@@ -10,6 +10,6 @@ group = "overlay"
 title = "Aim at the confirm button without pulling the trigger"
 steps = [
     { run = ["sergulath", "profiles", "check", "--profile", "./myapp.toml", "--for", "overlay-press"] },
-    { run = ["sergulath", "overlay", "--profile", "./myapp.toml", "--key", "MYAPP0", "--format", "json"], json = { key = "MYAPP0", found = true, visible = true, alpha = { ge = 0.99 } } },
-    { run = ["sergulath", "overlay", "press", "--profile", "./myapp.toml", "--overlay", "MYAPP0", "--button", "confirm", "--dry-run", "--require-on-target", "--format", "json"], json = { on_target = true, pressed = false } },
+    { run = ["sergulath", "overlay", "--profile", "./myapp.toml", "--key", "MYAPP0", "--format", "json"], json = { key = "MYAPP0", found = true, visible = true, alpha = { ge = 0.99, le = 1.0 } } },
+    { run = ["sergulath", "overlay", "press", "--profile", "./myapp.toml", "--overlay", "MYAPP0", "--button", "confirm", "--dry-run", "--require-on-target", "--format", "json"], json = { key = "MYAPP0", button = "confirm", on_target = true, pressed = false } },
 ]

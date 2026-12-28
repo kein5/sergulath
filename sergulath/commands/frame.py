@@ -141,13 +141,24 @@ def _note_left(folder: str, reason: str) -> None:
     output.note(f"could not remove the temporary folder {folder} from the headset ({reason}). It may still hold images")
 
 
-def run(args) -> int:
+def input_refusal(args) -> str:
+    """Validate local arguments without contacting the headset or opening the key file."""
     for option, value in (("--host", args.host), ("--user", args.user)):
         if error := frame.validate_ssh_name(option, value):
-            output.note(error)
-            return output.USAGE
+            return error
     if args.identity == "" or (os.name == "nt" and not args.identity.strip(" ")):
-        output.note("--identity requires a non-empty key file path")
+        return "--identity requires a non-empty key file path"
+    if args.action == "overlays":
+        if args.save == "" or (os.name == "nt" and args.save is not None and not args.save.strip(" ")):
+            return "--save requires a non-empty folder"
+        if args.key and any(not key.strip() for key in args.key):
+            return "--key requires a non-empty key"
+    return ""
+
+
+def run(args) -> int:
+    if why := input_refusal(args):
+        output.note(why)
         return output.USAGE
     if args.action == "worn":
         try:
@@ -155,12 +166,6 @@ def run(args) -> int:
         except frame_worn.HeadsetSteamVRError as e:
             output.note(str(e))
             return output.STEAMVR_NOT_RUNNING
-    if args.save == "" or (os.name == "nt" and args.save is not None and not args.save.strip(" ")):
-        output.note("--save requires a non-empty folder")
-        return output.USAGE
-    if args.key and any(not key.strip() for key in args.key):
-        output.note("--key requires a non-empty key")
-        return output.USAGE
     target = frame.Target(args.host, args.user, Path(args.identity))
     records = frame.overlay_states(target, args.key or SYSTEM_OVERLAYS, Path(args.save) if args.save else None,
                                    _note_left)

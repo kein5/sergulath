@@ -330,6 +330,26 @@ class RefusedCommandTest(unittest.TestCase):
         self.assertEqual(code, output.OK, err)
         self.assertFalse((self.root / "settings").exists())
 
+    def test_frame_overlay_options_are_checked_before_setup(self):
+        frame = ["sergulath", "frame"]
+        for options, reason in (
+                (["--host", "PRIVATE host", "overlays"], "--host"),
+                (["--user", "PRIVATE@host", "overlays"], "--user"),
+                (["--identity", "", "overlays"], "--identity"),
+                (["overlays", "--key", "PRIVATE", "--key", " "], "--key"),
+                (["overlays", "--save", ""], "--save")):
+            for action in ("plan", "run"):
+                with self.subTest(options=options, action=action):
+                    code, out, err = self.suite(action, case("A", step(frame + options)))
+                    self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                    self.assertNotIn("PRIVATE", err)
+                    if action == "run":
+                        self.assertIn(reason, err)
+        text = case("A", step(frame + ["--identity", "future.key", "overlays", "--key", "panel"]),
+                    step(frame + ["overlays", "--save", ""], ", exit = [2]"))
+        code, _, err = self.suite("plan", text)
+        self.assertEqual(code, output.OK, err)
+
     def test_view_options_are_checked_before_setup_without_capturing(self):
         save = ["sergulath", "view", "save", "--out", "PRIVATE.png"]
         shot = ["sergulath", "view", "screenshot", "--dir", "PRIVATE"]

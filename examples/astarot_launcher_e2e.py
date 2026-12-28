@@ -7,6 +7,7 @@ everything back afterwards, also when the check fails:
     sergulath hmd run --with-driver -- python examples/astarot_launcher_e2e.py [PRESSES]
 
 Needs ASTAROT running with "Show VR UI" on (an app setting this script does not change).
+Stop if a transition is not confirmed within three seconds. The report counts attempted presses only.
 Exit code 0 when every press toggled the panel, 1 when one did not, 2 for a wrong PRESSES. When a
 sergulath command fails, its own exit code.
 """
@@ -44,9 +45,10 @@ def wait_visible(key, want, timeout=3.0):
     deadline = time.monotonic() + timeout
     while True:
         now = visible(key)
-        if now == want or time.monotonic() > deadline:
-            return now
-        time.sleep(0.3)
+        remaining = deadline - time.monotonic()
+        if now == want or remaining <= 0:
+            return now, now == want and remaining >= 0
+        time.sleep(min(0.3, remaining))
 
 
 sg("steamvr", "wait", "--until", "tracking", "--timeout", "60")
@@ -60,7 +62,9 @@ steps = []
 for n in range(PRESSES):
     before = visible("ASTAROT2")
     press = json.loads(sg("overlay", "press", "--overlay", "ASTAROT3", "--button", "log", "--format", "json").stdout)
-    after = wait_visible("ASTAROT2", not before)
-    steps.append({"before": before, "after": after, "toggled": after != before, "hit_uv": press["hit_uv"]})
+    after, toggled = wait_visible("ASTAROT2", not before)
+    steps.append({"before": before, "after": after, "toggled": toggled, "hit_uv": press["hit_uv"]})
+    if not toggled:
+        break
 print(json.dumps({"toggled": sum(s["toggled"] for s in steps), "presses": len(steps), "steps": steps}))
 sys.exit(0 if all(s["toggled"] for s in steps) else 1)

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+import stat
 import time
 from pathlib import Path
 
@@ -24,8 +25,9 @@ def take_stereo(openvr, folder: Path, name: str, wait_s: float = WAIT_S) -> tupl
         for path in folder.iterdir():
             if path.name.startswith(wanted):
                 with contextlib.suppress(FileNotFoundError):  # a temporary file that is gone again
-                    stat = path.stat()
-                    found[path] = (stat.st_mtime_ns, stat.st_size)
+                    info = path.stat()
+                    if stat.S_ISREG(info.st_mode) and info.st_size > 0:
+                        found[path] = (info.st_mtime_ns, info.st_size)
         return found
 
     def written() -> list[Path]:

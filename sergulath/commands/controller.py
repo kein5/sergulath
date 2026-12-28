@@ -120,7 +120,9 @@ def _holding_to_show(openvr, key: str, distance: float, below: float, *, hand: s
 
 def _connected(hand) -> dict:
     """What the driver holds for the hand. It accepts a press for an unconnected controller too, but no app gets it."""
-    held = driver.state()[hand]
+    held = driver.state().get(hand)
+    if not isinstance(held, dict) or not isinstance(held.get("connected"), bool):
+        raise driver.DriverError(f"invalid connection state for the virtual {hand} controller")
     if not held["connected"]:
         raise driver.DriverError(f"the virtual {hand} controller is not connected, so no app would get the button: "
                                  f"run `sergulath controller connect --hand {hand}` first")
@@ -128,7 +130,10 @@ def _connected(hand) -> dict:
 
 
 def _click(hand, button, hold):
-    if _connected(hand)["buttons"][button]:
+    buttons = _connected(hand).get("buttons")
+    if not isinstance(buttons, dict) or not isinstance(buttons.get(button), bool):
+        raise driver.DriverError(f"invalid button state for {hand} {button}")
+    if buttons[button]:
         raise driver.DriverError(f"{hand} {button} is already held")
     driver.click(hand, button, hold)
 

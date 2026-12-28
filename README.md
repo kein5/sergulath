@@ -142,6 +142,12 @@ If the keyboard was visible once and hidden twice, the result looks like this. C
 {"source":"overlay_summary","key":"trimasel.keyboard","samples":3,"visible":1,"hidden":2,"not_found":0,"missing":0}
 ```
 
+For an automated check, add `--require-visible` to the summary command. It still prints the counts and exits 1 if no sample has the OpenVR visibility flag set for this key. This does not check pixels.
+
+```sh
+sergulath watch summary --input records/keyboard.jsonl --overlay-key trimasel.keyboard --require-visible --format json
+```
+
 Records can show a room, a desktop or file names. Git ignores `records/`.
 
 ### Checking a caption without anyone at the PC

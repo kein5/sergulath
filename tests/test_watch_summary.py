@@ -52,6 +52,24 @@ class WatchSummaryTest(unittest.TestCase):
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("line 2", err)
 
+    def test_require_visible_changes_only_the_exit_code_for_a_recorded_overlay(self):
+        args = self.args + ["--overlay-key", "K", "--format", "json"]
+        hidden = _row(0, "overlay", key="K", found=True, visible=False)
+        absent = _row(1, "overlay", key="K", found=False, visible=False)
+        other = _row(2, "overlay", key="other", found=True, visible=True)
+        self.record(hidden, absent, other)
+        code, out, err = _run(args)
+        self.assertEqual((code, err), (output.OK, ""))
+        self.assertEqual(_run(args + ["--require-visible"]), (output.NOT_MET, out, ""))
+        self.record(hidden, absent, other, _row(3, "overlay", key="K", found=True, visible=True))
+        code, out, err = _run(args + ["--require-visible"])
+        self.assertEqual((code, json.loads(out)["visible"], err), (output.OK, 1, ""))
+
+    def test_require_visible_needs_a_key_before_opening_the_recording(self):
+        code, out, err = _run(self.args + ["--require-visible"])
+        self.assertEqual((code, out), (output.USAGE, ""))
+        self.assertIn("--overlay-key", err)
+
     def test_blank_overlay_key_is_a_parser_error(self):
         for key in ("", " ", "\t"):
             with self.subTest(key=key), self.assertRaises(SystemExit) as error:

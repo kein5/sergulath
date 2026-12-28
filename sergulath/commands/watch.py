@@ -15,7 +15,8 @@ launcher on the wrist ever attaches to the hand and fades in while the headset i
 intervals in which the headset had no valid pose. It works offline. Exit 1 when the record has no
 headset sample, 2 when it is damaged.
 With --overlay-key KEY, count visible, hidden, not found and missing samples for that OpenVR
-key instead. Exit 1 when the recording has no sample for the key.
+key instead. Exit 1 when the recording has no sample for the key. With --require-visible,
+exit 1 unless OpenVR reported that key visible in at least one sample.
 """
 
 from __future__ import annotations
@@ -68,6 +69,8 @@ def add_arguments(parser) -> None:
     summary.add_argument("--input", required=True, type=_input_path, metavar="FILE", help="output of watch --format json")
     summary.add_argument("--overlay-key", type=_overlay_key, metavar="KEY",
                          help="summarize one recorded OpenVR overlay instead of the headset")
+    summary.add_argument("--require-visible", action="store_true",
+                         help="with --overlay-key: require at least one visible sample (exit 1 otherwise)")
     output.add_format(summary, default=argparse.SUPPRESS)
 
 
@@ -123,7 +126,8 @@ def _summary(args) -> int:
             output.emit({"source": "overlay_summary", **asdict(counts)},
                         f"overlay {counts.key!r} samples={counts.samples} visible={counts.visible} hidden={counts.hidden} "
                         f"not found={counts.not_found} missing={counts.missing}", args.format)
-            return output.OK if counts.samples else output.NOT_MET
+            matched = counts.visible if args.require_visible else counts.samples
+            return output.OK if matched else output.NOT_MET
         result = watch_summary.summarize(args.input)
     except ValueError as e:
         output.note(f"{str(args.input)!r}: {e}")
@@ -141,8 +145,10 @@ def _summary(args) -> int:
 
 
 def input_refusal(args) -> str:
-    """Check live sampling options without loading a profile or connecting to devices."""
+    """Check watch options without opening files or connecting to devices."""
     if args.action == "summary":
+        if args.require_visible and args.overlay_key is None:
+            return "--require-visible requires --overlay-key"
         return ""
     if args.count < 1:
         return "--count must be 1 or more"
@@ -158,11 +164,11 @@ def input_refusal(args) -> str:
 
 
 def run(args) -> int:
-    if args.action == "summary":
-        return _summary(args)
     if why := input_refusal(args):
         output.note(why)
         return output.USAGE
+    if args.action == "summary":
+        return _summary(args)
     source = None
     keys = args.overlay
     if args.profile is not None:

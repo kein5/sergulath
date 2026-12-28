@@ -43,6 +43,12 @@ def _input_path(text: str) -> Path:
     return Path(text)
 
 
+def _overlay_key(text: str) -> str:
+    if not text.strip():
+        raise argparse.ArgumentTypeError("expected a non-empty key")
+    return text
+
+
 def add_arguments(parser) -> None:
     parser.add_argument("--count", type=int, default=21,
                         help="number of samples (default 21: 20 minutes at the default interval)")
@@ -60,7 +66,8 @@ def add_arguments(parser) -> None:
     sub = parser.add_subparsers(dest="action")
     summary = sub.add_parser("summary", help="summarize saved watch JSON Lines offline")
     summary.add_argument("--input", required=True, type=_input_path, metavar="FILE", help="output of watch --format json")
-    summary.add_argument("--overlay-key", metavar="KEY", help="summarize one recorded OpenVR overlay instead of the headset")
+    summary.add_argument("--overlay-key", type=_overlay_key, metavar="KEY",
+                         help="summarize one recorded OpenVR overlay instead of the headset")
     output.add_format(summary, default=argparse.SUPPRESS)
 
 
@@ -110,9 +117,6 @@ def _frame_part(target: frame.Target, sample: int, when: str, fmt: str) -> str:
 
 
 def _summary(args) -> int:
-    if args.overlay_key is not None and not args.overlay_key.strip():
-        output.note("--overlay-key requires a non-empty key")
-        return output.USAGE
     try:
         if args.overlay_key is not None:
             counts = watch_summary.summarize_overlay(args.input, args.overlay_key)

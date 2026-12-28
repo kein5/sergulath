@@ -5,6 +5,7 @@ from __future__ import annotations
 import codecs
 import io
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -92,10 +93,7 @@ def _row(line: str) -> dict:
     return row
 
 
-def summarize(path: Path) -> Summary:
-    hmd: dict[int, tuple[str, bool, str]] = {}
-    errors: set[int] = set()
-    last = -1
+def _rows(path: Path) -> Iterator[tuple[int, dict]]:
     with path.open("rb") as raw:
         # Windows PowerShell 5.1 redirects native output to UTF-16 with a BOM.
         utf16 = raw.peek(2).startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
@@ -105,15 +103,53 @@ def summarize(path: Path) -> Summary:
                 row = _row(line)
             except (ValueError, RecursionError) as e:
                 raise ValueError(f"line {line_number}: {e}") from e
-            number = row["sample"]
-            last = max(last, number)
-            if row["source"] == "steamvr" and row["device_class"] == "hmd":
-                state = (row["time"], row["pose_valid"], row["activity"])
-                if hmd.setdefault(number, state) != state:
-                    raise ValueError(f"line {line_number}: conflicting headset rows for sample {number}")
-            # A keyed error means one overlay was not found. The probe itself ran.
-            elif row["source"] == "frame" and "key" not in row:
-                errors.add(number)
+            yield line_number, row
+
+
+@dataclass
+class OverlaySummary:
+    key: str
+    samples: int
+    visible: int
+    hidden: int
+    not_found: int
+    missing: int
+
+
+def summarize_overlay(path: Path, key: str) -> OverlaySummary:
+    states: dict[int, tuple[str, bool, bool]] = {}
+    last = -1
+    for line, row in _rows(path):
+        number = row["sample"]
+        last = max(last, number)
+        if row["source"] != "overlay" or row["key"] != key:
+            continue
+        found, visible = row.get("found"), row.get("visible")
+        if not isinstance(found, bool) or not isinstance(visible, bool) or (visible and not found):
+            raise ValueError(f"line {line}: expected consistent boolean found and visible for the overlay")
+        state = (row["time"], found, visible)
+        if states.setdefault(number, state) != state:
+            raise ValueError(f"line {line}: conflicting overlay rows for sample {number}")
+    shown = sum(visible for _, _, visible in states.values())
+    found_count = sum(found for _, found, _ in states.values())
+    count = len(states)
+    return OverlaySummary(key, count, shown, found_count - shown, count - found_count, last + 1 - count)
+
+
+def summarize(path: Path) -> Summary:
+    hmd: dict[int, tuple[str, bool, str]] = {}
+    errors: set[int] = set()
+    last = -1
+    for line_number, row in _rows(path):
+        number = row["sample"]
+        last = max(last, number)
+        if row["source"] == "steamvr" and row["device_class"] == "hmd":
+            state = (row["time"], row["pose_valid"], row["activity"])
+            if hmd.setdefault(number, state) != state:
+                raise ValueError(f"line {line_number}: conflicting headset rows for sample {number}")
+        # A keyed error means one overlay was not found. The probe itself ran.
+        elif row["source"] == "frame" and "key" not in row:
+            errors.add(number)
 
     runs: list[InvalidRun] = []
     standby = 0

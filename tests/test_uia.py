@@ -161,6 +161,16 @@ class AccessibilityProcessTest(unittest.TestCase):
                 self.assertEqual(request["steps"][0]["value"], "あ")
                 self.assertEqual(kwargs["timeout"], 62.5)
 
+    def test_unicode_separators_in_control_names_preserve_the_press_result(self):
+        name = "設定\u2028画面\u2029詳細\u0085表示"
+        reply = {"ok": True, "steps": [{"name": name, "ok": True}]}
+        lines = "diagnostic\r\n" + json.dumps(reply, ensure_ascii=False) + "\r\n\r\n"
+        self.run.return_value = subprocess.CompletedProcess([], 0, lines, "")
+        for windows in (True, False):
+            with self.subTest(windows=windows), mock.patch.object(uia.host, "WINDOWS", windows), \
+                    mock.patch.object(uia, "_PYTHON", "python"):
+                self.assertEqual(uia.press(42, "App", [uia.Step(name)]), reply)
+
     def test_an_app_that_never_answers_fails_the_press_on_both_backends(self):
         self.run.side_effect = subprocess.TimeoutExpired("helper", 68)
         for windows in (True, False):

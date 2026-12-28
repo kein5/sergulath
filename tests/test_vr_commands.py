@@ -110,7 +110,31 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(code, output.OK)
         self.driver.click.assert_called_once_with("left", "trigger", 0)
 
+    def test_press_requires_boolean_driver_flags_but_release_needs_no_state(self):
+        self.driver.DriverError = driver.DriverError
+        button = ["controller", "button", "--hand", "left", "--button", "trigger", "--state"]
+        for flag in ("false", 1, None):
+            self.driver.state.return_value = {"left": {"connected": flag, "buttons": {"trigger": False}}}
+            for state in ("click", "down"):
+                with self.subTest(flag=flag, state=state):
+                    code, out, err = _run([*button, state])
+                    self.assertEqual((code, out), (output.FAILED, ""))
+                    self.assertIn("invalid connection state", err)
+        for buttons in (None, {}, {"trigger": 0}, {"trigger": None}, {"trigger": "false"}):
+            with self.subTest(buttons=buttons):
+                self.driver.state.return_value = {"left": {"connected": True, "buttons": buttons}}
+                code, out, err = _run([*button, "click"])
+                self.assertEqual((code, out), (output.FAILED, ""))
+                self.assertIn("invalid button state", err)
+        self.driver.click.assert_not_called()
+        self.driver.send.assert_not_called()
+        self.driver.state.reset_mock()
+        self.assertEqual(_run([*button, "up"])[0], output.OK)
+        self.driver.state.assert_not_called()
+        self.driver.send.assert_called_once_with("button left trigger 0")
+
     def test_down_and_up_are_single_transitions(self):
+        self.driver.state.return_value = {"right": {"connected": True}}
         for state in ("down", "up"):
             code, _, _ = _run(["controller", "button", "--hand", "right", "--button", "menu", "--state", state])
             self.assertEqual(code, output.OK)

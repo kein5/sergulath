@@ -76,6 +76,12 @@ jobs:
                   path.write_text("\n".join(json.dumps(dict(row, found=found, visible=False)) for row in samples),
                                   encoding="utf-8")
                   lookups.append((path, found))
+              final_lookups = []
+              for state, key in (("not_found", "MYAPP0"), ("missing", "OTHER")):
+                  path = root / f"final-{state}.jsonl"
+                  rows = [*samples[:-1], dict(samples[-1], key=key, found=False, visible=False)]
+                  path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+                  final_lookups.append((path, state))
               always = root / "always-visible.jsonl"
               always.write_text("\n".join(json.dumps(dict(row, visible=True)) for row in samples), encoding="utf-8")
               samples[-1]["visible"] = False
@@ -190,6 +196,14 @@ jobs:
                       if (run.returncode, counts["hidden"], counts["not_found"]) != expected_lookup or counts["visible"]:
                           raise SystemExit(f"Unexpected lookup for {path.name} (exit {run.returncode}): {counts}")
                       print(artifact.name, "require-found", path.name, "exit", run.returncode, counts)
+
+                  for path, state in final_lookups:
+                      run = subprocess.run([*watch, "--require-final", "not-found", "--input", path],
+                                           cwd=root, stdout=subprocess.PIPE)
+                      counts = json.loads(run.stdout)
+                      if counts["final_state"] != state or run.returncode != (0 if state == "not_found" else 1):
+                          raise SystemExit(f"Unexpected final lookup for {path.name} (exit {run.returncode}): {counts}")
+                      print(artifact.name, "require-final not-found", path.name, "exit", run.returncode, counts)
 
                   final = [*watch, "--require-final", "visible", "--input"]
                   good = subprocess.check_output([*final, examples / "myapp-watch.jsonl"], cwd=root)

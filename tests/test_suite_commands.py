@@ -91,6 +91,22 @@ class RefusedCommandTest(unittest.TestCase):
                 self.assertIn("--profile", err)
                 self.assertNotIn("PRIVATE", err)
 
+    def test_log_filters_are_checked_before_setup_without_opening_future_files(self):
+        logs = ["sergulath", "logs", "--profile", str(self.root / "PRIVATE.toml")]
+        for option, value in (("--minutes", "-1"), ("--minutes", "inf"), ("--minutes", "nan"),
+                              ("--minutes", "1e30"), ("--grep", " ")):
+            for action in ("plan", "run"):
+                with self.subTest(option=option, value=value, action=action):
+                    code, out, err = self.suite(action, case("A", step(logs + [option, value])))
+                    self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                    self.assertNotIn("PRIVATE", err)
+                    if action == "run":
+                        self.assertIn(option, err)
+        text = case("A", step(logs + ["--minutes", "0", "--grep", "ready"]),
+                    step(logs + ["--grep", ""], ", exit = [2]"))
+        code, _, err = self.suite("plan", text, options=("--require-profile",))
+        self.assertEqual(code, output.OK, err)
+
     def test_require_profile_checks_even_steamvr_only_logs_before_setup(self):
         logs = ["sergulath", "logs", "--source", "vrserver", "--source", "vrcompositor"]
         text = case("A", step(logs))

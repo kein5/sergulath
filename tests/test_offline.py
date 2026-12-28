@@ -502,6 +502,44 @@ class PlacementTest(unittest.TestCase):
         self.assertAlmostEqual(right.head_distance_m, round((0.2 ** 2 + 0.55 ** 2 + 0.3 ** 2) ** 0.5, 3))
         self.assertIn("world unknown (no pose)", placement.describe(left))
 
+    def test_nonfinite_placement_data_stays_out_of_json(self):
+        import json
+        from types import SimpleNamespace
+
+        from sergulath.core import placement
+
+        vr = mock.Mock(k_unTrackedDeviceIndex_Hmd=0)
+        overlay = mock.Mock()
+        overlay.getOverlayTransformType.return_value = 0
+        overlay.getOverlayTextureBounds.return_value = SimpleNamespace(uMin=0, vMin=0, uMax=float("inf"), vMax=1)
+        head = [row[:] for row in self.IDENTITY]
+        head[0][3] = float("nan")
+        poses = [SimpleNamespace(bPoseIsValid=True, mDeviceToAbsoluteTracking=head)]
+        overlay.getOverlayTransformAbsolute.return_value = 1, self.IDENTITY
+        place = placement.read(vr, overlay, "h", poses)
+        self.assertEqual(place.world_m, [0, 0, 0])
+        self.assertEqual(place.texture_bounds, [])
+        self.assertIsNone(place.head_distance_m)
+        json.dumps(place.to_dict(), allow_nan=False)
+
+        for column, value in ((2, float("nan")), (3, float("inf"))):
+            transform = [row[:] for row in self.IDENTITY]
+            transform[1][column] = value
+            overlay.getOverlayTransformAbsolute.return_value = 1, transform
+            place = placement.read(vr, overlay, "h", poses)
+            self.assertIn("nonfinite", place.error)
+            self.assertIsNone(place.world_m)
+            self.assertEqual(place.rotation_deg, [])
+            json.dumps(place.to_dict(), allow_nan=False)
+
+        overlay.getOverlayTransformType.return_value = 1
+        overlay.getOverlayTransformTrackedDeviceRelative.return_value = 0, self.IDENTITY
+        vr.VRSystem.return_value.getTrackedDeviceClass.return_value = 1
+        place = placement.read(vr, overlay, "h", poses)
+        self.assertIn("nonfinite", place.error)
+        self.assertIsNone(place.world_m)
+        json.dumps(place.to_dict(), allow_nan=False)
+
     def test_an_absolute_overlay_in_the_standing_space_is_where_it_says(self):
         from types import SimpleNamespace
 

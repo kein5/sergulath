@@ -49,6 +49,14 @@ class AimTest(unittest.TestCase):
         # (u, v) = (0.25, 0.75): left of centre and below it, in the overlay's own frame.
         self.assertTrue(close(aim.apply(aim.inverse(overlay), target), [-0.1, -0.05, 0.0]))
 
+    def test_look_at_preserves_direction_for_large_finite_coordinates(self):
+        for x in (1e200, 1e308):
+            with self.subTest(x=x):
+                pose = aim.look_at([-x, 0, 0], [x, 0, -x])
+                self.assertTrue(close(aim.axis(pose, 2), [-2 / math.sqrt(5), 0, 1 / math.sqrt(5)]))
+                self.assertTrue(close(aim.axis(pose, 1), [0, 1, 0]))
+                self.assertEqual(aim.axis(pose, 3), [-x, 0, 0])
+
     def test_look_at_points_minus_z_at_the_target(self):
         pose = aim.look_at([0, 1, 0], [0, 1, -2])
         self.assertTrue(close([-c for c in aim.axis(pose, 2)], [0, 0, -1]))

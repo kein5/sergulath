@@ -101,7 +101,12 @@ def holder_for(relative: Matrix, wanted: Matrix) -> Matrix:
 def look_at(position: list[float], target: list[float]) -> Matrix:
     """A pose at `position` whose -z points at `target`, keeping +y as close to up as it can."""
     forward = [target[i] - position[i] for i in range(3)]
-    length = math.sqrt(sum(c * c for c in forward))
+    length = math.hypot(*forward)
+    if math.isinf(length):
+        # Scale before subtracting: opposite finite coordinates can overflow.
+        scale = max(map(abs, [*target, *position]))
+        forward = [target[i] / scale - position[i] / scale for i in range(3)]
+        length = math.hypot(*forward)
     if length < 1e-9:
         return [IDENTITY[r][:3] + [position[r]] for r in range(3)]
     back = [-c / length for c in forward]  # +z

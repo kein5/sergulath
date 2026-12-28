@@ -70,6 +70,12 @@ jobs:
               shutil.copytree(examples, mismatch / "examples")
               recording = mismatch / "examples" / "myapp-watch.jsonl"
               samples = [json.loads(line) for line in recording.read_bytes().splitlines()]
+              lookups = []
+              for found in (True, False):
+                  path = root / ("hidden.jsonl" if found else "not-found.jsonl")
+                  path.write_text("\n".join(json.dumps(dict(row, found=found, visible=False)) for row in samples),
+                                  encoding="utf-8")
+                  lookups.append((path, found))
               always = root / "always-visible.jsonl"
               always.write_text("\n".join(json.dumps(dict(row, visible=True)) for row in samples), encoding="utf-8")
               samples[-1]["visible"] = False
@@ -160,6 +166,15 @@ jobs:
                   print(artifact.name, "manual-only exit", idle.returncode, summary)
 
                   watch = [cli, "watch", "summary", "--overlay-key", "MYAPP0", "--format", "json"]
+                  for path, found in lookups:
+                      run = subprocess.run([*watch, "--require-found", "--input", path],
+                                           cwd=root, stdout=subprocess.PIPE)
+                      counts = json.loads(run.stdout)
+                      expected = (0, 3, 0) if found else (1, 0, 3)
+                      if (run.returncode, counts["hidden"], counts["not_found"]) != expected or counts["visible"]:
+                          raise SystemExit(f"Unexpected lookup for {path.name} (exit {run.returncode}): {counts}")
+                      print(artifact.name, "require-found", path.name, "exit", run.returncode, counts)
+
                   final = [*watch, "--require-final", "visible", "--input"]
                   good = subprocess.check_output([*final, examples / "myapp-watch.jsonl"], cwd=root)
                   overlay = json.loads(good)

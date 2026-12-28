@@ -13,7 +13,8 @@ launcher on the wrist ever attaches to the hand and fades in while the headset i
 
 `watch summary --input FILE` reads such a record again, saved with --format json, and lists the
 intervals in which the headset had no valid pose. It works offline. Exit 1 when the record has no
-headset sample, 2 when it is damaged.
+headset sample, 2 when it is damaged. With --require-all-poses-valid, exit 1 also when any
+sample number from zero through the last lacks a valid headset pose.
 With --overlay-key KEY, count visible, hidden, not found and missing samples for that OpenVR
 key instead. Exit 1 when the recording has no sample for the key. Use --require-found to require
 at least one successful lookup, whether visible or hidden. With --require-visible or
@@ -76,6 +77,8 @@ def add_arguments(parser) -> None:
     summary.add_argument("--overlay-key", type=_overlay_key, metavar="KEY",
                          help="summarize one recorded OpenVR overlay instead of the headset")
     condition = summary.add_mutually_exclusive_group()
+    condition.add_argument("--require-all-poses-valid", action="store_true",
+                           help="require a valid headset pose at every sample number, without gaps")
     condition.add_argument("--require-all", choices=("visible", "hidden", "found"),
                            help="with --overlay-key: require this state at every sample, without gaps")
     condition.add_argument("--require-final", choices=("visible", "hidden", "found", "not-found"),
@@ -170,12 +173,16 @@ def _summary(args) -> int:
                 f"HMD samples={result.hmd_samples} missing={result.missing_hmd} "
                 f"invalid runs={len(result.invalid_runs)} standby={result.standby} Frame errors={result.frame_errors}",
                 args.format)
+    if args.require_all_poses_valid and (result.missing_hmd or result.invalid_runs):
+        return output.NOT_MET
     return output.OK if result.hmd_samples else output.NOT_MET
 
 
 def input_refusal(args) -> str:
     """Check watch options without opening files or connecting to devices."""
     if args.action == "summary":
+        if args.require_all_poses_valid and args.overlay_key is not None:
+            return "--require-all-poses-valid cannot be used with --overlay-key"
         if args.require_all and args.overlay_key is None:
             return "--require-all requires --overlay-key"
         if args.require_final and args.overlay_key is None:

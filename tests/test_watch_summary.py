@@ -192,6 +192,22 @@ class WatchSummaryTest(unittest.TestCase):
                 _run(self.args + ["--overlay-key", key])
             self.assertEqual(error.exception.code, output.USAGE)
 
+    def test_require_all_poses_valid_keeps_the_summary_even_when_a_pose_is_missing(self):
+        args = self.args + ["--format", "json"]
+        first = _hmd(0, valid=True)
+        for rows, expected in (
+                ((first, _hmd(1, valid=True)), output.OK),
+                ((first, _hmd(1)), output.NOT_MET),
+                ((first, _hmd(2, valid=True)), output.NOT_MET),
+                ((first, _row(1, "no_devices")), output.NOT_MET),
+                ((), output.NOT_MET)):
+            with self.subTest(rows=rows):
+                self.record(*rows)
+                code, summary, err = _run(args)
+                self.assertEqual(code, output.OK if rows else output.NOT_MET)
+                self.assertEqual(_run(args + ["--require-all-poses-valid"]), (expected, summary, err))
+        self.assertEqual(_run(args + ["--require-all-poses-valid", "--overlay-key", "K"])[0], output.USAGE)
+
     def test_all_valid_poses_succeed_without_invalid_runs(self):
         self.record(_hmd(0, valid=True), _hmd(1, valid=True))
         code, out, err = _run(self.args + ["--format", "json"])

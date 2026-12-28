@@ -125,7 +125,9 @@ When SteamVR lists no headset and no controller, `watch` still records the round
 
 The summary counts standby and Frame probe failures (SSH, initialization or interface errors, or a probe that stopped early) separately, each at most once per sample number. A missing individual overlay doesn't count as a probe failure. The summary draws no conclusions about cause when events coincide.
 
-With `--format json`, each run gets one `invalid_pose` row. A single `summary` row comes last, even when the exit code is 1. In that case, `hmd_samples` is 0, but `missing_hmd` and `frame_errors` can still be nonzero. Exit codes are 0 for success, 1 for no HMD samples, 2 for malformed input (including a truncated JSON line) and 4 for a file error.
+With `--format json`, each run gets one `invalid_pose` row. A single `summary` row comes last, even when the exit code is 1. By default, exit 1 means `hmd_samples` is 0, but `missing_hmd` and `frame_errors` can still be nonzero. Default exit codes are 0 for success, 1 for no HMD samples, 2 for malformed input (including a truncated JSON line) and 4 for a file error.
+
+Add `--require-all-poses-valid` to `watch summary --input FILE` to require a valid headset pose at every sample number from zero through the last. An invalid pose, a gap or an empty recording gives exit 1 without changing the summary. This option cannot be combined with `--overlay-key`.
 
 To check the TRIMASEL keyboard, start SteamVR and TRIMASEL on Windows. Create the `records` folder if needed. Choose an unused file name in both commands because `>` overwrites an existing file.
 

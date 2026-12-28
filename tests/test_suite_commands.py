@@ -364,6 +364,22 @@ class RefusedCommandTest(unittest.TestCase):
         self.assertEqual(code, output.OK, err)
         self.assertFalse(self.changed.exists())
 
+    def test_invalid_settings_stop_before_setup_without_echoing_values(self):
+        settings = ["sergulath", "settings"]
+        for words in (["show", "steamvr.enabled", "PRIVATE"], ["set", "PRIVATE"],
+                      ["set", "PRIVATE=true"], ["set", "steamvr.enabled=true", "app.PRIVATE=1e999"]):
+            for action in ("plan", "run"):
+                with self.subTest(words=words, action=action):
+                    code, out, err = self.suite(action, case("A", step(settings + words)))
+                    self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                    self.assertNotIn("PRIVATE", err)
+        text = case("A", step(settings + ["show", "trackers./devices/example"]),
+                    step(settings + ["set", "app.name.value=hello"]),
+                    step(settings + ["set", "bad"], ", exit = [2]"))
+        code, _, err = self.suite("plan", text)
+        self.assertEqual(code, output.OK, err)
+        self.assertFalse(self.changed.exists())
+
     def test_restore_options_are_checked_before_setup_without_loading_snapshots(self):
         restore = ["sergulath", "settings", "restore"]
         for options in (["--snapshot", ""], ["--timeout", "2"], ["--restart", "--timeout", "0"],

@@ -111,6 +111,9 @@ jobs:
               click = ["sergulath", "controller", "button", "--hand", "right", "--button", "trigger", "--hold"]
               plans["click.toml"] = [*click, "0"]
               plans["negative-hold.toml"] = [*click, "-1"]
+              dashboard = ["sergulath", "controller", "dashboard"]
+              plans["close.toml"] = [*dashboard, "close", "--require-input"]
+              plans["status-input.toml"] = [*dashboard, "status", "--require-input"]
               for name, args in plans.items():
                   (root / name).write_text(
                       '[suite]\nname = "aim"\n[[case]]\nid = "A"\ntitle = "aim"\n'
@@ -174,7 +177,7 @@ jobs:
                   # Only plan these cases. Even a dry run would move a virtual controller.
                   plan = ["suite", "plan", "--require-profile", "--cases"]
                   for valid, rejected in (("pose.toml", "zero-rotation.toml"), ("show.toml", "show-rotation.toml"),
-                                          ("click.toml", "negative-hold.toml")):
+                                          ("click.toml", "negative-hold.toml"), ("close.toml", "status-input.toml")):
                       controller_summary = records(*plan, valid)[-1]
                       invalid = subprocess.run([cli, *plan, rejected], cwd=root, capture_output=True)
                       if (controller_summary["source"] != "summary" or controller_summary["planned"] != 1

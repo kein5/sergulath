@@ -66,6 +66,19 @@ class PressTest(unittest.TestCase):
                     self.assertFalse(result.pressed)
                     self.driver.click.assert_not_called()
 
+    def test_unknown_or_degenerate_crop_cannot_confirm_a_hit(self):
+        full = SimpleNamespace(uMin=0, uMax=1, vMin=0, vMax=1)
+        for invalid in (LookupError("unavailable"), SimpleNamespace(uMin=0, uMax=0, vMin=0, vMax=1),
+                        SimpleNamespace(uMin=0, uMax=1, vMin=0, vMax=float("nan"))):
+            for dry_run, checks in ((True, [invalid]), (False, [invalid]), (False, [full, invalid])):
+                with self.subTest(bounds=invalid, dry_run=dry_run, checks=len(checks)):
+                    self.overlay.getOverlayTextureBounds.side_effect = [full, *checks]
+                    result = press.press(self.vr, "key", 0, 0, dry_run=dry_run)
+                    self.assertFalse(result.hit)
+                    self.assertIsNone(result.hit_uv)
+                    self.assertFalse(result.pressed)
+                    self.driver.click.assert_not_called()
+
     def test_cropped_inverted_bounds_and_left_hand_click(self):
         result = press.press(self.vr, "key", 0, 1, hand="left")
         self.assertEqual(result.target_m, [-1, -0.5, 0])

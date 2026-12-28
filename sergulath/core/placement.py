@@ -75,7 +75,16 @@ def yaw_pitch_roll(m: Matrix) -> list[float]:
     return [round(math.degrees(v), 1) for v in (yaw, pitch, roll)]
 
 
+def _finite_transform(matrix) -> Matrix:
+    rows = to_rows(matrix)
+    if not all(math.isfinite(value) for row in rows for value in row):
+        raise ValueError("nonfinite placement transform")
+    return rows
+
+
 def _rounded(values: list[float]) -> list[float]:
+    if not all(map(math.isfinite, values)):
+        raise ValueError("nonfinite placement coordinates")
     return [round(v, 4) for v in values]
 
 
@@ -105,20 +114,20 @@ def read(openvr, overlay, handle, poses=None) -> Placement:
         if place.transform == "tracked_device_relative":
             index, relative = overlay.getOverlayTransformTrackedDeviceRelative(handle)
             index = int(getattr(index, "value", index))
-            relative = to_rows(relative)
+            relative = _finite_transform(relative)
             has_device = index >= 0 and index != NO_DEVICE
             place.device_index = index if has_device else None
             place.device = device_name(system, index) if has_device else "none"
             device_pose = poses[index] if 0 <= index < len(poses) else None
             place.device_pose_valid = bool(device_pose and device_pose.bPoseIsValid)
             if place.device_pose_valid:
-                world = multiply(to_rows(device_pose.mDeviceToAbsoluteTracking), relative)
+                world = multiply(_finite_transform(device_pose.mDeviceToAbsoluteTracking), relative)
                 place.world_m = _rounded(translation(world))
         elif place.transform == "absolute":
             universe, relative = overlay.getOverlayTransformAbsolute(handle)
             universe = int(getattr(universe, "value", universe))
             place.universe = UNIVERSE.get(universe, str(universe))
-            relative = to_rows(relative)
+            relative = _finite_transform(relative)
             if universe == 1:
                 place.world_m = _rounded(translation(relative))
         else:
@@ -129,7 +138,7 @@ def read(openvr, overlay, handle, poses=None) -> Placement:
     place.offset_m = _rounded(translation(relative))
     place.offset_distance_m = round(distance(place.offset_m, [0.0, 0.0, 0.0]), 4)
     place.rotation_deg = yaw_pitch_roll(relative)
-    if place.world_m is not None and head_at is not None:
+    if place.world_m is not None and head_at is not None and all(map(math.isfinite, head_at)):
         place.head_distance_m = round(distance(place.world_m, head_at), 3)
     return place
 

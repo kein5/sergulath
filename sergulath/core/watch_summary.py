@@ -116,7 +116,13 @@ class OverlaySummary:
     missing: int
 
 
-def summarize_overlay(path: Path, key: str) -> OverlaySummary:
+@dataclass
+class OverlayTransitions(OverlaySummary):
+    became_visible: int
+    became_hidden: int
+
+
+def summarize_overlay(path: Path, key: str, *, transitions: bool = False) -> OverlaySummary:
     states: dict[int, tuple[str, bool, bool]] = {}
     last = -1
     for line, row in _rows(path):
@@ -133,7 +139,20 @@ def summarize_overlay(path: Path, key: str) -> OverlaySummary:
     shown = sum(visible for _, _, visible in states.values())
     found_count = sum(found for _, found, _ in states.values())
     count = len(states)
-    return OverlaySummary(key, count, shown, found_count - shown, count - found_count, last + 1 - count)
+    totals = (key, count, shown, found_count - shown, count - found_count, last + 1 - count)
+    if not transitions:
+        return OverlaySummary(*totals)
+    # A gap or a failed lookup provides no evidence of a switch in visibility.
+    appeared = disappeared = 0
+    for number, (_, found, visible) in states.items():
+        previous = states.get(number - 1)
+        if not found or previous is None or not previous[1] or previous[2] == visible:
+            continue
+        if visible:
+            appeared += 1
+        else:
+            disappeared += 1
+    return OverlayTransitions(*totals, appeared, disappeared)
 
 
 def summarize(path: Path) -> Summary:

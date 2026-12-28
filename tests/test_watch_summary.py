@@ -70,6 +70,30 @@ class WatchSummaryTest(unittest.TestCase):
         self.assertEqual((code, out), (output.USAGE, ""))
         self.assertIn("--overlay-key", err)
 
+    def test_overlay_transitions_need_consecutive_found_samples_in_number_order(self):
+        args = self.args + ["--overlay-key", "K", "--format", "json", "--require-transition"]
+        hidden = _row(0, "overlay", key="K", found=True, visible=False)
+        shown = _row(1, "overlay", key="K", found=True, visible=True)
+        self.record(shown, hidden, shown)
+        for direction, expected in (("visible", output.OK), ("hidden", output.NOT_MET)):
+            code, out, err = _run(args + [direction])
+            self.assertEqual((code, err), (expected, ""))
+            self.assertEqual(json.loads(out)["became_visible"], 1)
+            self.assertEqual(json.loads(out)["became_hidden"], 0)
+        self.record(shown, _row(2, "overlay", key="K", found=True, visible=False))
+        code, out, _ = _run(args + ["hidden"])
+        self.assertEqual((code, json.loads(out)["became_hidden"]), (output.OK, 1))
+        for middle in ([], [_row(1, "overlay", key="K", found=False, visible=False)],
+                       [_row(1, "overlay", key="other", found=True, visible=True)]):
+            self.record(hidden, *middle, _row(2, "overlay", key="K", found=True, visible=True))
+            code, out, _ = _run(args + ["visible"])
+            self.assertEqual((code, json.loads(out)["became_visible"]), (output.NOT_MET, 0))
+
+    def test_transition_requires_an_overlay_key(self):
+        code, out, err = _run(self.args + ["--require-transition", "visible"])
+        self.assertEqual((code, out), (output.USAGE, ""))
+        self.assertIn("--overlay-key", err)
+
     def test_blank_overlay_key_is_a_parser_error(self):
         for key in ("", " ", "\t"):
             with self.subTest(key=key), self.assertRaises(SystemExit) as error:

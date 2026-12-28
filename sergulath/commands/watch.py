@@ -16,7 +16,8 @@ intervals in which the headset had no valid pose. It works offline. Exit 1 when 
 headset sample, 2 when it is damaged.
 With --overlay-key KEY, count visible, hidden, not found and missing samples for that OpenVR
 key instead. Exit 1 when the recording has no sample for the key. With --require-visible,
-exit 1 unless OpenVR reported that key visible in at least one sample.
+exit 1 unless OpenVR reported that key visible in at least one sample. --require-transition
+requires a change to visible or hidden between consecutive samples that both found the key.
 """
 
 from __future__ import annotations
@@ -69,8 +70,11 @@ def add_arguments(parser) -> None:
     summary.add_argument("--input", required=True, type=_input_path, metavar="FILE", help="output of watch --format json")
     summary.add_argument("--overlay-key", type=_overlay_key, metavar="KEY",
                          help="summarize one recorded OpenVR overlay instead of the headset")
-    summary.add_argument("--require-visible", action="store_true",
-                         help="with --overlay-key: require at least one visible sample (exit 1 otherwise)")
+    condition = summary.add_mutually_exclusive_group()
+    condition.add_argument("--require-transition", choices=("visible", "hidden"),
+                           help="with --overlay-key: require a switch to this state in consecutive samples")
+    condition.add_argument("--require-visible", action="store_true",
+                           help="with --overlay-key: require at least one visible sample (exit 1 otherwise)")
     output.add_format(summary, default=argparse.SUPPRESS)
 
 
@@ -122,11 +126,16 @@ def _frame_part(target: frame.Target, sample: int, when: str, fmt: str) -> str:
 def _summary(args) -> int:
     try:
         if args.overlay_key is not None:
-            counts = watch_summary.summarize_overlay(args.input, args.overlay_key)
+            direction = args.require_transition
+            counts = watch_summary.summarize_overlay(args.input, args.overlay_key, transitions=bool(direction))
+            matched = counts.visible if args.require_visible else counts.samples
+            extra = ""
+            if isinstance(counts, watch_summary.OverlayTransitions):
+                matched = counts.became_visible if direction == "visible" else counts.became_hidden
+                extra = f" became_visible={counts.became_visible} became_hidden={counts.became_hidden}"
             output.emit({"source": "overlay_summary", **asdict(counts)},
                         f"overlay {counts.key!r} samples={counts.samples} visible={counts.visible} hidden={counts.hidden} "
-                        f"not found={counts.not_found} missing={counts.missing}", args.format)
-            matched = counts.visible if args.require_visible else counts.samples
+                        f"not found={counts.not_found} missing={counts.missing}{extra}", args.format)
             return output.OK if matched else output.NOT_MET
         result = watch_summary.summarize(args.input)
     except ValueError as e:
@@ -147,6 +156,8 @@ def _summary(args) -> int:
 def input_refusal(args) -> str:
     """Check watch options without opening files or connecting to devices."""
     if args.action == "summary":
+        if args.require_transition and args.overlay_key is None:
+            return "--require-transition requires --overlay-key"
         if args.require_visible and args.overlay_key is None:
             return "--require-visible requires --overlay-key"
         return ""

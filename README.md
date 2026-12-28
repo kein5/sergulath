@@ -148,6 +148,12 @@ For an automated check, add `--require-visible` to the summary command. It still
 sergulath watch summary --input records/keyboard.jsonl --overlay-key trimasel.keyboard --require-visible --format json
 ```
 
+To check for a change, use `--require-transition visible` or `--require-transition hidden` instead of `--require-visible`. The summary adds `became_visible` and `became_hidden`. A switch counts only between consecutive sample numbers that both found the key. An initially visible overlay alone does not count as appearing. Exit 1 means no matching switch. A switch alone does not prove what caused it.
+
+```sh
+sergulath watch summary --input records/keyboard.jsonl --overlay-key trimasel.keyboard --require-transition visible --format json
+```
+
 Records can show a room, a desktop or file names. Git ignores `records/`.
 
 ### Checking a caption without anyone at the PC

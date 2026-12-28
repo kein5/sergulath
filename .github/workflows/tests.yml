@@ -95,7 +95,12 @@ jobs:
               damaged.write_bytes((examples / "myapp-watch.jsonl").read_bytes().rstrip() + b'\n{"source":')
               aim = ["sergulath", "overlay", "press", "--profile", "astarot", "--overlay", "ASTAROT3",
                      "--button", "log", "--require-on-target"]
-              for name, args in (("aim.toml", [*aim, "--dry-run"]), ("missing-dry-run.toml", aim)):
+              listing = ["sergulath", "overlay", "--require-all-found", "--profile", "trimasel",
+                         "--key", "trimasel.keyboard", "--key", "trimasel.pointer.left"]
+              for name, args in (
+                  ("aim.toml", [*aim, "--dry-run"]), ("missing-dry-run.toml", aim),
+                  ("listing.toml", listing), ("listing-press.toml", [*aim[:2], "--require-all-found", *aim[2:], "--dry-run"]),
+              ):
                   (root / name).write_text(
                       '[suite]\nname = "aim"\n[[case]]\nid = "A"\ntitle = "aim"\n'
                       f'steps = [{{ run = {json.dumps(args)} }}]\n', encoding="utf-8")
@@ -150,6 +155,13 @@ jobs:
                           or refused.returncode != 2 or b"case A, step 1" not in refused.stderr):
                       raise SystemExit(f"Unexpected aiming plans: {summary}, {refused}")
                   print(artifact.name, "aim plan", summary, "missing dry run exit", refused.returncode)
+
+                  listing_summary = records(*plan, "listing.toml")[-1]
+                  rejected = subprocess.run([cli, *plan, "listing-press.toml"], cwd=root, capture_output=True)
+                  if (listing_summary["planned"] != 1 or rejected.returncode != 2 or rejected.stdout
+                          or b"case A, step 1" not in rejected.stderr):
+                      raise SystemExit(f"Unexpected listing plans: {listing_summary}, {rejected}")
+                  print(artifact.name, "require-all-found plan", listing_summary, "press exit", rejected.returncode)
 
                   custom, = records("profiles", "check", "--profile", "./myapp.toml", "--for", "overlay-press")
                   verified = {item["path"] for item in custom["items"] if item["status"] == "ok"}

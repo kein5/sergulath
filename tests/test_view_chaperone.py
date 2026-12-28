@@ -353,6 +353,35 @@ class ViewScreenshotTest(unittest.TestCase):
             client = SimpleNamespace(VRScreenshots=lambda: SimpleNamespace(takeStereoScreenshot=link))
             self.assertEqual(screenshots.take_stereo(client, Path(root), "x", wait_s=0.1), ([], ["x_preview", "x_vr"]))
 
+    def test_empty_files_and_directories_do_not_complete_a_screenshot(self):
+        def take(preview, vr):
+            Path(preview + ".png").touch()
+            Path(vr + ".png").mkdir()
+
+        client = SimpleNamespace(VRScreenshots=lambda: SimpleNamespace(takeStereoScreenshot=take))
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(screenshots, "time") as clock:
+            clock.monotonic.side_effect = range(99)
+            self.assertEqual(screenshots.take_stereo(client, Path(root), "x"), ([], ["x_preview", "x_vr"]))
+
+    def test_a_screenshot_can_start_empty_and_finish_during_the_wait(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(screenshots, "time") as clock:
+            folder = Path(root).resolve()
+            preview, vr = folder / "x_preview.png", folder / "x_vr.png"
+
+            def take(*paths):
+                preview.touch()
+                vr.write_bytes(b"stereo")
+
+            def finish(seconds):
+                if seconds == 0.2:
+                    preview.write_bytes(b"preview")
+
+            clock.monotonic.side_effect = range(99)
+            clock.sleep.side_effect = finish
+            client = SimpleNamespace(VRScreenshots=lambda: SimpleNamespace(takeStereoScreenshot=take))
+            self.assertEqual(screenshots.take_stereo(client, folder, "x"), ([preview, vr], []))
+            self.assertEqual(preview.read_bytes(), b"preview")
+
     def test_files_of_other_tools_are_not_reported(self):
         self.assertEqual(self.shoot("soak.csv", "x_preview.png", "x_vr.png"), (output.OK, ["x_preview.png", "x_vr.png"], ""))
         self.assertEqual(self.shoot("soak.csv")[:2], (output.NOT_MET, []))

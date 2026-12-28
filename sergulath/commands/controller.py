@@ -147,9 +147,6 @@ def _wait_for_closed_and_input(openvr) -> tuple[bool, bool, bool]:
 
 
 def _dashboard(args) -> int:
-    if args.require_input and args.dashboard_action != "close":
-        output.note("--require-input requires dashboard close")
-        return output.USAGE
     with steamvr.background_client() as openvr:
         before = dashboard_open(openvr)
         closing = args.dashboard_action == "close" and before
@@ -176,15 +173,32 @@ def _dashboard(args) -> int:
     return output.OK if met else output.NOT_MET
 
 
-def run(args) -> int:
-    if args.action == "pose" and args.show is not None and not args.show.strip():
-        output.note("--show requires a non-empty overlay key")
-        return output.USAGE
-    if args.action == "pose" and args.show and (args.look_at or args.rotation):
-        output.note(f"{'--look-at' if args.look_at else '--rotation'} requires --position; --show sets the orientation itself")
-        return output.USAGE
+def input_refusal(args) -> str:
+    """Check controller arguments without contacting SteamVR or the driver."""
+    if args.action == "dashboard" and args.require_input and args.dashboard_action != "close":
+        return "--require-input requires dashboard close"
     if args.action == "button" and args.state == "click" and (not math.isfinite(args.hold) or args.hold < 0):
-        output.note("--hold must be finite and non-negative")
+        return "--hold must be finite and non-negative"
+    if args.action != "pose":
+        return ""
+    if args.show is not None and not args.show.strip():
+        return "--show requires a non-empty overlay key"
+    if args.show and (args.look_at or args.rotation):
+        return f"{'--look-at' if args.look_at else '--rotation'} requires --position; --show sets the orientation itself"
+    for option, values in (("--position", args.position), ("--look-at", args.look_at),
+                           ("--distance", [args.distance]), ("--below", [args.below])):
+        if values and not all(math.isfinite(x) for x in values):
+            return f"{option} must be finite"
+    if args.show and args.distance <= 0:
+        return "--distance must be finite and positive"
+    if args.rotation and not 0 < math.hypot(*args.rotation) < math.inf:
+        return "--rotation must be finite and not all zero"
+    return ""
+
+
+def run(args) -> int:
+    if why := input_refusal(args):
+        output.note(why)
         return output.USAGE
     if not (args.action == "dashboard" and args.dashboard_action == "status"):
         driver.require_supported()
@@ -210,17 +224,6 @@ def run(args) -> int:
                     f"{args.hand} {args.button} {args.state}", args.format)
         return output.OK
     # pose
-    for option, values in (("--position", args.position), ("--look-at", args.look_at),
-                           ("--distance", [args.distance]), ("--below", [args.below])):
-        if values and not all(math.isfinite(x) for x in values):
-            output.note(f"{option} must be finite")
-            return output.USAGE
-    if args.show and args.distance <= 0:
-        output.note("--distance must be finite and positive")
-        return output.USAGE
-    if args.rotation and not 0 < math.hypot(*args.rotation) < math.inf:
-        output.note("--rotation must be finite and not all zero")
-        return output.USAGE
     with steamvr.background_client() as openvr:
         if args.show:
             standing = _holding_to_show(openvr, args.show, args.distance, args.below)

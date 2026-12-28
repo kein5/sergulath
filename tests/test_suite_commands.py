@@ -131,6 +131,29 @@ class RefusedCommandTest(unittest.TestCase):
                 self.assertNotIn("bad case file", err)
                 self.assertTrue(self.changed.exists())
 
+    def test_controller_options_are_checked_before_setup(self):
+        pose = ["sergulath", "controller", "pose", "--hand", "left"]
+        button = ["sergulath", "controller", "button", "--hand", "right", "--button", "trigger"]
+        for argv, reason in (
+                (pose + ["--show", " "], "--show"),
+                (pose + ["--show", "PRIVATE", "--distance", "0"], "--distance"),
+                (pose + ["--show", "PRIVATE", "--look-at", "0", "1", "0"], "--look-at"),
+                (pose + ["--position", "0", "nan", "0"], "--position"),
+                (pose + ["--position", "0", "1", "0", "--rotation", "0", "0", "0", "0"], "--rotation"),
+                (button + ["--hold", "inf"], "--hold"),
+                (["sergulath", "controller", "dashboard", "status", "--require-input"], "--require-input")):
+            for action in ("plan", "run"):
+                with self.subTest(argv=argv, action=action):
+                    code, out, err = self.suite(action, case("A", step(argv)))
+                    self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                    self.assertNotIn("PRIVATE", err)
+                    if action == "run":
+                        self.assertIn(reason, err)
+        text = case("A", step(button + ["--hold", "0"]), step(button + ["--hold", "-1"], ", exit = [2]"),
+                    step(pose + ["--show", "panel", "--below", "-1"]))
+        code, _, err = self.suite("plan", text)
+        self.assertEqual(code, output.OK, err)
+
     def test_watch_checks_sampling_options_before_setup_but_summary_reads_a_file(self):
         watch = ["sergulath", "watch", "--profile", str(self.root / "future.toml"), "--overlay", "PRIVATE"]
         for options, reason in (

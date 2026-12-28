@@ -227,6 +227,27 @@ class ViewSaveOverlayTest(unittest.TestCase):
 class ViewSaveOverlayBlankTest(unittest.TestCase):
     """The one-line caption, 1 m in front, in the 480 x 270 window `hmd on` opens by default: 90 x 6 pixels."""
 
+    def test_invalid_geometry_stops_before_calibration_or_capture(self):
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(view, "_find_headset_window", _window), \
+                mock.patch.object(steamvr, "background_client"), \
+                mock.patch.object(placement, "world_matrix") as pose, \
+                mock.patch.object(headset_view, "overlay_size") as size, \
+                mock.patch.object(headset_view, "calibrate") as calibrate, \
+                mock.patch.object(window_capture, "capture_client") as capture:
+            for x, w, h in ((float("nan"), 1, 1), (0, 0, 1), (0, 1, -1),
+                            (0, float("inf"), 1), (0, 1, float("nan"))):
+                with self.subTest(x=x, width=w, height=h):
+                    pose.return_value = [[1, 0, 0, x], [0, 1, 0, 0], [0, 0, 1, -1]]
+                    size.return_value = (w, h)
+                    code, out, err = _run(["view", "save", "--headset", "--overlay", "KEY",
+                                           "--out", str(Path(root) / "view.png"), "--format", "json"])
+                    self.assertEqual((code, out), (output.NOT_MET, ""))
+                    self.assertIn("KEY", err)
+            calibrate.assert_not_called()
+            capture.assert_not_called()
+            self.assertEqual(list(Path(root).iterdir()), [])
+
     def save(self, lit):
         width, height = 480, 270
         rgba = bytearray(bytes([16, 16, 16, 255]) * width * height)

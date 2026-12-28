@@ -8,7 +8,8 @@
                    the VR View window: scene and overlays; with --headset, the virtual headset's
                    window (`sergulath hmd on`), which needs no window opened by hand; with
                    --headset --overlay KEY, only where that overlay is in one eye
-                   (docs/checks/headset-view.md)
+                   (docs/checks/headset-view.md). Invalid dimensions or a nonfinite overlay transform
+                   give exit 1 before calibration, without saving an image.
   view screenshot --dir DIR
                    SteamVR's screenshot API: the scene app's frame only, without overlays
 
@@ -155,7 +156,13 @@ def _save_overlay(args, window) -> int:
             output.note(f"{args.overlay}: its position is not known now (it follows a device without a pose, "
                         "or is not placed in the room)")
             return output.NOT_MET
+        if not all(math.isfinite(v) for row in world for v in row):
+            output.note(f"{args.overlay!r}: invalid overlay transform")
+            return output.NOT_MET
         width_m, height_m = headset_view.overlay_size(openvr, overlay, handle)
+        if not all(math.isfinite(size) and size > 0 for size in (width_m, height_m)):
+            output.note(f"{args.overlay!r}: invalid overlay dimensions")
+            return output.NOT_MET
         head = openvr.VRSystem().getDeviceToAbsoluteTrackingPose(openvr.TrackingUniverseStanding, 0, 1)[0]
         head_distance = placement.distance(placement.translation(world),
                                            placement.translation(placement.to_rows(head.mDeviceToAbsoluteTracking))) \

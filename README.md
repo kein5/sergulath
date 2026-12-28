@@ -263,7 +263,7 @@ sergulath hmd run --with-driver -- python examples/astarot_launcher_e2e.py 6
 
 `hmd run` takes a snapshot of `steamvr.forcedDriver` and `driver_null.*`, registers the virtual controllers only with `--with-driver` and restarts SteamVR through Steam. The null headset reports a fixed head pose at the standing origin.
 
-SteamVR opens its dashboard when no game is running. Apps receive no button input while it's open, so the script closes it first. The script then positions the left hand so the launcher faces the head and presses the launcher's log button six times. The VR panel toggled on 12 of 12 presses across two runs and on 10 of 10 additional manual presses.
+SteamVR opens its dashboard when no game is running. Apps receive no button input while it's open, so the script closes it and checks that apps can receive input before moving the hand. The script then positions the left hand so the launcher faces the head and presses the launcher's log button six times. The VR panel toggled on 12 of 12 presses across two runs and on 10 of 10 additional manual presses.
 
 Afterwards, `hmd run` restores the settings, removes any registration it added and restarts SteamVR. The Steam Frame automatically became the active headset again. While the virtual headset is active, SteamVR stops using the Frame as its headset and the Frame shows nothing from the PC.
 

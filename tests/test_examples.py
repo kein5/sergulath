@@ -60,6 +60,13 @@ class LauncherExample(unittest.TestCase):
         with mock.patch("subprocess.run", stand_in):
             return *run("astarot_launcher_e2e.py", *args), stand_in.ran
 
+    def test_unavailable_input_stops_before_aiming_or_pressing(self):
+        check = "controller dashboard close --require-input"
+        code, out, err, ran = self.press("1", fails={check: 1})
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn(check, err)
+        self.assertFalse(any(c.startswith(("controller pose", "overlay press")) for c in ran))
+
     def test_presses_as_often_as_asked(self):
         code, out, _err, ran = self.press("3")
         self.assertEqual(code, 0)

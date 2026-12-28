@@ -305,7 +305,7 @@ class WatchOverlayTest(unittest.TestCase):
         options = ["--overlay", "ASTAROT3", "--overlay", "other", "--overlay", "ASTAROT1", "--overlay", "ASTAROT3"]
         for args, expected in [
             (["--profile", "astarot", *options], ["ASTAROT1", "ASTAROT3"]),
-            (options, ["ASTAROT3", "other", "ASTAROT1", "ASTAROT3"]),
+            (options, ["ASTAROT3", "other", "ASTAROT1"]),
             ([], []),
         ]:
             with self.subTest(args=args), mock.patch.object(steamvr, "background_client", _fake_client), \

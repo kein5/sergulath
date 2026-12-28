@@ -36,6 +36,8 @@ All notable changes to SERGULATH are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Without a profile, `watch` now records one row per distinct `--overlay` key per sample, in first-seen order. Repeating a key could previously produce conflicting observations for the same sample.
+
 - `profiles check --for overlay` now checks legacy entries too. Neither overlay table accepts a NUL in a key, which would truncate the key sent to OpenVR.
 - `overlay press` keeps `--profile` and `--format` given before `press`. It used to fall back to ASTAROT and text output.
 - `overlay --save`, `caption check --save` and `frame overlays --save` save an image in the folder asked for whatever the overlay's key: characters that a file name cannot hold (including DEL) and the first letter of Windows reserved device names (`CON`, `NUL`, `AUX`, `PRN`, `COM1`–`COM9`, `LPT1`–`LPT9`) are written as `%XX`. A key with `/` could not be saved, `../` was written outside the folder, and `CON`/`NUL` hit Windows device names instead of creating a file.

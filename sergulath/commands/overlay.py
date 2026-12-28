@@ -35,8 +35,11 @@ HELP = "list an app's overlays (found, shown, alpha, width, placement), or press
 
 def add_arguments(parser) -> None:
     parser.add_argument("--profile", default="astarot", help="app profile: a bundled name or a TOML file path (default astarot; see `sergulath profiles` and docs/profiles.md)")
-    parser.add_argument("--require-all-found", action="store_true",
-                        help="when listing, exit 1 if any selected overlay is not found, even if others are found")
+    requirement = parser.add_mutually_exclusive_group()
+    requirement.add_argument("--require-all-visible", action="store_true",
+                             help="when listing, require every selected key to be found and marked visible by OpenVR")
+    requirement.add_argument("--require-all-found", action="store_true",
+                             help="when listing, exit 1 if any selected overlay is not found, even if others are found")
     parser.add_argument("--legacy", action="store_true", help="use the profile's older overlay keys")
     parser.add_argument("--key", action="append", help="overlay key to read instead of the profile's (repeatable)")
     parser.add_argument("--save", metavar="DIR", help="save each overlay's pixels as DIR/<key>.png (characters a file name cannot hold as %%XX)")
@@ -95,6 +98,8 @@ def _press_profile_problems(args, profile: dict) -> list[str]:
 
 
 def _press_option_problem(args) -> str:
+    if args.require_all_visible:
+        return "--require-all-visible is only for listing overlays"
     if args.require_all_found:
         return "--require-all-found is only for listing overlays"
     if any(key is not None and not key.strip() for key in (args.expect_visible, args.expect_hidden)):
@@ -238,6 +243,8 @@ def run(args) -> int:
         output.note("no pixels were saved: no image could be read from these overlays (SteamVR may hand out none for "
                     "one drawn from a GPU texture or not drawn yet). `sergulath view save --headset --overlay KEY` "
                     "reads overlays from the virtual headset's window instead")
+        return output.NOT_MET
+    if args.require_all_visible and any(not s.found or not s.visible for s in states):
         return output.NOT_MET
     if args.require_all_found and any(not s.found for s in states):
         return output.NOT_MET

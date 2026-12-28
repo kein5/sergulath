@@ -139,11 +139,23 @@ class OverlayCommandTest(unittest.TestCase):
                 self.assertEqual(_run(args + ["--require-all-found"]), (expected, out, err))
             self.assertEqual(_run(["overlay", "--require-all-found"])[0], output.NOT_MET)
 
-    def test_require_all_found_cannot_be_ignored_by_press(self):
+    def test_require_all_visible_needs_every_key_and_preserves_the_records(self):
+        with mock.patch.object(steamvr, "background_client", _fake_client), mock.patch.dict(
+                _FakeOverlay.shown, {"HIDDEN": (False, 1.0, 0.25)}):
+            for other, expected in (("ASTAROT1", output.OK), ("HIDDEN", output.NOT_MET), ("missing", output.NOT_MET)):
+                args = ["overlay", "--key", "ASTAROT0", "--key", other, "--format", "json"]
+                _, out, err = _run(args)
+                self.assertEqual(_run(args + ["--require-all-visible"]), (expected, out, err))
+        with self.assertRaises(SystemExit) as error:
+            _run(["overlay", "--require-all-found", "--require-all-visible"])
+        self.assertEqual(error.exception.code, output.USAGE)
+
+    def test_listing_requirements_cannot_be_ignored_by_press(self):
         with mock.patch("sergulath.core.driver.require_supported"), mock.patch.object(steamvr, "background_client") as client:
-            code, _, err = _run(["overlay", "--require-all-found", "press", "--overlay", "K", "--at", "0.5", "0.5"])
-            self.assertEqual(code, output.USAGE)
-            self.assertIn("--require-all-found", err)
+            for flag in ("--require-all-found", "--require-all-visible"):
+                code, _, err = _run(["overlay", flag, "press", "--overlay", "K", "--at", "0.5", "0.5"])
+                self.assertEqual(code, output.USAGE)
+                self.assertIn(flag, err)
             client.assert_not_called()
 
     def test_nothing_found_is_exit_code_1(self):

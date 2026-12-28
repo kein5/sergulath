@@ -95,6 +95,8 @@ sergulath overlay --profile ./myapp.toml --key MYAPP0 --key MYAPP1 --require-all
 
 `--require-all-found` を付けると、対象が一つでも見つからない場合は全件を出力して終了コード 1 を返します。非表示でも見つかれば成功です。省略時は一つでも見つかれば成功します。
 
+全件の表示を確認するには `--require-all-found` の代わりに `--require-all-visible` を使います。対象が一つでも非表示か未検出なら終了コード 1 を返します。判定には OpenVR の表示フラグだけを使い、不透明度や画素は調べません。
+
 両方の `found` が `true` で、`MYAPP0` だけが見えていることを確認してください。
 
 次の操作には仮想コントローラーのドライバーが必要です。`--dry-run` でも仮想の手を接続して動かします。引き金は引きません。

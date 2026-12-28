@@ -191,7 +191,8 @@ def capture(openvr, keys: list[str], out_dir: Path | None = None, retries: int =
                     break
                 except Exception as e:  # noqa: BLE001 - report and go on with the other overlays
                     state.error = f"image: {type(e).__name__} {e}".rstrip()
-                    time.sleep(0.2)
+                    if attempt + 1 < retries:
+                        time.sleep(0.2)
         states.append(state)
     if read_pixels:
         activity = headset_activity(openvr)  # standby may have begun during the reads

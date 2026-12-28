@@ -70,6 +70,11 @@ jobs:
               shutil.copytree(examples, mismatch / "examples")
               recording = mismatch / "examples" / "myapp-watch.jsonl"
               samples = [json.loads(line) for line in recording.read_bytes().splitlines()]
+              gap = root / "gap"
+              shutil.copytree(examples, gap / "examples")
+              gap_rows = [*samples[:-1], dict(samples[-1], sample=samples[-1]["sample"] + 1)]
+              (gap / "examples" / "myapp-watch.jsonl").write_text(
+                  "\n".join(map(json.dumps, gap_rows)), encoding="utf-8")
               lookups = []
               for found in (True, False):
                   path = root / ("hidden.jsonl" if found else "not-found.jsonl")
@@ -229,6 +234,7 @@ jobs:
                   command = [cli, "suite", "run", "--cases", "examples/myapp-watch-suite.toml", "--format", "json"]
                   for workdir, options, code, expected_cases in (
                       (root, [], 0, {"W-01": "pass", "W-02": "pass", "W-03": "pass"}),
+                      (gap, [], 1, {"W-01": "pass", "W-02": "pass", "W-03": "fail"}),
                       (mismatch, [], 1, {"W-01": "pass", "W-02": "fail", "W-03": "pass"}),
                       (mismatch, ["--only", "W-01"], 0, {"W-01": "pass"}),
                   ):

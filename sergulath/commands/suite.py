@@ -178,18 +178,13 @@ def refused(suite: core.Suite, cases: list[core.PlannedCase], *, require_profile
                     yield where, argv, why
 
 
-def _one_line(text: str) -> str:
-    """Keep control characters from changing the terminal or adding apparent plan rows."""
-    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
-
-
 def _plan(suite: core.Suite, args) -> int:
     cases = core.select(suite, args.only, args.slow)
     counts = dict.fromkeys((core.PLANNED, core.SKIPPED, core.MANUAL, core.UNSUPPORTED), 0)
 
     def emit(row, text):
         # Keep each plan row intact for readers that use splitlines().
-        output.emit(row, _one_line(text), args.format, ensure_ascii=True)
+        output.emit(row, output.one_line(text), args.format, ensure_ascii=True)
 
     def operations(source, commands, phase=""):
         scope = "phase" if phase else "suite"
@@ -269,7 +264,7 @@ def run(args) -> int:
     for where, argv, why in mistakes:
         if args.action == "plan" and why != MISSING_PROFILE:  # it shows no arguments
             why = f"`{' '.join(dict.fromkeys(('sergulath', _operation(argv)[0])))}` does not take these arguments"
-        output.note(_one_line(f"bad case file: {where}: {why}"))
+        output.note(output.one_line(f"bad case file: {where}: {why}"))
     if mistakes:
         return output.USAGE
     if args.action == "plan":

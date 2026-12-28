@@ -190,23 +190,30 @@ class SoakLoopTest(unittest.TestCase):
 class OverlayAlphaTest(unittest.TestCase):
     """The command with a stand-in for OpenVR, which hands out alpha as a 32-bit float."""
 
-    def soak(self, *states, min_alpha="0"):
-        """One sample per (found, visible, alpha) of the overlay KEY."""
+    def soak(self, *states, min_alpha="0", key="KEY"):
+        """One sample per (found, visible, alpha) of the requested overlay."""
         now = iter(states)
 
         def states_now(openvr, keys, **options):
             found, visible, alpha = next(now)
-            return [overlay.OverlayState("KEY", found, visible, ctypes.c_float(alpha).value)]
+            return [overlay.OverlayState(keys[0], found, visible, ctypes.c_float(alpha).value)]
 
         mem = soak.ProcessMemory(42, True, 3, 120.0, 130.0, 250.0, 260.0)
         with mock.patch.object(soak, "sample_process_tree", lambda pid: mem), \
                 mock.patch.object(steamvr, "background_client", contextlib.nullcontext), \
                 mock.patch.object(overlay, "capture", states_now), mock.patch.object(soak.time, "sleep"):
             code, out, err = _run(["soak", "--pid", "42", "--duration", str(len(states) - 1), "--interval", "1",
-                                   "--overlay", "KEY", "--min-alpha", min_alpha])
+                                   "--overlay", key, "--min-alpha", min_alpha])
         *lines, summary = out.splitlines()
         self.assertEqual(len(lines), len(states), err)
         return code, [line.split("; ")[-1] for line in lines], summary
+
+    def test_overlay_key_cannot_add_sample_or_summary_lines(self):
+        code, lines, summary = self.soak((True, False, 1.0), key="左\nPASS\r\x1b[2J\u2028")
+        self.assertEqual(code, output.NOT_MET)
+        shown = r"左\nPASS\r\x1b[2J\u2028"
+        self.assertEqual(lines, [f"{shown}:hidden(a=1.000)"])
+        self.assertIn(f"{shown} hidden in 1", summary)
 
     def test_invalid_alpha_fails_without_writing_nonfinite_json(self):
         for alpha in (float("nan"), float("inf"), -0.001, 1.001):

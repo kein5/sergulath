@@ -64,7 +64,7 @@ def _format_sample(sample: soak_core.SoakSample) -> str:
     )
     if sample.overlays is not None:
         line += "; " + ", ".join(f"{o['key']}:{o['problem'] or 'ok'}(a={soak_core.format_alpha(o['alpha'], 3)})" for o in sample.overlays)
-    return line
+    return output.one_line(line)
 
 
 def _format_summary(summary: soak_core.SoakSummary) -> str:
@@ -78,7 +78,7 @@ def _format_summary(summary: soak_core.SoakSummary) -> str:
     )
     if summary.reason:
         text += f" ({summary.reason})"
-    return text
+    return output.one_line(text)
 
 
 def input_refusal(args) -> str:
@@ -126,7 +126,7 @@ def run(args) -> int:
             process_label = " or ".join(app_core.process_names(app_info))
             record = {"source": "summary", "ok": False, "alive": False, "memory_ok": False, "overlay_ok": False,
                       "reason": f"{process_label} is not running"}
-            output.emit(record, f"soak FAIL: {process_label} is not running", args.format)
+            output.emit(record, output.one_line(f"soak FAIL: {process_label} is not running"), args.format)
             return output.NOT_MET
 
     try:

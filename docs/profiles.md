@@ -129,6 +129,16 @@ A setup of `["sergulath", "app", "stop"]` would stop ASTAROT. With `--require-pr
 
 For the format, see [The case file](checks/e2e-suite.md#the-case-file). `suites/astarot-e2e.toml` shows setup and teardown, the virtual headset and buttons pressed on an overlay.
 
+## Check a recording without SteamVR
+
+Run this from the repository root. The two cases use synthetic data in `examples/myapp-watch.jsonl`.
+
+```sh
+sergulath suite run --cases examples/myapp-watch-suite.toml
+```
+
+Both cases should pass. W-01 checks for a switch from hidden to visible between consecutive samples. W-02 checks visibility in the final sample. Change the last `visible` value to `false` in a copy and only W-02 should fail. To use your own `watch --format json` recording, replace both `--input` paths and both `--overlay-key` values in a copy of the suite. Neither check establishes what caused the change.
+
 ## The smallest profile
 
 The default `overlay` listing only needs this table.

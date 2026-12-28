@@ -152,6 +152,8 @@ sergulath watch summary --input records/keyboard.jsonl --overlay-key trimasel.ke
 sergulath watch summary --input records/keyboard.jsonl --overlay-key trimasel.keyboard --require-visible --format json
 ```
 
+`--overlay-key` と `--require-found` を併用すると、対象が一度でも見つかったかを確認できます。表示中でも非表示でも成功です。検索がすべて失敗した場合や対象の記録がない場合は終了コード 1 を返します。JSON の項目は変わりません。
+
 非表示を確認するには `--require-hidden` を使います。対象が見つかり、非表示だった標本が一つもなければ終了コードは 1 です。欠測や検索失敗は非表示に数えません。
 
 全標本を調べるには `--require-all visible` または `--require-all hidden` を使います。標本番号 0 から最後まで、毎回対象が見つかって指定の状態なら成功です。空の記録や欠測、検索失敗がある場合や、状態が一度でも違う場合は終了コード 1 を返します。標本と標本の間の変化は検出できません。

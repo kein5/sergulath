@@ -15,7 +15,8 @@ launcher on the wrist ever attaches to the hand and fades in while the headset i
 intervals in which the headset had no valid pose. It works offline. Exit 1 when the record has no
 headset sample, 2 when it is damaged.
 With --overlay-key KEY, count visible, hidden, not found and missing samples for that OpenVR
-key instead. Exit 1 when the recording has no sample for the key. With --require-visible or
+key instead. Exit 1 when the recording has no sample for the key. Use --require-found to require
+at least one successful lookup, whether visible or hidden. With --require-visible or
 --require-hidden, at least one sample must find the key in the requested state. --require-transition
 requires a change to visible or hidden between consecutive samples that both found the key.
 --require-all requires the requested state at every sample number from zero through the last.
@@ -79,6 +80,8 @@ def add_arguments(parser) -> None:
                            help="with --overlay-key: require this state in the last sample of the recording")
     condition.add_argument("--require-transition", choices=("visible", "hidden"),
                            help="with --overlay-key: require a switch to this state in consecutive samples")
+    condition.add_argument("--require-found", dest="required_state", action="store_const", const="found",
+                           help="with --overlay-key: require at least one successful lookup, visible or hidden")
     condition.add_argument("--require-hidden", dest="required_state", action="store_const", const="hidden",
                            help="with --overlay-key: require at least one found but hidden sample")
     condition.add_argument("--require-visible", dest="required_state", action="store_const", const="visible",

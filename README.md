@@ -150,6 +150,8 @@ For an automated check, add `--require-visible` to the summary command. It still
 sergulath watch summary --input records/keyboard.jsonl --overlay-key trimasel.keyboard --require-visible --format json
 ```
 
+Use `--require-found` with `--overlay-key` to check whether OpenVR found the overlay at least once. Both visible and hidden overlays count. If every lookup failed or the key is absent, the command exits with 1. The JSON fields stay the same.
+
 Use `--require-hidden` to check that OpenVR found the key but reported it hidden at least once. A missing sample or failed lookup does not qualify. Exit 1 means no such sample.
 
 Use `--require-all visible` or `--require-all hidden` to check every sample number from zero through the last. An empty recording, a gap, a failed lookup or a different state gives exit 1. This checks sampled states only. Changes between samples can go undetected.

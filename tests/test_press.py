@@ -176,12 +176,18 @@ class PressTest(unittest.TestCase):
         self.driver.set_pose.assert_not_called()
         self.driver.click.assert_not_called()
 
-    def test_target_disappearing_during_hover_stops_without_clicking(self):
-        self.overlay.findOverlay.side_effect = [1, LookupError("UnknownOverlay")]
-        result = press.press(self.vr, "key", 0, 0)
-        self.assertIn("not fully visible", result.error)
-        self.assertFalse(result.pressed)
-        self.driver.click.assert_not_called()
+    def test_aim_requires_the_original_overlay_after_moving_and_hovering(self):
+        for change in (LookupError("UnknownOverlay"), 2):
+            for dry_run, handles in ((True, [1, change]), (False, [1, change]), (False, [1, 1, change])):
+                with self.subTest(dry_run=dry_run, handles=handles):
+                    self.overlay.findOverlay.side_effect = handles
+                    result = press.press(self.vr, "key", 0, 1, dry_run=dry_run)
+                    self.assertIn("disappeared or was replaced", result.error)
+                    self.assertFalse(result.hit)
+                    self.assertFalse(result.on_target)
+                    self.assertIsNone(result.hit_uv)
+                    self.assertFalse(result.pressed)
+                    self.driver.click.assert_not_called()
 
     def test_expect_visible_succeeds_when_panel_appears_after_click(self):
         self.overlay.findOverlay.side_effect = lambda k: 1 if k == "key" else 2

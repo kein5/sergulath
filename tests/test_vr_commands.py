@@ -253,6 +253,26 @@ class ControllerTest(unittest.TestCase):
                 self.assertEqual(self.driver.mock_calls, [])
                 steamvr.background_client.assert_not_called()
 
+    def test_show_only_moves_the_connected_hand_that_holds_the_overlay(self):
+        self.vr.k_unTrackedDeviceIndex_Hmd = 0
+        head = SimpleNamespace(bPoseIsValid=True, mDeviceToAbsoluteTracking=controller.aim.IDENTITY)
+        self.vr.VRSystem.return_value.getDeviceToAbsoluteTrackingPose.return_value = [head]
+        overlay = self.vr.IVROverlay.return_value
+        overlay.getOverlayTransformType.return_value = 1
+        overlay.getOverlayTransformTrackedDeviceRelative.return_value = (SimpleNamespace(value=3), controller.aim.IDENTITY)
+        self.driver.read_pose.return_value = controller.aim.IDENTITY
+        argv = ["controller", "pose", "--hand", "right", "--show", "panel"]
+        for connected, index in ((True, 2), (True, None), (False, 3)):
+            with self.subTest(connected=connected, index=index):
+                self.driver.state.return_value = {"right": {"connected": connected, "object_id": index}}
+                code, out, err = _run(argv)
+                self.assertEqual((code, out), (output.FAILED, ""))
+                self.assertIn("right", err)
+                self.driver.set_pose.assert_not_called()
+        self.driver.state.return_value = {"right": {"connected": True, "object_id": 3}}
+        self.assertEqual(_run(argv)[0], output.OK)
+        self.driver.set_pose.assert_called_once()
+
     def test_show_without_a_head_pose_does_not_move_the_hand(self):
         self.vr.k_unTrackedDeviceIndex_Hmd = 0
         self.vr.VRSystem.return_value.getDeviceToAbsoluteTrackingPose.return_value = [mock.Mock(bPoseIsValid=False)]

@@ -39,6 +39,7 @@ from . import app as app_command
 from . import controller as controller_command
 from . import overlay as overlay_command
 from . import soak as soak_command
+from . import view as view_command
 from . import watch as watch_command
 from ._run import refusal
 
@@ -133,8 +134,8 @@ MISSING_PROFILE = "specify --profile explicitly instead of defaulting to ASTAROT
 
 
 INPUT_CHECKS = {"app": app_command.input_refusal, "controller": controller_command.input_refusal,
-                "overlay": overlay_command.input_refusal,
-                "soak": soak_command.input_refusal, "watch": watch_command.input_refusal}
+                "overlay": overlay_command.input_refusal, "soak": soak_command.input_refusal,
+                "view": view_command.input_refusal, "watch": watch_command.input_refusal}
 
 
 def refused(suite: core.Suite, cases: list[core.PlannedCase], *, require_profile=False) -> Iterator[tuple[str, list[str], str]]:

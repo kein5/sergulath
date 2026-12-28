@@ -530,6 +530,16 @@ class RefusedCommandTest(unittest.TestCase):
                 self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False))
                 self.assertIn(reason, err)
 
+    def test_listing_key_cannot_be_ignored_by_a_planned_press(self):
+        argv = ["sergulath", "overlay", "--key", "OTHER", "press", "--profile", "future.toml",
+                "--overlay", "PRIVATE", "--at", "0", "1"]
+        for action in ("plan", "run"):
+            code, out, err = self.suite(action, case("A", step(argv)))
+            self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+            self.assertNotIn("PRIVATE", err)
+            if action == "run":
+                self.assertIn("--key", err)
+
     def test_press_options_are_checked_before_setup_even_for_a_future_profile(self):
         press = ["sergulath", "overlay", "press", "--profile", str(self.root / "future.toml"),
                  "--overlay", "PRIVATE", "--at", "0", "1"]

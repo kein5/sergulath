@@ -152,8 +152,10 @@ class OverlayCommandTest(unittest.TestCase):
 
     def test_listing_requirements_cannot_be_ignored_by_press(self):
         with mock.patch("sergulath.core.driver.require_supported"), mock.patch.object(steamvr, "background_client") as client:
-            for flag in ("--require-all-found", "--require-all-visible"):
-                code, _, err = _run(["overlay", flag, "press", "--overlay", "K", "--at", "0.5", "0.5"])
+            for flag, *values in (["--require-all-found"], ["--require-all-visible"], ["--key", "OTHER"],
+                                  ["--legacy"], ["--placement"], ["--save", ""], ["--save", "shots"],
+                                  ["--pixels", "profile"], ["--pixels", "rgba"]):
+                code, _, err = _run(["overlay", flag, *values, "press", "--overlay", "K", "--at", "0.5", "0.5"])
                 self.assertEqual(code, output.USAGE)
                 self.assertIn(flag, err)
             client.assert_not_called()

@@ -43,7 +43,7 @@ def add_arguments(parser) -> None:
     parser.add_argument("--legacy", action="store_true", help="use the profile's older overlay keys")
     parser.add_argument("--key", action="append", help="overlay key to read instead of the profile's (repeatable)")
     parser.add_argument("--save", metavar="DIR", help="save each overlay's pixels as DIR/<key>.png (characters a file name cannot hold as %%XX)")
-    parser.add_argument("--pixels", choices=("profile", "rgba", "bgra"), default="profile",
+    parser.add_argument("--pixels", choices=("profile", "rgba", "bgra"),
                         help="byte order of the overlays' images for --save: from the profile's [overlay_pixels] "
                              "(default), or every key as rgba (SetOverlayRaw) or bgra (a B8G8R8A8 texture)")
     parser.add_argument("--placement", action="store_true",
@@ -98,10 +98,17 @@ def _press_profile_problems(args, profile: dict) -> list[str]:
 
 
 def _press_option_problem(args) -> str:
-    if args.require_all_visible:
-        return "--require-all-visible is only for listing overlays"
-    if args.require_all_found:
-        return "--require-all-found is only for listing overlays"
+    for option, supplied in (
+        ("--require-all-visible", args.require_all_visible),
+        ("--require-all-found", args.require_all_found),
+        ("--key", args.key is not None),
+        ("--legacy", args.legacy),
+        ("--placement", args.placement),
+        ("--save", args.save is not None),
+        ("--pixels", args.pixels is not None),
+    ):
+        if supplied:
+            return f"{option} is only for listing overlays"
     if any(key is not None and not key.strip() for key in (args.expect_visible, args.expect_hidden)):
         return "expected overlay key must not be blank"
     if args.require_on_target and not args.dry_run:
@@ -195,7 +202,7 @@ def _listing_problems(args, profile: dict) -> list[str]:
             profile = {**profile, table: selected}
         else:
             fields = []  # Explicit keys need no labels.
-    if args.save and args.pixels == "profile":
+    if args.save and args.pixels in (None, "profile"):
         fields.append("overlay_pixels")
     return check.unusable(profile, "overlay", *fields)
 

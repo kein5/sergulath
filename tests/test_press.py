@@ -32,6 +32,21 @@ class PressTest(unittest.TestCase):
         hit = SimpleNamespace(vUVs=SimpleNamespace(v=[0.001728, 0.995]), fDistance=0.123456)
         self.overlay.computeOverlayIntersection.return_value = True, hit
 
+    def test_invalid_intersections_never_count_as_hits_or_trigger_a_click(self):
+        valid = self.overlay.computeOverlayIntersection.return_value
+        for u, v, distance in ((0, 1, -0.1), (0, 1, float("inf")), (0, 1, float("nan")),
+                               (float("nan"), 1, 0.1), (0, float("inf"), 0.1)):
+            invalid = True, SimpleNamespace(vUVs=SimpleNamespace(v=[u, v]), fDistance=distance)
+            for dry_run, hits in ((True, [invalid]), (False, [invalid]), (False, [valid, invalid])):
+                with self.subTest(u=u, v=v, distance=distance, dry_run=dry_run, checks=len(hits)):
+                    self.overlay.computeOverlayIntersection.side_effect = hits
+                    result = press.press(self.vr, "key", 0, 1, dry_run=dry_run)
+                    self.assertFalse(result.hit)
+                    self.assertIsNone(result.hit_uv)
+                    self.assertIsNone(result.hit_distance_m)
+                    self.assertFalse(result.pressed)
+                    self.driver.click.assert_not_called()
+
     def test_cropped_inverted_bounds_and_left_hand_click(self):
         result = press.press(self.vr, "key", 0, 1, hand="left")
         self.assertEqual(result.target_m, [-1, -0.5, 0])

@@ -94,6 +94,8 @@ sergulath overlay --profile ./myapp.toml --key MYAPP0 --key MYAPP1 --require-all
 
 With `--require-all-found`, a missing key gives exit 1 even if other keys were found. Hidden overlays count as found. The command still prints every record. Without this option, one match suffices.
 
+Use `--require-all-visible` instead when every selected overlay must be shown. A missing or hidden overlay gives exit 1. This checks the OpenVR visibility flag only, without testing opacity or pixels.
+
 Check that both records have `found: true` and only `MYAPP0` is visible. The next step needs the virtual controller driver. Even with `--dry-run`, it connects and moves a virtual hand. It leaves the trigger alone.
 
 ```sh

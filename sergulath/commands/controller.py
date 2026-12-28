@@ -9,6 +9,8 @@
   controller pose --hand H --show KEY [--distance M] [--below M]
                                             Hold it so that the overlay KEY that follows it, such as
                                             a wrist launcher, sits in front of the headset, facing it.
+                                            Exit 4 without moving if it does not follow the selected
+                                            connected virtual controller.
   controller button --hand H --button trigger|grip|menu|system --state down|up|click [--hold S]
                                             Press or release a button. A click holds it for S seconds
                                             (finite and non-negative, default 0.3). Pressing needs the
@@ -86,7 +88,7 @@ def add_arguments(parser) -> None:
     output.add_format(state)
 
 
-def _holding_to_show(openvr, key: str, distance: float, below: float):
+def _holding_to_show(openvr, key: str, distance: float, below: float, *, hand: str):
     """The pose for the device an overlay follows, so the overlay sits in front of the head."""
     from ..core import placement
 
@@ -102,7 +104,12 @@ def _holding_to_show(openvr, key: str, distance: float, below: float):
     if placement.TRANSFORM.get(int(getattr(kind, "value", kind))) != "tracked_device_relative":
         output.note(f"{key} does not follow a device (connect the hand it follows first)")
         return None
-    _, relative = overlay.getOverlayTransformTrackedDeviceRelative(handle)
+    device, relative = overlay.getOverlayTransformTrackedDeviceRelative(handle)
+    state = driver.state()[hand]
+    index = state["object_id"]
+    if not state["connected"] or index is None or index != getattr(device, "value", device):
+        output.note(f"{key!r} does not follow the connected virtual {hand} controller")
+        return None
     head_m = placement.to_rows(head.mDeviceToAbsoluteTracking)
     forward = [-c for c in aim.axis(head_m, 2)]
     eye = aim.axis(head_m, 3)
@@ -226,7 +233,7 @@ def run(args) -> int:
     # pose
     with steamvr.background_client() as openvr:
         if args.show:
-            standing = _holding_to_show(openvr, args.show, args.distance, args.below)
+            standing = _holding_to_show(openvr, args.show, args.distance, args.below, hand=args.hand)
             if standing is None:
                 return output.FAILED
             position = [round(standing[r][3], 4) for r in range(3)]

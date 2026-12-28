@@ -236,7 +236,8 @@ def run(args) -> int:
     keys = args.key or list(labels)
     with steamvr.background_client() as openvr:
         states = overlay.capture(openvr, keys, Path(args.save) if args.save else None,
-                                 read_placement=args.placement, bgra_keys=_bgra_keys(args, profile, keys))
+                                 read_placement=args.placement, bgra_keys=_bgra_keys(args, profile, keys),
+                                 verify_hidden=args.require_all_hidden)
     for state in states:
         label = labels.get(state.key, "")
         output.emit({**state.to_dict(), "label": label}, overlay.describe(state, label), args.format)

@@ -123,7 +123,7 @@ def _read_image_data(openvr, overlay, handle, fallback_buffer=None) -> tuple[int
 
 def capture(openvr, keys: list[str], out_dir: Path | None = None, retries: int = 5,
             read_pixels: bool | None = None, read_placement: bool = False,
-            bgra_keys: frozenset[str] | set[str] = frozenset()) -> list[OverlayState]:
+            bgra_keys: frozenset[str] | set[str] = frozenset(), verify_hidden: bool = False) -> list[OverlayState]:
     """Look up each key. With `read_pixels` (on when `out_dir` is given), count each overlay's
     drawn pixels; with `out_dir`, also save them as `<key>.png` (png.file_name). With `read_placement`, also
     read where each overlay sits (core.placement).
@@ -159,13 +159,18 @@ def capture(openvr, keys: list[str], out_dir: Path | None = None, retries: int =
     for key in keys:
         try:
             handle = overlay.findOverlay(key)
+            visible = bool(overlay.isOverlayVisible(handle))
+            # An invalid handle can also report false.
+            if verify_hidden and not visible and overlay.findOverlay(key) != handle:
+                states.append(OverlayState(key, found=False, error="overlay replaced during visibility check"))
+                continue
         except openvr.error_code.OverlayError as e:
             states.append(OverlayState(key, found=False, error=str(e) or type(e).__name__))
             continue
         state = OverlayState(
             key,
             found=True,
-            visible=bool(overlay.isOverlayVisible(handle)),
+            visible=visible,
             alpha=float(overlay.getOverlayAlpha(handle)),
             width_m=float(overlay.getOverlayWidthInMeters(handle)),
         )

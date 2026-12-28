@@ -364,6 +364,23 @@ class RefusedCommandTest(unittest.TestCase):
         self.assertEqual(code, output.OK, err)
         self.assertFalse(self.changed.exists())
 
+    def test_restore_options_are_checked_before_setup_without_loading_snapshots(self):
+        restore = ["sergulath", "settings", "restore"]
+        for options in (["--snapshot", ""], ["--timeout", "2"], ["--restart", "--timeout", "0"],
+                        ["--restart", "--timeout", "nan"]):
+            for action in ("plan", "run"):
+                with self.subTest(options=options, action=action):
+                    code, out, err = self.suite(action, case("A", step(restore + options)))
+                    self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                    if action == "run":
+                        self.assertIn(options[-2], err)
+        text = case("A", step(restore + ["--snapshot", "future.json", "--restart", "--timeout", "2"]),
+                    step(restore), step(["sergulath", "settings", "pending"]),
+                    step(restore + ["--snapshot", ""], ", exit = [2]"))
+        code, _, err = self.suite("plan", text)
+        self.assertEqual(code, output.OK, err)
+        self.assertFalse(self.changed.exists())
+
     def test_sleep_trial_needs_a_setting_before_setup(self):
         trial = ["sergulath", "sleep", "run", "--duration", "1", "--restart"]
         for action in ("plan", "run"):

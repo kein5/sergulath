@@ -63,7 +63,7 @@ def add_arguments(parser) -> None:
     parser.add_argument("--profile", help="watch current overlay keys in profile order (bundled name or TOML path); "
                                          "repeat --overlay KEY to select a subset")
     parser.add_argument("--overlay", metavar="KEY", action="append",
-                        help="also read this overlay in every sample: shown, alpha and where it sits (repeatable), "
+                        help="also read this overlay in every sample: shown, alpha and where it sits (once per distinct key), "
                              "e.g. --overlay ASTAROT3 for ASTAROT's launcher")
     output.add_format(parser)
     sub = parser.add_subparsers(dest="action")
@@ -192,7 +192,6 @@ def run(args) -> int:
     if args.action == "summary":
         return _summary(args)
     source = None
-    keys = args.overlay
     if args.profile is not None:
         profile, source = profiles.load_with_source(args.profile)
         overlays = profile.get("overlays", {})
@@ -209,6 +208,8 @@ def run(args) -> int:
         if not keys:
             output.note(f"no matching overlay keys in profile {args.profile!r}")
             return output.NOT_MET
+    else:
+        keys = list(dict.fromkeys(args.overlay or ()))
 
     try:
         record = watch.CsvRecord(Path(args.csv), protect=source) if args.csv else None

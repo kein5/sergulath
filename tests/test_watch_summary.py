@@ -466,6 +466,13 @@ class RoundWithoutDevicesTest(unittest.TestCase):
         totals = json.loads(out.splitlines()[-1])
         return code, totals["hmd_samples"], totals["missing_hmd"], totals["frame_errors"]
 
+    def test_repeated_overlay_keys_are_sampled_once_per_round_in_first_seen_order(self):
+        recording = self.watch([True, False], "--overlay", "B", "--overlay", "A",
+                               "--overlay", "B", "--format", "json")
+        rows = [json.loads(line) for line in recording.splitlines()]
+        self.assertEqual([(r["sample"], r["key"]) for r in rows if r["source"] == "overlay"],
+                         [(0, "B"), (0, "A"), (1, "B"), (1, "A")])
+
     def test_trimasel_recording_keeps_unfound_overlays_when_the_headset_leaves(self):
         recording = self.watch([True, False], "--profile", "trimasel", "--format", "json")
         path = self.folder / "watch.jsonl"

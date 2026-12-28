@@ -162,6 +162,21 @@ class OverlayCommandTest(unittest.TestCase):
                 _run(["overlay", "--require-all-hidden", flag])
             self.assertEqual(error.exception.code, output.USAGE)
 
+    def test_hidden_check_rejects_a_lost_or_replaced_handle_and_keeps_other_keys(self):
+        with mock.patch.object(steamvr, "background_client", _fake_client), mock.patch.dict(
+                _FakeOverlay.shown, {"first": (False, 1.0, 0.25), "second": (False, 1.0, 0.25)}):
+            for changed in (_OverlayError("gone"), "replacement"):
+                with self.subTest(changed=changed), mock.patch.object(
+                        _FakeOverlay, "findOverlay", side_effect=["first", changed, "second", "second"]):
+                    code, out, err = _run(["overlay", "--key", "first", "--key", "second",
+                                           "--require-all-hidden", "--format", "json"])
+                    self.assertEqual(code, output.NOT_MET, err)
+                    first, second = map(json.loads, out.splitlines())
+                    self.assertFalse(first["found"])
+                    self.assertTrue(first["error"])
+                    self.assertTrue(second["found"])
+                    self.assertFalse(second["visible"])
+
     def test_listing_requirements_cannot_be_ignored_by_press(self):
         with mock.patch("sergulath.core.driver.require_supported"), mock.patch.object(steamvr, "background_client") as client:
             for flag, *values in (["--require-all-found"], ["--require-all-visible"], ["--require-all-hidden"],

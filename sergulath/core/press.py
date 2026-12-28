@@ -127,6 +127,12 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
     driver.set_pose(openvr, hand, body)
     time.sleep(settle_s)
 
+    def same_target() -> bool:
+        try:
+            return overlay.findOverlay(key) == handle
+        except openvr.error_code.OverlayError:
+            return False
+
     def panel_visible() -> bool | None:
         try:
             visible = bool(overlay.isOverlayVisible(panel))
@@ -165,11 +171,7 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
                         or driver.read_pose(openvr, holder, expected_index=expected) is None):
                     result.error = f"overlay is not on the virtual {holder} hand"
                     return result
-        try:
-            current = overlay.findOverlay(key)
-        except openvr.error_code.OverlayError:
-            current = None
-        if current != handle:
+        if not same_target():
             result.error = "target disappeared or was replaced while aiming"
             return result
         if not dry_run:
@@ -193,6 +195,9 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
         result.controller_m = [round(seen[r][3], 4) for r in range(3)]
         laser = placement.multiply(seen, aim.laser_tilt(pitch_up_deg))
         hit = intersect(openvr, overlay, handle, laser)
+        if hit is not None and not same_target():
+            result.error = "target disappeared or was replaced during the hit test"
+            return result
         result.hit = hit is not None
         result.on_target = hit is not None and left <= hit[0][0] <= right and top <= hit[0][1] <= bottom
         result.hit_uv = [round(c, 4) for c in hit[0]] if hit else None

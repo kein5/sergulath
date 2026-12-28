@@ -205,7 +205,9 @@ class PressTest(unittest.TestCase):
 
     def test_aim_requires_the_original_overlay_after_moving_and_hovering(self):
         for change in (LookupError("UnknownOverlay"), 2):
-            for dry_run, handles in ((True, [1, change]), (False, [1, change]), (False, [1, 1, change])):
+            for dry_run, handles in ((True, [1, change]), (True, [1, 1, change]), (False, [1, change]),
+                                     (False, [1, 1, change]), (False, [1, 1, 1, change]),
+                                     (False, [1, 1, 1, 1, change])):
                 with self.subTest(dry_run=dry_run, handles=handles):
                     self.overlay.findOverlay.side_effect = handles
                     result = press.press(self.vr, "key", 0, 1, dry_run=dry_run)
@@ -230,7 +232,8 @@ class PressTest(unittest.TestCase):
         for change in (3, LookupError("UnknownOverlay")):
             with self.subTest(change=change):
                 self.driver.click.reset_mock()
-                self.overlay.findOverlay.side_effect = [1, 2, 1, 2, 1, 2, change]
+                panel = mock.Mock(side_effect=[2, 2, 2, change])
+                self.overlay.findOverlay.side_effect = lambda key: 1 if key == "key" else panel()
                 self.overlay.isOverlayVisible.side_effect = [True, True, True, True, False]
                 result = press.press(self.vr, "key", 0, 1, expect_hidden="PANEL")
                 self.assertIn("PANEL", result.error)

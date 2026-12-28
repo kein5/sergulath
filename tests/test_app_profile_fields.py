@@ -170,6 +170,25 @@ class AppProfileFieldsTest(unittest.TestCase):
                 getattr(self.acted, acts).assert_called_once()
                 self.assertEqual(err, "")
 
+    def test_stop_reports_only_processes_that_disappeared(self):
+        for fmt in ("json", "text"):
+            running = [("myapp.exe", 7), ("myapp.exe", 8)]
+
+            def partial_stop(names, **options):
+                running[:] = [("myapp.exe", 8), ("myapp.exe", 9)]
+                return [7, 8]
+
+            self.acted.end.side_effect = partial_stop
+            with self.subTest(fmt=fmt), mock.patch.object(host, "process_table", lambda: running), \
+                    mock.patch("sergulath.commands.app.time") as clock:
+                clock.monotonic.side_effect = [0, 11]
+                code, out, err = self.run_with("[app]\n" + PROCESS, [*STOP, "--format", fmt])
+                self.assertEqual(code, output.FAILED, err)
+                if fmt == "json":
+                    self.assertEqual(json.loads(out), {"stopped": [7], "running": [8, 9]})
+                else:
+                    self.assertEqual(out.strip(), "stopped 1; still running [8, 9]")
+
     def test_stop_ends_only_the_named_processes(self):
         running = {"myapp.exe": 7, "old.exe": 8, "o.exe": 9}
         self.acted.end.side_effect = lambda names, **options: [running.pop(host.normalize(n)) for n in names]

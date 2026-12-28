@@ -150,6 +150,24 @@ class StarterSuite(unittest.TestCase):
         self.assertTrue(used)
 
 
+class AimSuiteTest(unittest.TestCase):
+    def test_aiming_requires_a_visible_overlay_and_never_pulls_the_trigger(self):
+        path = EXAMPLES / "myapp-aim-suite.toml"
+        with tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder):
+            Path("myapp.toml").write_text('[overlays]\nMYAPP0 = "main"\n[buttons.MYAPP0]\n'
+                                         'confirm = [0.5, 0.9]\n[target_versions.MYAPP0]\nbuttons = "1.2.0"\n',
+                                         encoding="utf-8")
+            code, _, err = _run(["suite", "plan", "--cases", str(path), "--require-profile"])
+            self.assertEqual(code, output.OK, err)
+        case, = suite.load(path).cases
+        check, visible, aim = case.steps
+        self.assertIn("overlay-press", check.run)
+        self.assertIs(visible.json["visible"], True)
+        args = cli.build_parser().parse_args(aim.run[1:])
+        self.assertTrue(args.dry_run and args.require_on_target)
+        self.assertEqual(aim.json, {"on_target": True, "pressed": False})
+
+
 class OfflineWatchSuiteTest(unittest.TestCase):
     def test_recorded_transition_and_final_state_are_independent(self):
         path = EXAMPLES / "myapp-watch-suite.toml"

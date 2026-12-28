@@ -191,7 +191,7 @@ def input_refusal(args) -> str:
             return f"{option} must be finite"
     if args.show and args.distance <= 0:
         return "--distance must be finite and positive"
-    if args.rotation and not 0 < math.hypot(*args.rotation) < math.inf:
+    if args.rotation and (not all(map(math.isfinite, args.rotation)) or not any(args.rotation)):
         return "--rotation must be finite and not all zero"
     return ""
 

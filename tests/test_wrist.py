@@ -47,7 +47,8 @@ class WristTest(unittest.TestCase):
         overlay.isOverlayVisible.side_effect = lambda h: h == 3 or self.visible
         self.enterContext(patch.object(steamvr, "background_client", return_value=contextlib.nullcontext(vr)))
         self.enterContext(patch.object(driver, "state", return_value={
-            hand: dict(connected=True, object_id=i, buttons={}) for i, hand in enumerate(("left", "right"), 1)}))
+            hand: dict(connected=True, object_id=i, buttons=dict.fromkeys(("trigger", "grip", "menu", "system"), False))
+            for i, hand in enumerate(("left", "right"), 1)}))
         self.send = self.enterContext(patch.object(driver, "send"))
         self.hit = ([.252, .5], .12)
         self.intersect = self.enterContext(patch.object(press, "intersect", return_value=self.hit))

@@ -14,7 +14,7 @@ class PressTest(unittest.TestCase):
         self.world = self.enterContext(mock.patch.object(press.placement, "world_matrix", return_value=aim.IDENTITY))
         self.driver.read_pose.return_value = aim.IDENTITY
         self.driver.state.return_value = {
-            hand: dict(connected=True, object_id=i, buttons={})
+            hand: dict(connected=True, object_id=i, buttons=dict.fromkeys(("trigger", "grip", "menu", "system"), False))
             for i, hand in enumerate(("left", "right"), 1)}
         self.vr = mock.Mock()
         self.vr.error_code.OverlayError = LookupError
@@ -31,6 +31,24 @@ class PressTest(unittest.TestCase):
         self.overlay.isDashboardVisible.return_value = False
         hit = SimpleNamespace(vUVs=SimpleNamespace(v=[0.001728, 0.995]), fDistance=0.123456)
         self.overlay.computeOverlayIntersection.return_value = True, hit
+
+    def test_press_requires_complete_idle_buttons_and_connected_hands_at_both_checks(self):
+        state = self.driver.state.return_value
+        self.overlay.getOverlayTransformTrackedDeviceRelative.return_value = (1, aim.IDENTITY)
+        for hand, change in (("right", {"buttons": {}}), ("right", {"buttons": None}),
+                             ("right", {"buttons": dict(state["right"]["buttons"], trigger=0)}),
+                             ("right", {"connected": "false"}), ("right", {"object_id": 2.0}),
+                             ("left", {"connected": 1}), ("left", {"object_id": True})):
+            invalid = {**state, hand: {**state[hand], **change}}
+            for replies in ([invalid], [state, invalid]):
+                with self.subTest(hand=hand, change=change, checks=len(replies)):
+                    self.driver.state.reset_mock()
+                    self.driver.state.side_effect = replies
+                    result = press.press(self.vr, "key", 0, 1, holder="left")
+                    self.assertEqual(self.driver.state.call_count, len(replies))
+                    self.assertTrue(result.error)
+                    self.assertFalse(result.pressed)
+                    self.driver.click.assert_not_called()
 
     def test_invalid_geometry_stops_before_connecting_or_moving_the_controller(self):
         for dry_run in (False, True):

@@ -125,7 +125,7 @@ class OverlayCommandTest(unittest.TestCase):
 
 
 class CaptionCheckTest(unittest.TestCase):
-    def _check(self, alpha, drawn, key="ASTAROT0", argv=("caption", "check")):
+    def _check(self, alpha, drawn, key="ASTAROT0", argv=("caption", "check"), fmt="json"):
         class Overlay(_FakeOverlay):
             shown = {key: (True, alpha, 1.0)}
 
@@ -144,7 +144,7 @@ class CaptionCheckTest(unittest.TestCase):
             yield OpenVR
 
         with mock.patch.object(steamvr, "background_client", client):
-            return _run([*argv, "--format", "json"])
+            return _run([*argv, "--format", fmt])
 
     def test_a_missing_malformed_or_blank_selected_key_is_a_usage_error_before_steamvr(self):
         with tempfile.TemporaryDirectory() as root:
@@ -172,6 +172,16 @@ class CaptionCheckTest(unittest.TestCase):
                         "caption", "--profile", str(path), "check", "--line", line])
                     self.assertEqual(code, output.OK, err)
                     self.assertEqual(json.loads(out)["key"], " MY KEY ")
+
+    def test_invalid_opacity_cannot_pass_even_with_drawn_pixels(self):
+        for alpha in (float("nan"), float("inf"), -0.01, 1.01):
+            with self.subTest(alpha=alpha):
+                code, out, _ = self._check(alpha, drawn=True)
+                self.assertEqual(code, output.NOT_MET)
+                record = json.loads(out)
+                self.assertIsNone(record["alpha"])
+                self.assertIn("alpha=invalid", self._check(alpha, drawn=True, fmt="text")[1])
+                self.assertFalse(record["rendered"])
 
     def test_a_shown_drawn_caption_passes(self):
         code, out, _ = self._check(alpha=1.0, drawn=True)

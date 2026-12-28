@@ -38,7 +38,7 @@ STEAMVR_TIME = re.compile(
 )
 # An app's log: ISO 8601 with the zone, which ASTAROT writes as "2026-12-25 10:00:00,123 UTC".
 ZONED_TIME = re.compile(
-    r"^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:[.,](\d{1,9}))? ?(?:Z|UTC|([+-]\d{2}):?(\d{2}))(?=\s|$)",
+    r"^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:[.,](\d{1,9}))? ?(?:Z|UTC|([+-]\d{2}):?([0-5]\d))(?=\s|$)",
     re.ASCII,
 )
 

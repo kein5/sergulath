@@ -176,6 +176,15 @@ class LogsTest(unittest.TestCase):
             with self.subTest(written):
                 self.assertEqual(logs.parse([f"{written} started"], "app"), [])
 
+    def test_invalid_offset_minutes_do_not_start_a_new_log_entry(self):
+        for offset in ("+00:60", "-0160", "+1299"):
+            with self.subTest(offset=offset):
+                raw = f"2026-12-25T12:00:00{offset} invalid"
+                self.assertEqual(logs.parse([raw], "app"), [])
+                [line] = logs.parse(["2026-12-25T10:59:00+00:59 first", raw], "app")
+                self.assertEqual(line.when, datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc))
+                self.assertEqual(line.text, f"first {raw}")
+
     def test_steamvr_microsecond_and_whole_second_timestamps_parse(self):
         lines = logs.parse([
             "Thu Nov 26 2026 13:35:25.844112 [Info] - vrserver 2.18.2 startup with PID=2264, arch=linuxarm64",

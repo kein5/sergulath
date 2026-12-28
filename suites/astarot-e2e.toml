@@ -298,8 +298,8 @@ steps = [
     { run = ["sergulath", "controller", "dashboard", "status", "--format", "json"], json = { open = false, apps_get_input = true } },
     { run = ["sergulath", "controller", "pose", "--hand", "left", "--show", "ASTAROT3"] },
     { run = ["sergulath", "overlay", "--key", "ASTAROT3", "--format", "json"], json = { visible = true, alpha = { ge = 0.99 } }, wait = 6 },
-    { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "log", "--hand", "right", "--expect-visible", "ASTAROT2", "--format", "json"], json = { hit = true, pressed = true, before_visible = false, after_visible = true } },
-    { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "log", "--hand", "right", "--expect-hidden", "ASTAROT2", "--format", "json"], json = { hit = true, pressed = true, before_visible = true, after_visible = false } },
+    { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "log", "--hand", "right", "--expect-visible", "ASTAROT2", "--format", "json"], json = { hit = true, on_target = true, pressed = true, before_visible = false, after_visible = true } },
+    { run = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "log", "--hand", "right", "--expect-hidden", "ASTAROT2", "--format", "json"], json = { hit = true, on_target = true, pressed = true, before_visible = true, after_visible = false } },
     { run = ["sergulath", "view", "save", "--headset", "--overlay", "ASTAROT3", "--out", "records/suite/E16/launcher.png"] },
 ]
 note = "ASTAROT 0.9.0 coordinates and conservative inner rectangle verified on Windows on 2026-12-19 (6/6 guarded transitions; docs/checks/astarot-090.md)."

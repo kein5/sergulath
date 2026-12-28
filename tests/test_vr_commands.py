@@ -297,7 +297,7 @@ class ControllerTest(unittest.TestCase):
         overlay.getOverlayTransformTrackedDeviceRelative.return_value = (SimpleNamespace(value=3), controller.aim.IDENTITY)
         self.driver.read_pose.return_value = controller.aim.IDENTITY
         argv = ["controller", "pose", "--hand", "right", "--show", "panel"]
-        for connected, index in ((True, 2), (True, None), (False, 3)):
+        for connected, index in ((True, 2), (True, None), (False, 3), ("false", 3), (1, 3), (True, 3.0)):
             with self.subTest(connected=connected, index=index):
                 self.driver.state.return_value = {"right": {"connected": connected, "object_id": index}}
                 code, out, err = _run(argv)

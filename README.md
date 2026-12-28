@@ -240,7 +240,12 @@ The driver adds a device when it receives a UDP `connect` command. In addition t
 
 Run `sergulath driver` in the folder of the cloned repository. The driver's sources are there, and the built driver goes there too.
 
-`controller button` presses only a connected virtual controller; otherwise it exits 4. `--state up` works without one. `controller pose` exits 1 when apps do not see the virtual controller, for example because it is not connected or a real controller has that hand.
+`controller button` presses only a connected virtual controller; otherwise it exits 4. `--state up` works without one.
+
+To bring a wrist overlay into view, use its SteamVR key and the hand it follows. For example, if ASTAROT1 follows the left virtual controller, run `sergulath controller pose --hand left --show ASTAROT1`.
+
+- Before moving, `--show` checks the headset pose and the device the overlay follows. If the headset has no valid pose or the overlay does not follow the selected connected virtual controller, the command exits 4 without moving the hand.
+- After sending a pose, both `--show` and `--position` exit 1 if apps cannot see a valid pose for that virtual controller. Check whether a real controller has the same hand role.
 
 By default, `sergulath controller dashboard close` succeeds once the dashboard closes, even if apps still cannot receive buttons. Before sending a button press, run `sergulath controller dashboard close --require-input` and check for exit 0. It returns 1 if no single poll within three seconds finds the dashboard closed and input available, even if the dashboard was already closed at the start.
 

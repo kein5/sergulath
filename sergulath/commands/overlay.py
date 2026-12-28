@@ -64,12 +64,20 @@ def add_arguments(parser) -> None:
 
 def _press_profile_problems(args, profile: dict) -> list[str]:
     # Refuse what `profiles check --for overlay-press` calls invalid, among the fields this press reads.
+    # Diagnostic paths join keys with dots, which can also occur inside either name.
+    selected = profile.copy()
     fields = ["laser", "laser.pitch_up_deg", "holders", f"holders.{args.overlay}"]
     if args.button is not None:
         for section in ("buttons", "button_bounds"):
+            overlays = profile.get(section)
+            if isinstance(overlays, dict):
+                names = overlays.get(args.overlay, {})
+                if isinstance(names, dict):
+                    names = {args.button: names[args.button]} if args.button in names else {}
+                selected[section] = {args.overlay: names}
             fields += [section, f"{section}.{args.overlay}", f"{section}.{args.overlay}.{args.button}"]
     problems = [f"{item['path']} in profile {args.profile}: expected {item['expected']}"
-                for item in check.requirements(profile, "overlay-press")
+                for item in check.requirements(selected, "overlay-press")
                 if item["status"] == "invalid" and item["path"] in fields]
     if problems or args.button is None:
         return problems

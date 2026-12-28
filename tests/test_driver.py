@@ -621,6 +621,20 @@ class CommandsTest(unittest.TestCase):
                     client.assert_not_called()
 
     @mock.patch.object(host, "WINDOWS", True)
+    def test_press_distinguishes_dots_in_overlay_and_button_names(self):
+        from sergulath.core import press
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(steamvr, "background_client"), \
+                mock.patch.object(press, "press", return_value=press.PressResult("panel.left", "right", [0.5, 0.5], hit=True)) as aim:
+            profile = Path(folder) / "app.toml"
+            profile.write_text('[buttons."panel.left"]\nconfirm = [0.5, 0.5]\n'
+                               '[buttons.panel]\n"left.confirm" = [2, 0]\n', encoding="utf-8")
+            args = ["overlay", "press", "--profile", str(profile), "--dry-run", "--overlay"]
+            self.assertEqual(_run([*args, "panel.left", "--button", "confirm"])[0], output.OK)
+            self.assertEqual(_run([*args, "panel", "--button", "left.confirm"])[0], output.USAGE)
+            aim.assert_called_once()
+
+    @mock.patch.object(host, "WINDOWS", True)
     def test_press_ignores_mistakes_in_fields_it_does_not_read(self):
         from sergulath.core import press
 

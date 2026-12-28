@@ -166,6 +166,20 @@ class OverlayPixelsTest(unittest.TestCase):
         self.assertEqual(read.call_count, 2)
         self.assertEqual((state.error, state.drawn_px), ("", 1))
 
+    def test_failed_pixel_reads_wait_only_between_attempts(self):
+        fake = FakeOverlay({})
+        fake.function_table = SimpleNamespace(getOverlayImageData=lambda *args: 22)
+        for attempts in (1, 3):
+            with self.subTest(attempts=attempts), \
+                    mock.patch.object(overlay, "_read_image_data", side_effect=RuntimeError("busy")) as read, \
+                    mock.patch.object(overlay.time, "sleep") as sleep:
+                state, = overlay.capture(SimpleNamespace(IVROverlay=lambda: fake), ["key"],
+                                         retries=attempts, read_pixels=True)
+                self.assertEqual(read.call_count, attempts)
+                self.assertEqual(sleep.call_args_list, [mock.call(0.2)] * (attempts - 1))
+                self.assertIn("busy", state.error)
+                self.assertIsNone(state.image)
+
     def test_save_failure_does_not_discard_the_next_overlay(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         fake = FakeOverlay({"a": AMBER_RGBA, "b": AMBER_RGBA})

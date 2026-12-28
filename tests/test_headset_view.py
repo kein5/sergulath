@@ -33,6 +33,16 @@ class GeometryTest(unittest.TestCase):
         for got, want in zip(hv.eye_area(eye), [0.0, 0.0, 180.0, 150.0]):
             self.assertAlmostEqual(got, want)
 
+    def test_calibration_needs_two_distinct_finite_coordinates_on_each_axis(self):
+        uv = {"right": [(0.5, 0.5), (0.65, 0.35)]}
+        px = {"right": [(90, 75), (117, 52)]}
+        for u, v in ((0.5, 0.35), (0.65, 0.5), (float("nan"), 0.35)):
+            with self.assertRaisesRegex(hv.ProbeNotFound, "right eye"):
+                hv.solve({"right": [(0.5, 0.5), (u, v)]}, px)
+        for x, y in ((90, 52), (117, 75), (float("inf"), 52)):
+            with self.assertRaisesRegex(hv.ProbeNotFound, "right eye"):
+                hv.solve(uv, {"right": [(90, 75), (x, y)]})
+
     def test_a_caption_in_front_is_cut_where_it_was_seen(self):
         # The one-line caption: 1.0 m wide, 0.077 m high, 0.4 m below and 1 m in front of the head.
         eye = hv.EyeMap(960.0, 0.0, 1080.0, 0.0)
@@ -179,6 +189,18 @@ class ProbeDepthTest(unittest.TestCase):
         with mock.patch.object(hv, "_calibrate_at", at):
             self.assertEqual(hv.calibrate(None, None, depth=0.5), {"left": "map"})
         self.assertEqual(tried, [0.5, 0.2])
+
+    def test_stationary_probe_is_retried_before_using_the_eye_map(self):
+        from unittest import mock
+
+        def at(openvr, capture, settle, depth):
+            second = (90, 75) if depth > 0.2 else (117, 52)
+            return hv.solve({"left": [(0.5, 0.5), (0.65, 0.35)]}, {"left": [(90, 75), second]})
+
+        with mock.patch.object(hv, "_calibrate_at", side_effect=at) as attempt:
+            eye = hv.calibrate(None, None, depth=0.5)["left"]
+        self.assertEqual(attempt.call_count, 2)
+        self.assertAlmostEqual(eye.sx, 180)
 
     def test_at_the_nearest_depth_the_failure_is_reported(self):
         from unittest import mock

@@ -82,6 +82,11 @@ jobs:
                   (root / name).write_text(
                       '[suite]\nname = "aim"\n[[case]]\nid = "A"\ntitle = "aim"\n'
                       f'steps = [{{ run = {json.dumps(args)} }}]\n', encoding="utf-8")
+              shutil.copyfile("examples/myapp-aim-suite.toml", root / "myapp-aim-suite.toml")
+              (root / "myapp.toml").write_text(
+                  '[overlays]\nMYAPP0 = "main"\n[buttons.MYAPP0]\nconfirm = [0.5, 0.9]\n'
+                  '[button_bounds.MYAPP0]\nconfirm = [0.45, 0.85, 0.55, 0.95]\n'
+                  '[target_versions.MYAPP0]\nbuttons = "1.2.0"\nbutton_bounds = "1.2.0"\n', encoding="utf-8")
               dist = root / "dist"
               subprocess.run([sys.executable, "-m", "pip", "install", "build==1.3.0"], check=True)
               subprocess.run([sys.executable, "-m", "build", "--outdir", dist], check=True)
@@ -121,6 +126,14 @@ jobs:
                           or refused.returncode != 2 or b"case A, step 1" not in refused.stderr):
                       raise SystemExit(f"Unexpected aiming plans: {summary}, {refused}")
                   print(artifact.name, "aim plan", summary, "missing dry run exit", refused.returncode)
+
+                  custom, = records("profiles", "check", "--profile", "./myapp.toml", "--for", "overlay-press")
+                  verified = {item["path"] for item in custom["items"] if item["status"] == "ok"}
+                  case, summary = records(*plan, "myapp-aim-suite.toml")
+                  if (not {"buttons.MYAPP0.confirm", "button_bounds.MYAPP0.confirm"} <= verified
+                          or case["id"] != "A-01" or case["state"] != "planned" or summary["planned"] != 1):
+                      raise SystemExit(f"Unexpected custom aiming plan: {custom}, {case}, {summary}")
+                  print(artifact.name, "custom aim", case, summary)
 
                   watch = [cli, "watch", "summary", "--overlay-key", "MYAPP0", "--format", "json"]
                   final = [*watch, "--require-final", "visible", "--input"]

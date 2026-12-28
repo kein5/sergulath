@@ -165,6 +165,22 @@ jobs:
                       raise SystemExit(f"Unexpected manual-only run: {idle}")
                   print(artifact.name, "manual-only exit", idle.returncode, summary)
 
+                  poses = root / "poses.jsonl"
+                  first = dict(source="steamvr", device_class="hmd", activity="idle", sample=0, time="t0", pose_valid=True)
+                  for number, valid, code, gaps, invalid in (
+                      (1, True, 0, 0, 0), (2, True, 1, 1, 0), (1, False, 1, 0, 1),
+                  ):
+                      last = dict(first, sample=number, time=f"t{number}", pose_valid=valid)
+                      poses.write_text(json.dumps(first) + "\n" + json.dumps(last), encoding="utf-8")
+                      run = subprocess.run([cli, "watch", "summary", "--input", poses, "--require-all-poses-valid",
+                                            "--format", "json"], cwd=root, stdout=subprocess.PIPE)
+                      *intervals, summary = [json.loads(line) for line in run.stdout.splitlines()]
+                      if (run.returncode != code or summary["hmd_samples"] != 2 or summary["missing_hmd"] != gaps
+                              or summary["invalid_runs"] != invalid or len(intervals) != invalid
+                              or (invalid and intervals[0]["source"] != "invalid_pose")):
+                          raise SystemExit(f"Unexpected headset result (exit {run.returncode}): {run.stdout}")
+                      print(artifact.name, "require-all-poses-valid", "exit", run.returncode, summary)
+
                   watch = [cli, "watch", "summary", "--overlay-key", "MYAPP0", "--format", "json"]
                   for path, found in lookups:
                       run = subprocess.run([*watch, "--require-found", "--input", path],

@@ -161,6 +161,8 @@ class RefusedCommandTest(unittest.TestCase):
                 (pose + ["--show", "PRIVATE", "--distance", "0"], "--distance"),
                 (pose + ["--show", "PRIVATE", "--look-at", "0", "1", "0"], "--look-at"),
                 (pose + ["--position", "0", "nan", "0"], "--position"),
+                (pose + ["--position", "0", "1", "0", "--distance", "0.45"], "--distance"),
+                (pose + ["--position", "0", "1", "0", "--below", "0"], "--below"),
                 (pose + ["--position", "0", "1", "0", "--rotation", "0", "0", "0", "0"], "--rotation"),
                 (button + ["--hold", "inf"], "--hold"),
                 (["sergulath", "controller", "dashboard", "status", "--require-input"], "--require-input")):

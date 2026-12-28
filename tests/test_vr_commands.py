@@ -239,6 +239,17 @@ class ControllerTest(unittest.TestCase):
                     self.assertEqual(code, output.OK)
                     self.assertEqual(holding.call_args.args[2:], wanted)
 
+    def test_position_rejects_show_offsets_before_connecting(self):
+        for option, value in (("--distance", "0.45"), ("--below", "0.10"), ("--below", "0")):
+            with self.subTest(option=option, value=value):
+                code, out, err = _run(["controller", "pose", "--hand", "left", "--position", "0", "1", "0",
+                                       option, value])
+                self.assertEqual((code, out), (output.USAGE, ""))
+                self.assertIn(option, err)
+                self.assertIn("--show", err)
+        steamvr.background_client.assert_not_called()
+        self.assertEqual(self.driver.mock_calls, [])
+
     def test_show_rejects_an_orientation_before_connecting(self):
         for option in (["--look-at", "1", "0", "0"], ["--rotation", "0", "0", "1", "0"]):
             with self.subTest(option=option[0]), \

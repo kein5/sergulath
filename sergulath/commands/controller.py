@@ -56,9 +56,9 @@ def add_arguments(parser) -> None:
     where.add_argument("--show", metavar="KEY",
                        help="hold the controller so the overlay that follows it (such as a wrist launcher) sits "
                             "in front of the headset, facing it")
-    pose.add_argument("--distance", type=float, default=0.45,
+    pose.add_argument("--distance", type=float,
                       help="with --show: metres in front of the head, finite and positive (default 0.45)")
-    pose.add_argument("--below", type=float, default=0.10,
+    pose.add_argument("--below", type=float,
                       help="with --show: metres below eye level, negative for above it (default 0.10)")
     turn = pose.add_mutually_exclusive_group()
     turn.add_argument("--look-at", nargs=3, type=float, metavar=("X", "Y", "Z"),
@@ -192,12 +192,17 @@ def input_refusal(args) -> str:
         return "--show requires a non-empty overlay key"
     if args.show and (args.look_at or args.rotation):
         return f"{'--look-at' if args.look_at else '--rotation'} requires --position; --show sets the orientation itself"
-    for option, values in (("--position", args.position), ("--look-at", args.look_at),
-                           ("--distance", [args.distance]), ("--below", [args.below])):
+    for option, value in (("--distance", args.distance), ("--below", args.below)):
+        if value is not None:
+            if not args.show:
+                return f"{option} requires --show"
+            if not math.isfinite(value):
+                return f"{option} must be finite"
+    if args.distance is not None and args.distance <= 0:
+        return "--distance must be finite and positive"
+    for option, values in (("--position", args.position), ("--look-at", args.look_at)):
         if values and not all(math.isfinite(x) for x in values):
             return f"{option} must be finite"
-    if args.show and args.distance <= 0:
-        return "--distance must be finite and positive"
     if args.rotation and (not all(map(math.isfinite, args.rotation)) or not any(args.rotation)):
         return "--rotation must be finite and not all zero"
     return ""
@@ -233,7 +238,9 @@ def run(args) -> int:
     # pose
     with steamvr.background_client() as openvr:
         if args.show:
-            standing = _holding_to_show(openvr, args.show, args.distance, args.below, hand=args.hand)
+            distance = 0.45 if args.distance is None else args.distance
+            below = 0.10 if args.below is None else args.below
+            standing = _holding_to_show(openvr, args.show, distance, below, hand=args.hand)
             if standing is None:
                 return output.FAILED
             position = [round(standing[r][3], 4) for r in range(3)]

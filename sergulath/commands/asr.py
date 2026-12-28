@@ -41,30 +41,31 @@ def add_arguments(parser) -> None:
     output.add_format(serve)
 
 
-def run(args) -> int:
+def input_refusal(args) -> str:
     if not 0 <= args.port <= 65535:
-        output.note("--port must be between 0 and 65535")
-        return output.USAGE
+        return "--port must be between 0 and 65535"
     if not math.isfinite(args.every) or args.every < 0:
-        output.note("--every must be finite and non-negative")
-        return output.USAGE
+        return "--every must be finite and non-negative"
     if not args.model.strip():
-        output.note("--model must not be empty")
-        return output.USAGE
+        return "--model must not be empty"
     if any(not text.strip() for text in (args.text or ())):
-        output.note("--text must not be empty")
-        return output.USAGE
+        return "--text must not be empty"
     if any(not speaker.strip() for speaker in (args.speaker or ())):
-        output.note("--speaker must not be empty")
+        return "--speaker must not be empty"
+    if not math.isfinite(args.duration) or args.duration < 0:
+        return "--duration must be finite and non-negative"
+    return ""
+
+
+def run(args) -> int:
+    if why := input_refusal(args):
+        output.note(why)
         return output.USAGE
     script = Script(
         texts=args.text or ["今日はいい天気ですね。", "このあと一緒にワールドを回りましょう。"],
         speakers=[] if args.no_diarization else (args.speaker or ["A", "B"]),
         every_s=args.every, model=args.model,
     )
-    if not math.isfinite(args.duration) or args.duration < 0:
-        output.note("--duration must be finite and non-negative")
-        return output.USAGE
     server = FakeSpeechServer(script, port=args.port, log=output.note)
     output.emit({"base_url": server.base_url, "model": script.model, "speakers": script.speakers},
                 f"serving {server.base_url} (model {script.model}, speakers {script.speakers or 'none'})", args.format)

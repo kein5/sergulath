@@ -36,6 +36,7 @@ from .. import output
 from ..core import host
 from ..core import suite as core
 from . import app as app_command
+from . import asr as asr_command
 from . import audio as audio_command
 from . import controller as controller_command
 from . import frame as frame_command
@@ -138,8 +139,8 @@ def _parsed_commands(parser: argparse.ArgumentParser, argv: list[str]) -> Iterat
 MISSING_PROFILE = "specify --profile explicitly instead of defaulting to ASTAROT"
 
 
-INPUT_CHECKS = {"app": app_command.input_refusal, "audio": audio_command.input_refusal,
-                "controller": controller_command.input_refusal,
+INPUT_CHECKS = {"app": app_command.input_refusal, "asr": asr_command.input_refusal,
+                "audio": audio_command.input_refusal, "controller": controller_command.input_refusal,
                 "frame": frame_command.input_refusal, "logs": logs_command.input_refusal,
                 "overlay": overlay_command.input_refusal, "sleep": sleep_command.input_refusal,
                 "soak": soak_command.input_refusal, "tts": tts_command.input_refusal,

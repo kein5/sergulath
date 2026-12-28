@@ -330,6 +330,23 @@ class RefusedCommandTest(unittest.TestCase):
         self.assertEqual(code, output.OK, err)
         self.assertFalse((self.root / "settings").exists())
 
+    def test_asr_options_are_checked_before_setup_without_starting_a_server(self):
+        serve = ["sergulath", "asr", "serve", "--text", "PRIVATE", "--speaker", "A"]
+        for option, value in (("--port", "65536"), ("--every", "nan"), ("--duration", "-1"),
+                              ("--model", " "), ("--text", " "), ("--speaker", "")):
+            for action in ("plan", "run"):
+                with self.subTest(option=option, action=action):
+                    code, out, err = self.suite(action, case("A", step(serve + [option, value])))
+                    self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                    self.assertNotIn("PRIVATE", err)
+                    if action == "run":
+                        self.assertIn(option, err)
+        text = case("A", step(serve + ["--port", "0", "--every", "0", "--duration", "1"]),
+                    step(serve + ["--model", ""], ", exit = [2]"))
+        code, _, err = self.suite("plan", text)
+        self.assertEqual(code, output.OK, err)
+        self.assertFalse(self.changed.exists())
+
     def test_tts_options_are_checked_before_setup_without_opening_a_wav(self):
         serve = ["sergulath", "tts", "serve"]
         for option, value in (("--port", "-1"), ("--port", "65536"), ("--wav", ""),

@@ -81,13 +81,24 @@ def _status_text(record: dict) -> str:
     text = (f"driver {'staged' if record['staged'] else 'not built'}, "
             f"{'registered' if record['registered'] else 'not registered'}, "
             f"{'loaded' if record['loaded'] else 'not loaded'} ({record['folder']})")
+    controllers = record.get("controllers", {})
     for hand in ("left", "right"):
-        c = record.get("controllers", {}).get(hand)
-        if c:
-            pressed = [name for name, down in c["buttons"].items() if down]
-            text += (f"\n  {hand}: {'connected' if c['connected'] else 'not connected'}, device {c['object_id']}, "
-                     f"at {c['position']}, pressed {pressed or 'none'}")
-    if record.get("controllers", {}).get("hold_worn"):
+        if hand not in controllers:
+            continue
+        c = controllers[hand]
+        if not isinstance(c, dict):
+            text += f"\n  {hand}: unknown"
+            continue
+        connected = c.get("connected")
+        status = "connected" if connected is True else "not connected" if connected is False else "unknown"
+        buttons = c.get("buttons")
+        pressed = "unknown"
+        if (isinstance(buttons, dict) and {"trigger", "grip", "menu", "system"} <= buttons.keys()
+                and all(isinstance(v, bool) for v in buttons.values())):
+            pressed = [name for name, down in buttons.items() if down] or "none"
+        text += (f"\n  {hand}: {status}, device {c.get('object_id', 'unknown')}, "
+                 f"at {c.get('position', 'unknown')}, pressed {pressed}")
+    if controllers.get("hold_worn") is True:
         text += "\n  headset: reported as worn (`sergulath driver worn off` ends it)"
     return text
 

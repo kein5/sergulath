@@ -89,8 +89,10 @@ Check the profile offline, then read both overlays from the running app in Steam
 
 ```sh
 sergulath profiles check --profile ./myapp.toml --for overlay-press
-sergulath overlay --profile ./myapp.toml --key MYAPP0 --key MYAPP1 --format json
+sergulath overlay --profile ./myapp.toml --key MYAPP0 --key MYAPP1 --require-all-found --format json
 ```
+
+With `--require-all-found`, a missing key gives exit 1 even if other keys were found. Hidden overlays count as found. The command still prints every record. Without this option, one match suffices.
 
 Check that both records have `found: true` and only `MYAPP0` is visible. The next step needs the virtual controller driver. Even with `--dry-run`, it connects and moves a virtual hand. It leaves the trigger alone.
 

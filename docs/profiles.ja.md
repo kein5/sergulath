@@ -90,8 +90,10 @@ button_bounds = "1.2.0"
 
 ```sh
 sergulath profiles check --profile ./myapp.toml --for overlay-press
-sergulath overlay --profile ./myapp.toml --key MYAPP0 --key MYAPP1 --format json
+sergulath overlay --profile ./myapp.toml --key MYAPP0 --key MYAPP1 --require-all-found --format json
 ```
+
+`--require-all-found` を付けると、対象が一つでも見つからない場合は全件を出力して終了コード 1 を返します。非表示でも見つかれば成功です。省略時は一つでも見つかれば成功します。
 
 両方の `found` が `true` で、`MYAPP0` だけが見えていることを確認してください。
 

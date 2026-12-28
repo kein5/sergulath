@@ -54,6 +54,8 @@ def add_arguments(parser) -> None:
     p.add_argument("--hover", type=float, default=1.5,
                    help="finite seconds to hover before pressing, 0 or more (default 1.5; the app needs to see it first)")
     p.add_argument("--dry-run", action="store_true", help="aim and report the hit, but do not press")
+    p.add_argument("--require-on-target", action="store_true",
+                   help="with --dry-run: exit 1 if the laser misses the requested spot, even if it hits the overlay")
     effect = p.add_mutually_exclusive_group()
     effect.add_argument("--expect-visible", metavar="KEY", help="require KEY to transition from hidden to visible")
     effect.add_argument("--expect-hidden", metavar="KEY", help="require KEY to transition from visible to hidden")
@@ -81,6 +83,8 @@ def _press_profile_problems(args, profile: dict) -> list[str]:
 def _press_option_problem(args) -> str:
     if any(key is not None and not key.strip() for key in (args.expect_visible, args.expect_hidden)):
         return "expected overlay key must not be blank"
+    if args.require_on_target and not args.dry_run:
+        return "--require-on-target requires --dry-run"
     if args.dry_run and (args.expect_visible or args.expect_hidden):
         return "a dry run cannot verify a visibility change"
     if not args.overlay.strip():
@@ -136,12 +140,15 @@ def _press(args) -> int:
     else:
         hit = (f"SteamVR's test hits uv {result.hit_uv} at {result.hit_distance_m} m" if result.hit
                else "SteamVR's test does not hit the overlay")
+        if args.require_on_target and result.hit and not result.on_target:
+            hit += " outside the requested spot"
         text = (f"{args.overlay} at ({u}, {v}) -> {result.target_m}; {args.hand} controller at {result.controller_m}; "
                 f"{hit}; {'pressed' if result.pressed else 'not pressed (dry run)'}")
     output.emit(record, text, args.format)
     if result.error:
         return output.FAILED
-    return output.OK if result.hit else output.NOT_MET
+    matched = result.on_target if args.require_on_target else result.hit
+    return output.OK if matched else output.NOT_MET
 
 
 def _bgra_keys(args, profile: dict, keys: list[str]) -> set[str]:

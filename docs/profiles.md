@@ -100,6 +100,8 @@ sergulath overlay press --profile ./myapp.toml --overlay MYAPP0 --button confirm
 
 A `hit` on the overlay can miss the button. Check `on_target` in the JSON output. It uses the unrounded coordinates and the same bounds as the trigger check. During a dry run, exit 0 still means the laser hit the overlay, even if `on_target` is false.
 
+Add `--require-on-target` to the dry run above to get exit 1 when the laser misses the requested spot. Without `--dry-run`, this option gives exit 2 before the controller moves.
+
 The following command pulls the trigger. Run it only where you intend to operate the app.
 
 ```sh

@@ -539,6 +539,7 @@ class RefusedCommandTest(unittest.TestCase):
                 (["--hover", "-1"], "--hover"),
                 (["--hover", "inf"], "--hover"),
                 (["--expect-hidden", " "], "blank"),
+                (["--require-on-target"], "--dry-run"),
                 (["--dry-run", "--expect-visible", "PRIVATE"], "dry run")):
             for action in ("plan", "run"):
                 with self.subTest(options=options, action=action):
@@ -547,7 +548,7 @@ class RefusedCommandTest(unittest.TestCase):
                     self.assertNotIn("PRIVATE", err)
                     if action == "run":
                         self.assertIn(reason, err)
-        text = case("A", step(press + ["--hover", "0", "--dry-run"]),
+        text = case("A", step(press + ["--hover", "0", "--dry-run", "--require-on-target"]),
                     step(press + ["--hold", "0"], ", exit = [2]"))
         code, _, err = self.suite("plan", text, options=("--require-profile",))
         self.assertEqual(code, output.OK, err)

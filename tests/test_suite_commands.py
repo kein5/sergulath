@@ -330,6 +330,23 @@ class RefusedCommandTest(unittest.TestCase):
         self.assertEqual(code, output.OK, err)
         self.assertFalse((self.root / "settings").exists())
 
+    def test_tts_options_are_checked_before_setup_without_opening_a_wav(self):
+        serve = ["sergulath", "tts", "serve"]
+        for option, value in (("--port", "-1"), ("--port", "65536"), ("--wav", ""),
+                              ("--seconds", "301"), ("--seconds", "nan"), ("--duration", "inf")):
+            for action in ("plan", "run"):
+                with self.subTest(option=option, value=value, action=action):
+                    code, out, err = self.suite(action, case("A", step(serve + [option, value])))
+                    self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                    if action == "run":
+                        self.assertIn(option, err)
+        text = case("A", step(serve + ["--wav", "future.wav", "--seconds", "301"]),
+                    step(serve + ["--port", "0", "--seconds", "300", "--duration", "1"]),
+                    step(serve + ["--port", "-1"], ", exit = [2]"))
+        code, _, err = self.suite("plan", text)
+        self.assertEqual(code, output.OK, err)
+        self.assertFalse(self.changed.exists())
+
     def test_sleep_trial_needs_a_setting_before_setup(self):
         trial = ["sergulath", "sleep", "run", "--duration", "1", "--restart"]
         for action in ("plan", "run"):

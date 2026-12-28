@@ -101,7 +101,7 @@ sergulath overlay --profile ./myapp.toml --key MYAPP0 --key MYAPP1 --format json
 sergulath overlay press --profile ./myapp.toml --overlay MYAPP0 --button confirm --dry-run --format json
 ```
 
-`hit` が `true` でもボタンに当たったとは限りません。`hit_uv` が測定した矩形の内側にあるかを確認してください。
+`hit` が `true` でもボタンに当たったとは限りません。JSON の `on_target` は丸める前の座標を使い、引き金を引くときと同じ範囲で判定します。`--dry-run` ではオーバーレイに当たれば `on_target` が `false` でも終了コードは 0 です。
 
 次のコマンドを実行すると、アプリにトリガー入力を送ります。操作してよい環境でだけ実行してください。
 

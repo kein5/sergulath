@@ -79,6 +79,18 @@ class PressTest(unittest.TestCase):
                     self.assertFalse(result.pressed)
                     self.driver.click.assert_not_called()
 
+    def test_on_target_uses_unrounded_coordinates_even_in_a_dry_run(self):
+        for dry_run in (True, False):
+            for u, expected in ((0.25, True), (0.25001, False)):
+                with self.subTest(dry_run=dry_run, u=u):
+                    self.overlay.computeOverlayIntersection.return_value = True, SimpleNamespace(
+                        vUVs=SimpleNamespace(v=[u, 0.5]), fDistance=0.1)
+                    result = press.press(self.vr, "key", 0.4, 0.5, bounds=(0.3, 0.4, 0.5, 0.6), dry_run=dry_run)
+                    self.assertTrue(result.hit)
+                    self.assertEqual(result.hit_uv, [0.5, 0.5])
+                    self.assertIs(result.to_dict()["on_target"], expected)
+                    self.assertEqual(result.pressed, expected and not dry_run)
+
     def test_cropped_inverted_bounds_and_left_hand_click(self):
         result = press.press(self.vr, "key", 0, 1, hand="left")
         self.assertEqual(result.target_m, [-1, -0.5, 0])

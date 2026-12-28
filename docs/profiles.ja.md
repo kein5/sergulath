@@ -142,13 +142,17 @@ sergulath suite run --cases ./myapp-suite.toml --require-profile
 
 ## SteamVR を使わずに記録を検証する
 
-リポジトリのルートで次のコマンドを実行します。2 件とも `examples/myapp-watch.jsonl` の合成データを使います。
+リポジトリのルートで次のコマンドを実行します。3 件とも `examples/myapp-watch.jsonl` の合成データを使います。
 
 ```sh
 sergulath suite run --cases examples/myapp-watch-suite.toml
 ```
 
-この例では 2 件とも成功します。W-01 は連続する標本で非表示から表示に変わったかを調べます。W-02 は最後の標本で表示されていたかを調べます。記録のコピーで最後の `visible` だけを `false` にすると、W-02 だけが失敗します。自分の `watch --format json` の記録を使うには、ケースファイルをコピーして両方の `--input` と `--overlay-key` を書き換えます。変化の原因は判定できません。
+この例では 3 件とも成功します。W-01 は連続する標本で非表示から表示に変わったかを調べます。W-02 は最後の標本で表示されていたかを調べます。W-03 は表示状態にかかわらず毎回対象が見つかったかを調べます。
+
+記録のコピーで最後の `visible` だけを `false` にすると、W-02 だけが失敗します。別のコピーで最後の `sample` だけを 2 から 3 に変えると、標本 2 が抜けるため W-03 だけが失敗します。
+
+自分の `watch --format json` の記録を使うには、ケースファイルをコピーして各ケースの `--input` と `--overlay-key` を書き換えます。変化の原因は判定できません。
 
 ## 最小のプロファイル
 

@@ -1,5 +1,5 @@
-# Run from the repository root. The input is synthetic. Neither case connects to SteamVR.
-# Replace both --input paths and both --overlay-key values to check your own recording.
+# Run from the repository root. The input is synthetic. No case connects to SteamVR.
+# Replace all --input paths and --overlay-key values to check your own recording.
 [suite]
 name = "myapp-watch"
 
@@ -17,4 +17,12 @@ group = "overlay"
 title = "The main overlay was visible in the final sample"
 steps = [
     { run = ["sergulath", "watch", "summary", "--input", "examples/myapp-watch.jsonl", "--overlay-key", "MYAPP0", "--require-final", "visible"] },
+]
+
+[[case]]
+id = "W-03"
+group = "overlay"
+title = "The main overlay was found at every sample"
+steps = [
+    { run = ["sergulath", "watch", "summary", "--input", "examples/myapp-watch.jsonl", "--overlay-key", "MYAPP0", "--require-all", "found"] },
 ]

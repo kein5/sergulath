@@ -135,13 +135,17 @@ For the format, see [The case file](checks/e2e-suite.md#the-case-file). `suites/
 
 ## Check a recording without SteamVR
 
-Run this from the repository root. The two cases use synthetic data in `examples/myapp-watch.jsonl`.
+Run this from the repository root. The three cases use synthetic data in `examples/myapp-watch.jsonl`.
 
 ```sh
 sergulath suite run --cases examples/myapp-watch-suite.toml
 ```
 
-Both cases should pass. W-01 checks for a switch from hidden to visible between consecutive samples. W-02 checks visibility in the final sample. Change the last `visible` value to `false` in a copy and only W-02 should fail. To use your own `watch --format json` recording, replace both `--input` paths and both `--overlay-key` values in a copy of the suite. Neither check establishes what caused the change.
+All three cases should pass. W-01 checks for a switch from hidden to visible between consecutive samples. W-02 checks visibility in the final sample. W-03 checks that OpenVR found the overlay at every sample, even when hidden.
+
+Change the last `visible` value to `false` in a copy and only W-02 should fail. In a fresh copy, change only the last `sample` from 2 to 3. Only W-03 should fail because sample 2 is missing.
+
+To use your own `watch --format json` recording, replace `--input` and `--overlay-key` in each case in a copy of the suite. None of these checks establishes what caused the change.
 
 ## The smallest profile
 

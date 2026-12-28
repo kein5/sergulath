@@ -331,7 +331,7 @@ class ViewScreenshotTest(unittest.TestCase):
 
     def test_windows_reserved_device_names_are_refused_before_connecting(self):
         with tempfile.TemporaryDirectory() as root:
-            for name in ("CON", "con", "NUL.", "aux .shot", "COM1.", "LPT9."):
+            for name in ("CON", "con", "NUL.", "aux .shot", "COM1.", "LPT9.", "com¹", "LPT².shot", "COM³"):
                 with self.subTest(name=name), \
                         mock.patch.object(steamvr, "background_client") as client, \
                         mock.patch.object(screenshots, "take_stereo") as take:
@@ -340,7 +340,7 @@ class ViewScreenshotTest(unittest.TestCase):
                     self.assertIn("--name", err)
                     client.assert_not_called()
                     take.assert_not_called()
-        for allowed in ("console", "null_shot", "COM10"):
+        for allowed in ("console", "null_shot", "COM10", "COM¹0"):
             with self.subTest(allowed=allowed):
                 self.assertTrue(view._valid_screenshot_name(allowed))
 

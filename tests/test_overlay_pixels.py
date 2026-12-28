@@ -301,6 +301,7 @@ class SaveVerdictTest(unittest.TestCase):
                             (["CON", "nul", "AUX.overlay", "com1", "LPT9.1", "con .test"],
                              ["%41UX.overlay", "%43ON", "%4CPT9.1", "%63om1", "%63on .test", "%6Eul"]),
                             (["CON", "%43ON"], ["%2543ON", "%43ON"]),
+                            (["COM¹", "LPT².panel", "com³"], ["%43OM¹", "%4CPT².panel", "%63om³"]),
                             (["CONSOLE", "COM10", "CON foo"], ["COM10", "CON foo", "CONSOLE"]),
                             (["a\x7fb"], ["a%7Fb"])):
             with self.subTest(keys=keys):

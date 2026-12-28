@@ -24,7 +24,7 @@ def encode_rgba(width: int, height: int, rgba: bytes) -> bytes:
 
 
 _UNSAFE_NAME_CHAR = re.compile(r'[%<>:"/\\|?*\x00-\x1f\x7f]')
-_WINDOWS_RESERVED = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]) *(?:\.|$)", re.ASCII | re.IGNORECASE)
+_WINDOWS_RESERVED = re.compile(r"^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)", re.ASCII | re.IGNORECASE)
 
 
 def file_name(key: str) -> str:

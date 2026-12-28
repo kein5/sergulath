@@ -43,6 +43,18 @@ class RefusedCommandTest(unittest.TestCase):
         self.assertRegex(second, r"bad case file: case C, step 1: .*invalid choice: 'overlai'")
         self.assertEqual(more, [])
 
+    def test_watch_summary_checks_the_key_before_setup_without_opening_the_recording(self):
+        argv = ["sergulath", "watch", "summary", "--input", "future.jsonl", "--overlay-key"]
+        blank = argv + [" "]
+        for action in ("plan", "run"):
+            code, out, err = self.suite(action, case("A", step(blank)))
+            self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+            if action == "run":
+                self.assertIn("--overlay-key", err)
+        text = case("A", step(argv + ["panel"]), step(blank, ", exit = [2]"))
+        code, _, err = self.suite("plan", text)
+        self.assertEqual(code, output.OK, err)
+
     def test_setup_teardown_and_reset_are_looked_at_too(self):
         typo = json.dumps([["sergulath", "profiles"], TYPO])
         head = f"teardown = {typo}\nreset = {typo}\n[phase.quiet]\nsetup = {typo}\nteardown = {typo}\n[phase.unused]\nsetup = {typo}"

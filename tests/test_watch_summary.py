@@ -51,7 +51,12 @@ class WatchSummaryTest(unittest.TestCase):
                 code, out, err = _run(self.args + ["--overlay-key", "K"])
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("line 2", err)
-        self.assertEqual(_run(self.args + ["--overlay-key", " "])[0], output.USAGE)
+
+    def test_blank_overlay_key_is_a_parser_error(self):
+        for key in ("", " ", "\t"):
+            with self.subTest(key=key), self.assertRaises(SystemExit) as error:
+                _run(self.args + ["--overlay-key", key])
+            self.assertEqual(error.exception.code, output.USAGE)
 
     def test_all_valid_poses_succeed_without_invalid_runs(self):
         self.record(_hmd(0, valid=True), _hmd(1, valid=True))

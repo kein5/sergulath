@@ -64,6 +64,16 @@ class AppProfileFieldsTest(unittest.TestCase):
         self.assertEqual(code, output.OK, err)
         self.assertEqual(json.loads(out)["process"], "myapp.exe")
 
+    def test_status_lists_each_process_once_across_equivalent_names(self):
+        profile = '[app]\nprocess = "MyApp"\nlegacy_process = ["myapp.exe", "Old.exe", "OLD"]\n'
+        processes = [("old.exe", 9), ("myapp.exe", 7), ("myapp.exe", 8)]
+        for table, name, pids in ((processes, "MyApp", [7, 8, 9]), (processes[:1], "Old.exe", [9])):
+            with self.subTest(name=name), mock.patch.object(host, "process_table", return_value=table):
+                code, out, err = self.run_with(profile, ["app", "status", "--format", "json"])
+                self.assertEqual(code, output.OK, err)
+                status = json.loads(out)
+                self.assertEqual((status["process"], status["pids"]), (name, pids))
+
     def test_process_check_needs_no_executable_or_process_lookup(self):
         command = ["profiles", "check", "--for", "app-process", "--profile", str(self.profile)]
         with mock.patch.dict(os.environ), mock.patch.object(host, "process_table") as lookup:

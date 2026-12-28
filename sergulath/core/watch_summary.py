@@ -61,6 +61,8 @@ def _row(line: str) -> dict:
     if row["source"] == "frame" and "key" in row and "error" in row:
         if type(row["error"]) is not int or row["error"] == 0:
             raise ValueError("expected a nonzero integer Frame overlay error")
+        if row.get("found") is True or row.get("visible") is True:
+            raise ValueError("a failed Frame lookup cannot report a found or visible overlay")
     # Run endpoints are printed verbatim on the terminal.
     if not when.isprintable():
         raise ValueError("non-printable character in sample time")
@@ -93,8 +95,8 @@ def _row(line: str) -> dict:
     if row["source"] == "overlay":
         if "found" in row and not isinstance(row["found"], bool):
             raise ValueError("expected boolean overlay found")
-        if row.get("found") is False and row.get("visible"):
-            raise ValueError("an overlay that was not found cannot be visible")
+    if row["source"] in ("overlay", "frame") and "key" in row and row.get("found") is False and row.get("visible"):
+        raise ValueError("an overlay that was not found cannot be visible")
     return row
 
 

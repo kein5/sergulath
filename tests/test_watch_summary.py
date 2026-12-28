@@ -335,6 +335,20 @@ class WatchSummaryTest(unittest.TestCase):
                 self.assertEqual((code, out), (output.USAGE, ""))
                 self.assertIn("line 2", err)
 
+    def test_contradictory_frame_lookups_invalidate_both_summaries(self):
+        for fields in (dict(found=False, visible=True), dict(found=True, error=10), dict(visible=True, error=10)):
+            self.record(_hmd(0), _row(1, "frame", key="screen", **fields))
+            for options in ([], ["--overlay-key", "K"]):
+                with self.subTest(fields=fields, options=options):
+                    code, out, err = _run(self.args + options)
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("line 2", err)
+
+    def test_frame_image_error_does_not_contradict_a_successful_lookup(self):
+        self.record(_hmd(0), _row(0, "frame", key="screen", found=True, visible=True, image_error=22),
+                    _row(0, "frame", key="other", found=False, error=10))
+        self.assertEqual(_run(self.args)[0], output.OK)
+
     def test_zero_init_error_is_not_a_frame_failure(self):
         self.record(_hmd(0), _row(1, "frame", init_error=0))
         code, out, err = _run(self.args)

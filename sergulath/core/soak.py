@@ -40,6 +40,10 @@ class ProcessMemory:
     created: str = ""  # see lock.created
 
 
+def format_alpha(alpha: float | None, digits: int) -> str:
+    return "invalid" if alpha is None else f"{alpha:.{digits}f}"
+
+
 @dataclass
 class SoakSample:
     time: str
@@ -65,7 +69,7 @@ class SoakSample:
         ov = ""
         if self.overlays is not None:
             ov = "; ".join(
-                f"{o['key']}:found={o['found']},visible={o['visible']},alpha={o['alpha']:.2f}"
+                f"{o['key']}:found={o['found']},visible={o['visible']},alpha={format_alpha(o['alpha'], 2)}"
                 for o in self.overlays
             )
         return [
@@ -301,11 +305,14 @@ def sample_overlays(openvr, keys: list[str], min_alpha: float = 0.0) -> tuple[li
             return "not found"
         if not s.visible:
             return "hidden"
+        if not 0 <= s.alpha <= 1:
+            return "invalid alpha"
         return "below --min-alpha" if s.alpha < least else ""
 
     states = overlay_core.capture(openvr, keys, read_pixels=False, read_placement=False)
     records = [
-        {"key": s.key, "found": s.found, "visible": s.visible, "alpha": round(s.alpha, 3), "error": s.error,
+        {"key": s.key, "found": s.found, "visible": s.visible,
+         "alpha": round(s.alpha, 3) if 0 <= s.alpha <= 1 else None, "error": s.error,
          "problem": problem(s)}
         for s in states
     ]

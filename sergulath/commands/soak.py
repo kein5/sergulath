@@ -63,7 +63,7 @@ def _format_sample(sample: soak_core.SoakSample) -> str:
         f"(main {sample.main_private_mb:.1f} MiB) ws={sample.tree_working_set_mb:.1f} MiB"
     )
     if sample.overlays is not None:
-        line += "; " + ", ".join(f"{o['key']}:{o['problem'] or 'ok'}(a={o['alpha']:.3f})" for o in sample.overlays)
+        line += "; " + ", ".join(f"{o['key']}:{o['problem'] or 'ok'}(a={soak_core.format_alpha(o['alpha'], 3)})" for o in sample.overlays)
     return line
 
 

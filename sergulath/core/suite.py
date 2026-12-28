@@ -291,7 +291,21 @@ def lookup(record: dict, key: str):
 
 
 def equal(a, b) -> bool:
-    return isinstance(a, bool) == isinstance(b, bool) and a == b
+    """Keep booleans distinct from numbers even inside JSON arrays and objects."""
+    pending = [(a, b)]
+    while pending:
+        left, right = pending.pop()
+        if isinstance(left, list) and isinstance(right, list):
+            if len(left) != len(right):
+                return False
+            pending.extend(zip(left, right))
+        elif isinstance(left, dict) and isinstance(right, dict):
+            if left.keys() != right.keys():
+                return False
+            pending.extend((left[k], right[k]) for k in left)
+        elif isinstance(left, bool) != isinstance(right, bool) or left != right:
+            return False
+    return True
 
 
 def _ordered(compare):

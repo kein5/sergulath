@@ -431,6 +431,18 @@ steps = [{{run = ["", "arg"]}}]
 
 
 class MatchTest(unittest.TestCase):
+    def test_json_equality_distinguishes_nested_booleans_from_numbers(self):
+        out = '{"items": [{"on": true, "count": 0}]}'
+        for other in ([{"on": 1, "count": 0}], [{"on": True, "count": False}],
+                      [{"on": True, "total": 0}], [], [{"on": True, "count": 0}, {}]):
+            with self.subTest(other=other):
+                self.assertFalse(suite.json_matches(out, {"items": other}))
+                self.assertFalse(suite.json_matches(out, {"items": {"eq": other}}))
+                self.assertTrue(suite.json_matches(out, {"items": {"ne": other}}))
+        same = [{"count": 0.0, "on": True}]
+        self.assertTrue(suite.json_matches(out, {"items": same}))
+        self.assertFalse(suite.json_matches(out, {"items": {"ne": same}}))
+
     def test_present_only_takes_booleans(self):
         out = json.dumps({"found": 1})
         self.assertTrue(suite.json_matches(out, {"found": {"present": True}}))

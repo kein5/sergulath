@@ -151,6 +151,15 @@ class OverlayPixelsTest(unittest.TestCase):
         self.assertIn("code=24", states[1].error)
         self.assertIn("exceeds limit", states[2].error)
 
+    def test_read_returns_only_current_pixels_even_when_the_buffer_is_reused(self):
+        fake = FakeOverlay({"a": AMBER_RGBA, "b": AMBER_BGRA})
+        buf = (overlay.ctypes.c_uint8 * 8)(*([255] * 8))
+        first = overlay._read_image_data(SimpleNamespace(), fake, "a", buf)
+        second = overlay._read_image_data(SimpleNamespace(), fake, "b", buf)
+        self.assertEqual(first, (1, 1, AMBER_RGBA))
+        self.assertEqual(second, (1, 1, AMBER_BGRA))
+        self.assertIsInstance(first[2], bytes)
+
     def test_zero_dimensions_skip_the_second_read(self):
         fake = FakeOverlay({})
         fake.function_table = SimpleNamespace(getOverlayImageData=lambda *args: 22)

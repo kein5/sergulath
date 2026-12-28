@@ -33,20 +33,17 @@ class PressResult:
         return asdict(self)
 
 
-def _to_overlay_uv(overlay, handle, raw_u: float, raw_v: float) -> list[float]:
+def _to_overlay_uv(overlay, handle, raw_u: float, raw_v: float) -> list[float] | None:
     """Convert OpenVR's full-texture bottom-left vUVs to overlay-local top-left (u, v)."""
-    u_min, v_min, u_max, v_max = 0.0, 0.0, 1.0, 1.0
     try:
         b = overlay.getOverlayTextureBounds(handle)
-        du = float(b.uMax) - float(b.uMin)
-        dv = float(b.vMax) - float(b.vMin)
-        if math.isfinite(du) and math.isfinite(dv) and du != 0.0 and dv != 0.0:
-            u_min, v_min, u_max, v_max = float(b.uMin), float(b.vMin), float(b.uMax), float(b.vMax)
-    except Exception:  # noqa: BLE001 - fall back to uncropped bounds when unavailable
-        pass
-    u = (float(raw_u) - u_min) / (u_max - u_min)
-    v = ((1.0 - float(raw_v)) - v_min) / (v_max - v_min)
-    return [u, v]
+        u_min, v_min = float(b.uMin), float(b.vMin)
+        du, dv = float(b.uMax) - u_min, float(b.vMax) - v_min
+    except Exception:  # noqa: BLE001 - unknown crop cannot confirm a hit
+        return None
+    if not math.isfinite(du) or not math.isfinite(dv) or du == 0 or dv == 0:
+        return None
+    return [(float(raw_u) - u_min) / du, (1.0 - float(raw_v) - v_min) / dv]
 
 
 def intersect(openvr, overlay, handle, ray: placement.Matrix):
@@ -61,6 +58,8 @@ def intersect(openvr, overlay, handle, ray: placement.Matrix):
     if not ok:
         return None
     uv = _to_overlay_uv(overlay, handle, results.vUVs.v[0], results.vUVs.v[1])
+    if uv is None:
+        return None
     distance = float(results.fDistance)
     if not math.isfinite(distance) or distance < 0 or not all(map(math.isfinite, uv)):
         return None

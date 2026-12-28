@@ -238,6 +238,8 @@ SERGULATH の機能はすべて `sergulath` のサブコマンドとして提供
 
 `driver/` にある仮想コントローラーのドライバーは Rust で書いた SteamVR のドライバーです。Windows では DLL、Linux では共有ライブラリーとして動きます。
 
+`sergulath driver status` は登録済みなら SteamVR がドライバーを読み込む前でも終了コード 0 を返します。操作前には `sergulath driver status --require-loaded` で応答も確認できます。未登録の場合や状態の問い合わせに応答がない場合は終了コード 1 を返します。どちらも SteamVR を起動しません。
+
 ドライバーは UDP の `connect` 命令を受けると SteamVR に左右のコントローラーを追加します。SERGULATH は 127.0.0.1 の UDP でコントローラーを動かしてボタンを押します。`controller connect` のほかに `overlay press`（`--dry-run` を含む）や `controller dashboard close` もこの命令を送ることがあります。
 
 `sergulath driver` はクローンしたリポジトリのフォルダーで実行してください。ドライバーのソースはそこにあり、ビルドしたドライバーもそこに置かれます。

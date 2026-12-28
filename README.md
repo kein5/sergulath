@@ -236,6 +236,8 @@ SERGULATH sets three more variables for its helpers. Leave these to SERGULATH. T
 
 The virtual controller driver (`driver/`) is a SteamVR driver written in Rust. It runs as a DLL on Windows and a shared library on Linux. It gives SteamVR a left and a right controller. SERGULATH moves the controllers and presses their buttons over UDP on 127.0.0.1.
 
+`sergulath driver status` exits 0 if the driver is registered, even before SteamVR loads it. Use `sergulath driver status --require-loaded` before sending input. It exits 1 if the driver is unregistered or does not answer the state request. Neither check starts SteamVR.
+
 The driver adds a device when it receives a UDP `connect` command. In addition to `controller connect`, both `overlay press` (even with `--dry-run`) and `controller dashboard close` can send this command.
 
 Run `sergulath driver` in the folder of the cloned repository. The driver's sources are there, and the built driver goes there too.

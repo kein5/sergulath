@@ -373,6 +373,20 @@ class StartFailureHintTest(unittest.TestCase):
 
 
 class CommandsTest(unittest.TestCase):
+    def test_require_loaded_checks_both_registration_and_state_reply(self):
+        for registered, loaded in itertools.product((False, True), repeat=2):
+            failure = None if loaded else driver.DriverNotLoaded("no reply")
+            with self.subTest(registered=registered, loaded=loaded), \
+                    mock.patch.object(driver, "is_registered", return_value=registered), \
+                    mock.patch.object(driver, "state", return_value={"version": "0.2.0"}, side_effect=failure):
+                args = ["driver", "status", "--format", "json"]
+                default, out, err = _run(args)
+                self.assertEqual(default, output.OK if registered else output.NOT_MET, err)
+                strict, report, err = _run([*args, "--require-loaded"])
+                self.assertEqual(strict, output.OK if registered and loaded else output.NOT_MET, err)
+                self.assertEqual(json.loads(report), json.loads(out))
+                self.assertEqual(json.loads(report)["loaded"], loaded)
+
     def test_driver_status_without_steamvr_says_not_loaded(self):
         with mock.patch.object(driver, "is_registered", lambda *a: False), \
                 mock.patch.object(driver, "state", side_effect=driver.DriverNotLoaded("no")):

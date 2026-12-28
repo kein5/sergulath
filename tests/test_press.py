@@ -32,6 +32,25 @@ class PressTest(unittest.TestCase):
         hit = SimpleNamespace(vUVs=SimpleNamespace(v=[0.001728, 0.995]), fDistance=0.123456)
         self.overlay.computeOverlayIntersection.return_value = True, hit
 
+    def test_invalid_geometry_stops_before_connecting_or_moving_the_controller(self):
+        for dry_run in (False, True):
+            for width in (0, -1, float("nan"), float("inf")):
+                with self.subTest(width=width, dry_run=dry_run):
+                    self.overlay.getOverlayWidthInMeters.return_value = width
+                    result = press.press(self.vr, "key", 0, 1, dry_run=dry_run)
+                    self.assertIn("dimensions", result.error)
+                    self.assertIsNone(result.target_m)
+            self.overlay.getOverlayWidthInMeters.return_value = 2
+            self.world.return_value = [row[:] for row in aim.IDENTITY]
+            self.world.return_value[0][3] = float("nan")
+            result = press.press(self.vr, "key", 0, 1, dry_run=dry_run)
+            self.assertIn("pose", result.error)
+            self.assertIsNone(result.target_m)
+            self.world.return_value = aim.IDENTITY
+        self.driver.send.assert_not_called()
+        self.driver.set_pose.assert_not_called()
+        self.driver.click.assert_not_called()
+
     def test_invalid_intersections_never_count_as_hits_or_trigger_a_click(self):
         valid = self.overlay.computeOverlayIntersection.return_value
         for u, v, distance in ((0, 1, -0.1), (0, 1, float("inf")), (0, 1, float("nan")),

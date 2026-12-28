@@ -106,9 +106,15 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
         result.error = "the overlay has no pose now (it follows a device that is not tracked?)"
         return result
     width, height = headset_view.overlay_size(openvr, overlay, handle)
+    if not all(math.isfinite(size) and size > 0 for size in (width, height)):
+        result.error = "invalid overlay dimensions"
+        return result
     target = aim.point_on(world, width, height, u, v)
     ray = aim.ray_at(world, target, distance_m)
     body = aim.body_for_ray(ray, pitch_up_deg)
+    if not all(math.isfinite(value) for row in body for value in row):
+        result.error = "invalid controller pose for the overlay"
+        return result
     result.target_m = [round(c, 4) for c in target]
     driver.send(f"connect {hand}")
     driver.set_pose(openvr, hand, body)

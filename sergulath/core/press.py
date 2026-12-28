@@ -120,12 +120,17 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
     driver.set_pose(openvr, hand, body)
     time.sleep(settle_s)
 
-    def panel_visible():
-        visible = bool(overlay.isOverlayVisible(panel))
-        # An invalid handle can also report false. Require the same live overlay.
-        if overlay.findOverlay(effect) != panel:
-            raise RuntimeError(f"{effect} was replaced during the press")
-        return visible
+    def panel_visible() -> bool | None:
+        try:
+            visible = bool(overlay.isOverlayVisible(panel))
+            # An invalid handle can also report false. Require the same live overlay.
+            if overlay.findOverlay(effect) == panel:
+                return visible
+        except openvr.error_code.OverlayError as error:
+            result.error = f"cannot verify expected overlay {effect!r}: {error}"
+            return None
+        result.error = f"expected overlay {effect!r} was replaced during the press"
+        return None
 
     want = expect_visible is not None
     index = None
@@ -167,6 +172,8 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
                 return result
             if effect:
                 result.before_visible = panel_visible()
+                if result.before_visible is None:
+                    return result
                 if result.before_visible == want:
                     result.error = f"{effect} already in expected state before press"
                     return result
@@ -193,6 +200,8 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
         deadline = released + 3
         while time.monotonic() < deadline:
             result.after_visible = panel_visible()
+            if result.after_visible is None:
+                return result
             if result.after_visible == want and time.monotonic() <= deadline:
                 return result
             time.sleep(.1)

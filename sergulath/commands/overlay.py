@@ -15,6 +15,8 @@
       ([buttons.KEY]). The laser follows the profile's [laser] (ASTAROT: tilted up 12 degrees).
       Needs the virtual controller driver (`sergulath driver register --restart`). Reports the
       spot SteamVR's own intersection test hit; --dry-run aims without pressing.
+      If the expected panel disappears or is replaced, check pressed in JSON before retrying:
+      the click may already have happened even though the visibility check failed.
 """
 
 from __future__ import annotations
@@ -147,6 +149,8 @@ def _press(args) -> int:
     record = {**result.to_dict(), "button": args.button}
     if result.error:
         text = f"{args.overlay} at ({u}, {v}): {result.error}"
+        if result.pressed:
+            text += "; trigger already pressed"
     else:
         hit = (f"SteamVR's test hits uv {result.hit_uv} at {result.hit_distance_m} m" if result.hit
                else "SteamVR's test does not hit the overlay")

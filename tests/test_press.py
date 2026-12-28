@@ -189,6 +189,29 @@ class PressTest(unittest.TestCase):
                     self.assertFalse(result.pressed)
                     self.driver.click.assert_not_called()
 
+    def test_losing_the_expected_panel_before_click_stops_the_press(self):
+        self.overlay.findOverlay.side_effect = [1, 2, 1, 3]
+        result = press.press(self.vr, "key", 0, 1, expect_hidden="PANEL")
+        self.assertIn("replaced", result.error)
+        self.assertIsNone(result.before_visible)
+        self.assertFalse(result.pressed)
+        self.driver.click.assert_not_called()
+
+    def test_losing_the_panel_after_click_is_not_a_successful_hide(self):
+        self.driver.click.return_value = 0.0
+        press.time.monotonic.return_value = 0.5
+        for change in (3, LookupError("UnknownOverlay")):
+            with self.subTest(change=change):
+                self.driver.click.reset_mock()
+                self.overlay.findOverlay.side_effect = [1, 2, 1, 2, 1, 2, change]
+                self.overlay.isOverlayVisible.side_effect = [True, True, True, True, False]
+                result = press.press(self.vr, "key", 0, 1, expect_hidden="PANEL")
+                self.assertIn("PANEL", result.error)
+                self.assertTrue(result.to_dict()["pressed"])
+                self.assertTrue(result.before_visible)
+                self.assertIsNone(result.after_visible)
+                self.driver.click.assert_called_once()
+
     def test_expect_visible_succeeds_when_panel_appears_after_click(self):
         self.overlay.findOverlay.side_effect = lambda k: 1 if k == "key" else 2
         panel_states = iter([False, False, True])

@@ -443,6 +443,16 @@ class MatchTest(unittest.TestCase):
         self.assertTrue(suite.json_matches(out, {"items": same}))
         self.assertFalse(suite.json_matches(out, {"items": {"ne": same}}))
 
+    def test_array_ordering_does_not_treat_booleans_as_numbers(self):
+        out = '{"a": [[true], 2], "b": [{"x": false}, 3]}'
+        for op in ("lt", "le", "gt", "ge"):
+            with self.subTest(op=op):
+                self.assertFalse(suite.json_matches(out, {"a": {op: [[1], 2]}}))
+                self.assertFalse(suite.json_matches(out, {"a": {op: [[0], 1]}}))
+                self.assertFalse(suite.json_matches(out, {"b": {op: [{"x": 0}, 4]}}))
+        self.assertTrue(suite.json_matches(out, {"a": {"gt": [[True], 1], "le": [[True], 2.0]}}))
+        self.assertTrue(suite.json_matches(out, {"a": {"gt": [[True]], "lt": [[True], 2, 3]}}))
+
     def test_present_only_takes_booleans(self):
         out = json.dumps({"found": 1})
         self.assertTrue(suite.json_matches(out, {"found": {"present": True}}))

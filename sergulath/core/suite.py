@@ -311,7 +311,18 @@ def equal(a, b) -> bool:
 
 def _ordered(compare):
     # Python orders `true > 0`; a suite comparing a boolean with a number is a mistake, not a match.
-    return lambda a, b: isinstance(a, bool) == isinstance(b, bool) and compare(a, b)
+    def ordered(a, b):
+        while isinstance(a, list) and isinstance(b, list):
+            # Use the same equality for the common prefix as for an explicit eq check.
+            for left, right in zip(a, b):
+                if not equal(left, right):
+                    a, b = left, right
+                    break
+            else:
+                return compare(len(a), len(b))
+        return isinstance(a, bool) == isinstance(b, bool) and compare(a, b)
+
+    return ordered
 
 
 OPS = {"gt": _ordered(lambda a, b: a > b), "ge": _ordered(lambda a, b: a >= b),

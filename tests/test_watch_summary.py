@@ -217,6 +217,15 @@ class WatchSummaryTest(unittest.TestCase):
         self.assertEqual(code, output.NOT_MET)
         self.assertEqual(json.loads(out)["frame_errors"], 1)
 
+    def test_invalid_overlay_lookup_invalidates_the_whole_recording(self):
+        for found in (0, "false", None, False):
+            self.record(_hmd(0), _row(1, "overlay", key="other", found=found, visible=True))
+            for options in ([], ["--overlay-key", "K"]):
+                with self.subTest(found=found, options=options):
+                    code, out, err = _run(self.args + options)
+                    self.assertEqual((code, out), (output.USAGE, ""))
+                    self.assertIn("line 2", err)
+
     def test_invalid_frame_found_gives_no_partial_summary(self):
         for found in (0, "false", None):
             with self.subTest(found=found):

@@ -98,7 +98,7 @@ Check that both records have `found: true` and only `MYAPP0` is visible. The nex
 sergulath overlay press --profile ./myapp.toml --overlay MYAPP0 --button confirm --dry-run --format json
 ```
 
-A `hit` on the overlay can miss the button. Check that `hit_uv` falls inside the measured rectangle.
+A `hit` on the overlay can miss the button. Check `on_target` in the JSON output. It uses the unrounded coordinates and the same bounds as the trigger check. During a dry run, exit 0 still means the laser hit the overlay, even if `on_target` is false.
 
 The following command pulls the trigger. Run it only where you intend to operate the app.
 

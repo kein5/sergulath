@@ -28,6 +28,7 @@ class PressResult:
     before_visible: bool | None = None
     after_visible: bool | None = None
     error: str = ""
+    on_target: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -132,6 +133,7 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
         if delay is not None:
             time.sleep(delay)
             result.hit, result.hit_uv, result.hit_distance_m = False, None, None
+            result.on_target = False
         if not dry_run:
             state = driver.state()
             controller = state[hand]
@@ -173,11 +175,12 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
         laser = placement.multiply(seen, aim.laser_tilt(pitch_up_deg))
         hit = intersect(openvr, overlay, handle, laser)
         result.hit = hit is not None
+        result.on_target = hit is not None and left <= hit[0][0] <= right and top <= hit[0][1] <= bottom
         result.hit_uv = [round(c, 4) for c in hit[0]] if hit else None
         result.hit_distance_m = round(hit[1], 4) if hit else None
         if dry_run:
             return result
-        if not hit or not (left <= hit[0][0] <= right and top <= hit[0][1] <= bottom):
+        if not result.on_target:
             result.error = "laser missed the requested spot"
             return result
 

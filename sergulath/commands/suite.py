@@ -36,6 +36,7 @@ from .. import output
 from ..core import host
 from ..core import suite as core
 from . import app as app_command
+from . import audio as audio_command
 from . import controller as controller_command
 from . import frame as frame_command
 from . import logs as logs_command
@@ -117,25 +118,26 @@ def _operation(argv: list[str]) -> tuple[str, str | None]:
     return command.NAME, action
 
 
-def _parse_inner(parser: argparse.ArgumentParser, argv: list[str]):
-    """Parsed args of the innermost `sergulath` command after any `--`, or None."""
-    if argv[0] != "sergulath":
-        return None
-    try:
-        with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
-            args = parser.parse_args(argv[1:])
-    except SystemExit:
-        return None
-    child = getattr(args, "during", None) or getattr(args, "command", None)
-    if child and isinstance(child, list):
-        return _parse_inner(parser, child)
-    return args
+def _parsed_commands(parser: argparse.ArgumentParser, argv: list[str]) -> Iterator[argparse.Namespace]:
+    """Include each wrapper as well as the command it runs after --."""
+    while argv and argv[0] == "sergulath":
+        try:
+            with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+                args = parser.parse_args(argv[1:])
+        except SystemExit:
+            return
+        yield args
+        child = getattr(args, "during", None) or getattr(args, "command", None)
+        if not isinstance(child, list):
+            return
+        argv = child
 
 
 MISSING_PROFILE = "specify --profile explicitly instead of defaulting to ASTAROT"
 
 
-INPUT_CHECKS = {"app": app_command.input_refusal, "controller": controller_command.input_refusal,
+INPUT_CHECKS = {"app": app_command.input_refusal, "audio": audio_command.input_refusal,
+                "controller": controller_command.input_refusal,
                 "frame": frame_command.input_refusal, "logs": logs_command.input_refusal,
                 "overlay": overlay_command.input_refusal, "soak": soak_command.input_refusal,
                 "view": view_command.input_refusal, "watch": watch_command.input_refusal}
@@ -162,14 +164,12 @@ def refused(suite: core.Suite, cases: list[core.PlannedCase], *, require_profile
             if not expects_usage:
                 yield where, argv, why
             continue
-        inner = _parse_inner(parser, argv)
-        if inner is None:
-            continue
-        if getattr(inner, "profile", None) is implicit:
-            yield where, argv, MISSING_PROFILE
-        elif not expects_usage and inner.tool in INPUT_CHECKS:
-            if why := INPUT_CHECKS[inner.tool](inner):
-                yield where, argv, why
+        for args in _parsed_commands(parser, argv):
+            if getattr(args, "profile", None) is implicit:
+                yield where, argv, MISSING_PROFILE
+            elif not expects_usage and args.tool in INPUT_CHECKS:
+                if why := INPUT_CHECKS[args.tool](args):
+                    yield where, argv, why
 
 
 def _one_line(text: str) -> str:

@@ -330,6 +330,22 @@ class RefusedCommandTest(unittest.TestCase):
         self.assertEqual(code, output.OK, err)
         self.assertFalse((self.root / "settings").exists())
 
+    def test_audio_options_are_checked_before_setup_without_listening(self):
+        audio = ["sergulath", "audio", "check", "--device"]
+        for options in ([""], ["PRIVATE", "--seconds", "1e308"], ["PRIVATE", "--seconds", "0.1"],
+                        ["PRIVATE", "--threshold", "0"], ["PRIVATE", "--min-active", "-1"],
+                        ["PRIVATE", "--save", "", "--", "future-command"]):
+            for action in ("plan", "run"):
+                with self.subTest(options=options, action=action):
+                    code, out, err = self.suite(action, case("A", step(audio + options)))
+                    self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                    self.assertNotIn("PRIVATE", err)
+        text = case("A", step(["sergulath", "audio", "devices"]),
+                    step(audio + ["future", "--seconds", "0", "--", "future-command"]),
+                    step(audio + [""], ", exit = [2]"))
+        code, _, err = self.suite("plan", text)
+        self.assertEqual(code, output.OK, err)
+
     def test_frame_overlay_options_are_checked_before_setup(self):
         frame = ["sergulath", "frame"]
         for options, reason in (

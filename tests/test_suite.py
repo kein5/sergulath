@@ -1309,6 +1309,30 @@ steps = [{run = ["other", "private"]}]
 
 
 class TrimaselOverlaySuiteTest(unittest.TestCase):
+    def test_registration_steps_consume_the_overlay_commands_actual_json(self):
+        from sergulath import profiles
+        from sergulath.core import steamvr
+        from tests.test_cli import _FakeOverlay, _fake_client
+
+        labels = profiles.load_bundled("trimasel")["overlays"]
+        loaded = suite.load(Path("suites/trimasel-overlays.toml"))
+        self.assertCountEqual([case.steps[0].json["key"] for case in loaded.cases], labels)
+        registered = {key: (False, 1.0, 0.5) for key in labels}
+        del registered["trimasel.keyboard"]
+        with mock.patch.object(steamvr, "background_client", _fake_client), \
+                mock.patch.object(_FakeOverlay, "shown", registered):
+            for case in loaded.cases:
+                step, = case.steps
+                key = step.json["key"]
+                with self.subTest(key=key):
+                    code, out, err = _run(step.run[1:])
+                    self.assertEqual(code, output.OK if key in registered else output.NOT_MET, err)
+                    row = json.loads(out)
+                    self.assertEqual((row["key"], row["label"], row["visible"]), (key, labels[key], False))
+                    done = subprocess.CompletedProcess(step.run, code, out, err)
+                    with mock.patch.object(host, "run_within", return_value=done):
+                        self.assertEqual(suite.run_step(step).ok, key in registered)
+
     def test_registration_is_read_only_and_independent_of_visibility(self):
         path = Path("suites/trimasel-overlays.toml")
         code, out, err = _run(["suite", "plan", "--cases", str(path), "--require-profile", "--format", "json"])

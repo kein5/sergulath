@@ -138,6 +138,17 @@ class WatchSummaryTest(unittest.TestCase):
                     self.assertEqual(_run(args + ["--require-all", state]), (expected, summary, ""))
         self.assertEqual(_run(self.args + ["--require-all", "hidden"])[0], output.USAGE)
 
+    def test_require_all_found_allows_visibility_changes_but_no_gaps_or_failed_lookups(self):
+        args = self.args + ["--overlay-key", "K", "--require-all", "found"]
+        first = _row(0, "overlay", key="K", found=True, visible=False)
+        last = _row(1, "overlay", key="K", found=True, visible=True)
+        for rows, expected in (((last, first), output.OK), ((last,), output.NOT_MET),
+                               ((first, dict(last, found=False, visible=False)), output.NOT_MET),
+                               ((), output.NOT_MET)):
+            with self.subTest(rows=rows):
+                self.record(*rows)
+                self.assertEqual(_run(args)[0], expected)
+
     def test_final_state_uses_the_last_sample_even_when_the_overlay_is_missing(self):
         args = self.args + ["--overlay-key", "K", "--format", "json", "--require-final"]
         first = _row(0, "overlay", key="K", found=True, visible=True)
@@ -146,6 +157,9 @@ class WatchSummaryTest(unittest.TestCase):
                             ("not_found", _row(2, "overlay", key="K", found=False, visible=False)),
                             ("missing", _hmd(2))):
             self.record(last, first)
+            code, out, _ = _run(args + ["found"])
+            self.assertEqual(code, output.OK if state in ("visible", "hidden") else output.NOT_MET)
+            self.assertEqual(json.loads(out)["final_state"], state)
             for wanted in ("visible", "hidden"):
                 with self.subTest(state=state, wanted=wanted):
                     code, out, err = _run(args + [wanted])

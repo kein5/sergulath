@@ -125,15 +125,24 @@ SteamVR にヘッドセットもコントローラーもない回も、`watch` �
 
 `--format json` では区間ごとに `invalid_pose` を 1 行ずつ出力します。終了コードが 1 の場合も、最後に `summary` を 1 行出力します。このとき `hmd_samples` は 0 ですが、`missing_hmd` や `frame_errors` が 1 以上になることがあります。終了コードは 0 が集計完了、1 が HMD 標本なし、2 が不正形式（途中で切れた JSON 行を含む）、4 がファイル障害です。
 
-保存済みの記録から OpenVR のオーバーレイを 1 つ調べるには、キーを正確に指定します。次の例では `watch --profile trimasel --format json` で保存した JSON Lines を読みます。
+Windows で SteamVR と TRIMASEL を起動します。`records` フォルダーがなければ作成してください。`>` は既存のファイルを上書きするので、両方のコマンドに同じ未使用のファイル名を指定します。
+
+最初のコマンドでキーボードを 1 秒間隔で 3 回観測します。次のコマンドでその記録をオフラインで集計します。別のアプリを調べる場合はプロファイルを替え、両方のコマンドで同じキーを指定します。
 
 ```sh
-sergulath watch summary --input records/watch.jsonl --overlay-key trimasel.keyboard --format json
+sergulath watch --profile trimasel --overlay trimasel.keyboard --count 3 --interval 1 --format json > records/keyboard.jsonl
+sergulath watch summary --input records/keyboard.jsonl --overlay-key trimasel.keyboard --format json
 ```
 
 出力は `overlay_summary` の 1 行です。`samples` は指定したキーの標本番号を重複なく数えた値です。内訳は表示中の `visible`、登録済みで非表示の `hidden`、見つからなかった `not_found` です。表示の判定には OpenVR の表示フラグだけを使います。
 
 `missing` は 0 から記録全体の最大番号までのうち、このキーの行がない回数です。Frame の行は OpenVR の観測に含めません。同じ番号の行は時刻と登録状態と表示状態が一致する必要があります。検索エラーも `not_found` に含みます。観測が 1 件以上あれば終了コードは 0 です。観測がなければ 1 を返します。HMD の行は不要です。
+
+キーボードが 1 回表示され、2 回非表示だった場合の出力例です。表示されたかどうかは `visible` で確認します。終了コード 0 だけでは判断できません。
+
+```json
+{"source":"overlay_summary","key":"trimasel.keyboard","samples":3,"visible":1,"hidden":2,"not_found":0,"missing":0}
+```
 
 記録には部屋やデスクトップ、ファイルの名前が写ることがあります。`records/` は git の管理から外しています。
 
@@ -338,7 +347,7 @@ JSON Lines にはホストと UTC 差付き時刻を記録します。OS と SER
 | コマンド | 機能 | 段階 |
 |---|---|---|
 | `sergulath watch` | ヘッドセットとコントローラーの接続、位置の有無、追跡の状態、ヘッドセットの活動の状態を一定の間隔で記録する | 0（済み） |
-| `sergulath watch summary` | 保存した JSON Lines から、ヘッドセットの姿勢が無効だった区間をオフラインで集計する | 0（済み） |
+| `sergulath watch summary` | 保存した JSON Lines からヘッドセットの姿勢が無効だった区間か、指定したオーバーレイの表示回数を集計する | 0（済み） |
 | `sergulath logs` | `vrserver.txt`、`vrcompositor.txt`（SteamVR が `*.previous.txt` に移した分を含む）、アプリのログから1本の時系列を作る（時刻は UTC との差を付けた現地時刻） | 0（済み） |
 
 ### 撮影と字幕

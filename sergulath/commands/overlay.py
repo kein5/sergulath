@@ -150,6 +150,8 @@ def _press(args) -> int:
 
 
 def _bgra_keys(args, profile: dict, keys: list[str]) -> set[str]:
+    if not args.save:
+        return set()
     if args.pixels == "bgra":
         return set(keys)
     if args.pixels == "rgba":

@@ -260,6 +260,8 @@ class SaveVerdictTest(unittest.TestCase):
         text = {"overlay_pixels": {"bgra": "KEY"}}
         for argv, save, changes in (
             (["overlay"], False, text), (["overlay", "--pixels", "bgra"], True, text), (["caption", "check"], False, text),
+            (["overlay"], False, {"overlay_pixels": 3}),
+            (["overlay", "--key", "KEY"], False, {"overlay_pixels": {"bgra": 3}}),
             (["caption", "check"], True, {"overlays": 3}), (["overlay"], True, {"legacy_overlays": 3}),
             (["overlay", "--key", "KEY"], True, {"overlays": None}), (["overlay", "--key", "KEY"], True, {"overlays": {}}),
             (["overlay", "--key", "KEY"], True, {"overlays": {"OTHER": 3}}),

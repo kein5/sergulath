@@ -344,6 +344,28 @@ class RefusedCommandTest(unittest.TestCase):
                 self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False))
                 self.assertIn(reason, err)
 
+    def test_press_options_are_checked_before_setup_even_for_a_future_profile(self):
+        press = ["sergulath", "overlay", "press", "--profile", str(self.root / "future.toml"),
+                 "--overlay", "PRIVATE", "--at", "0", "1"]
+        for options, reason in (
+                (["--distance", "0"], "--distance"),
+                (["--hold", "nan"], "--hold"),
+                (["--hover", "-1"], "--hover"),
+                (["--hover", "inf"], "--hover"),
+                (["--expect-hidden", " "], "blank"),
+                (["--dry-run", "--expect-visible", "PRIVATE"], "dry run")):
+            for action in ("plan", "run"):
+                with self.subTest(options=options, action=action):
+                    code, out, err = self.suite(action, case("A", step(press + options)))
+                    self.assertEqual((code, out, self.changed.exists()), (output.USAGE, "", False), err)
+                    self.assertNotIn("PRIVATE", err)
+                    if action == "run":
+                        self.assertIn(reason, err)
+        text = case("A", step(press + ["--hover", "0", "--dry-run"]),
+                    step(press + ["--hold", "0"], ", exit = [2]"))
+        code, _, err = self.suite("plan", text, options=("--require-profile",))
+        self.assertEqual(code, output.OK, err)
+
     def test_overlay_press_that_exists_or_may_be_meant_is_let_through(self):
         missing = ["sergulath", "overlay", "press", "--overlay", "ASTAROT3", "--button", "language"]
         custom = self.root / "custom.toml"

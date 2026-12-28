@@ -78,17 +78,27 @@ def _press_profile_problems(args, profile: dict) -> list[str]:
     return []
 
 
-def _target_problem(args) -> str:
+def _press_option_problem(args) -> str:
+    if any(key is not None and not key.strip() for key in (args.expect_visible, args.expect_hidden)):
+        return "expected overlay key must not be blank"
+    if args.dry_run and (args.expect_visible or args.expect_hidden):
+        return "a dry run cannot verify a visibility change"
     if not args.overlay.strip():
         return "--overlay must not be blank"
     if args.at is not None and not all(0 <= value <= 1 for value in args.at):
         return "--at coordinates must be between 0 and 1 inclusive"
+    if not math.isfinite(args.distance) or args.distance <= 0:
+        return "--distance must be finite and positive"
+    if not math.isfinite(args.hold) or args.hold <= 0:
+        return "--hold must be finite and positive"
+    if not math.isfinite(args.hover) or args.hover < 0:
+        return "--hover must be finite and non-negative"
     return ""
 
 
 def press_refusal(args) -> str:
-    """Check the target even when setup has yet to create the profile."""
-    if problem := _target_problem(args):
+    """Check press options even when setup has yet to create the profile."""
+    if problem := _press_option_problem(args):
         return problem
     try:
         profile = profiles.load(args.profile)
@@ -101,23 +111,8 @@ def press_refusal(args) -> str:
 
 def _press(args) -> int:
     profile = profiles.load(args.profile)
-    if any(key is not None and not key.strip() for key in (args.expect_visible, args.expect_hidden)):
-        output.note("expected overlay key must not be blank")
-        return output.USAGE
-    if args.dry_run and (args.expect_visible or args.expect_hidden):
-        output.note("a dry run cannot verify a visibility change")
-        return output.USAGE
-    if problem := _target_problem(args):
+    if problem := _press_option_problem(args):
         output.note(problem)
-        return output.USAGE
-    if not math.isfinite(args.distance) or args.distance <= 0:
-        output.note("--distance must be finite and positive")
-        return output.USAGE
-    if not math.isfinite(args.hold) or args.hold <= 0:
-        output.note("--hold must be finite and positive")
-        return output.USAGE
-    if not math.isfinite(args.hover) or args.hover < 0:
-        output.note("--hover must be finite and non-negative")
         return output.USAGE
     if problems := _press_profile_problems(args, profile):
         for problem in problems:

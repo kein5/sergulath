@@ -196,6 +196,20 @@ class AccessibilityProcessTest(unittest.TestCase):
                 for error in ("no output", "failed"):
                     self.assertEqual(uia.press(42, "App", []), {"ok": False, "error": error})
 
+    def test_press_requires_a_boolean_result_on_both_backends(self):
+        for windows, backend in ((True, "UI Automation"), (False, "AT-SPI")):
+            with mock.patch.object(uia.host, "WINDOWS", windows), mock.patch.object(uia, "_PYTHON", "python"):
+                for reply in ({}, {"ok": "false"}, {"ok": 1}, {"ok": None}, {"ok": []}):
+                    with self.subTest(windows=windows, reply=reply):
+                        self.run.return_value = subprocess.CompletedProcess([], 0, json.dumps(reply), "")
+                        result = uia.press(42, "App", [])
+                        self.assertIs(result["ok"], False)
+                        self.assertIn(backend, result["error"])
+                        self.assertIn("boolean ok", result["error"])
+                failure = {"ok": False, "error": "window not found"}
+                self.run.return_value = subprocess.CompletedProcess([], 0, json.dumps(failure), "")
+                self.assertEqual(uia.press(42, "App", []), failure)
+
     def test_malformed_or_non_object_json_returns_error_on_both_backends(self):
         for windows, backend in ((True, "UI Automation"), (False, "AT-SPI")):
             with self.subTest(windows=windows), mock.patch.object(uia.host, "WINDOWS", windows), \

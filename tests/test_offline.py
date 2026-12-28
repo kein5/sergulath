@@ -325,6 +325,16 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual({i["path"]: i["status"] for i in items},
                          {"target_versions.A.buttons": "ok", "buttons.A.go": "ok"})
 
+    def test_button_names_must_be_passable_as_command_arguments(self):
+        bad = "left\0confirm"
+        profile = {"buttons": {"panel": {bad: [0.5, 0.5], "left.confirm": [0.2, 0.3]}},
+                   "button_bounds": {"panel": {bad: [0, 0, 1, 1]}},
+                   "target_versions": {"panel": {"buttons": "1", "button_bounds": "1"}}}
+        items = requirements(profile, "overlay-press")
+        self.assertCountEqual([item["path"] for item in items if item["status"] == "invalid"],
+                              [f"buttons.panel[{bad!r}]", f"button_bounds.panel[{bad!r}]"])
+        self.assertIn("buttons.panel.left.confirm", [i["path"] for i in items if i["status"] == "ok"])
+
     def test_press_tables_need_overlay_keys_the_cli_can_address(self):
         for key in ("", "  ", "bad\0key", "panel.left"):
             with self.subTest(key=key):

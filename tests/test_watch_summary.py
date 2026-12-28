@@ -65,6 +65,23 @@ class WatchSummaryTest(unittest.TestCase):
         code, out, err = _run(args + ["--require-visible"])
         self.assertEqual((code, json.loads(out)["visible"], err), (output.OK, 1, ""))
 
+    def test_require_hidden_needs_a_found_but_hidden_sample_for_the_key(self):
+        args = self.args + ["--overlay-key", "K", "--format", "json"]
+        self.record(_row(0, "overlay", key="K", found=True, visible=True),
+                    _row(1, "overlay", key="K", found=False, visible=False),
+                    _row(2, "overlay", key="other", found=True, visible=False))
+        code, out, err = _run(args)
+        self.assertEqual((code, err), (output.OK, ""))
+        self.assertEqual(_run(args + ["--require-hidden"]), (output.NOT_MET, out, ""))
+        self.record(_row(0, "overlay", key="K", found=True, visible=False))
+        self.assertEqual(_run(args + ["--require-hidden"])[0], output.OK)
+        self.assertEqual(_run(self.args + ["--require-hidden"])[0], output.USAGE)
+        for conflict in (["--require-visible"], ["--require-transition", "hidden"]):
+            with self.subTest(conflict=conflict):
+                with self.assertRaises(SystemExit) as error:
+                    _run(args + ["--require-hidden", *conflict])
+                self.assertEqual(error.exception.code, output.USAGE)
+
     def test_require_visible_needs_a_key_before_opening_the_recording(self):
         code, out, err = _run(self.args + ["--require-visible"])
         self.assertEqual((code, out), (output.USAGE, ""))

@@ -105,6 +105,9 @@ jobs:
               pose = ["sergulath", "controller", "pose", "--hand", "left", "--position", "0", "1", "0", "--rotation"]
               plans["pose.toml"] = [*pose, "1", "1", "0", "0"]
               plans["zero-rotation.toml"] = [*pose, "0", "0", "0", "0"]
+              show = ["sergulath", "controller", "pose", "--hand", "left", "--show", "example.wrist"]
+              plans["show.toml"] = [*show, "--distance", "0.4", "--below", "0"]
+              plans["show-rotation.toml"] = [*show, "--rotation", "1", "0", "0", "0"]
               for name, args in plans.items():
                   (root / name).write_text(
                       '[suite]\nname = "aim"\n[[case]]\nid = "A"\ntitle = "aim"\n'
@@ -167,12 +170,13 @@ jobs:
 
                   # Only plan these cases. Even a dry run would move a virtual controller.
                   plan = ["suite", "plan", "--require-profile", "--cases"]
-                  pose_summary = records(*plan, "pose.toml")[-1]
-                  invalid = subprocess.run([cli, *plan, "zero-rotation.toml"], cwd=root, capture_output=True)
-                  if (pose_summary["source"] != "summary" or pose_summary["planned"] != 1
-                          or invalid.returncode != 2 or invalid.stdout or b"case A, step 1" not in invalid.stderr):
-                      raise SystemExit(f"Unexpected controller plans: {pose_summary}, {invalid}")
-                  print(artifact.name, "pose plan", pose_summary, "zero rotation exit", invalid.returncode)
+                  for valid, rejected in (("pose.toml", "zero-rotation.toml"), ("show.toml", "show-rotation.toml")):
+                      pose_summary = records(*plan, valid)[-1]
+                      invalid = subprocess.run([cli, *plan, rejected], cwd=root, capture_output=True)
+                      if (pose_summary["source"] != "summary" or pose_summary["planned"] != 1
+                              or invalid.returncode != 2 or invalid.stdout or b"case A, step 1" not in invalid.stderr):
+                          raise SystemExit(f"Unexpected controller plans for {valid} and {rejected}: {pose_summary}, {invalid}")
+                      print(artifact.name, valid, pose_summary, rejected, "exit", invalid.returncode)
 
                   summary = records(*plan, "aim.toml")[-1]
                   refused = subprocess.run([cli, *plan, "missing-dry-run.toml"], cwd=root, capture_output=True)

@@ -20,7 +20,7 @@
                                             virtual system button, which toggles it.
   controller dashboard close --require-input
                                             Require both a closed dashboard and input for apps.
-  controller state                          What the driver holds for both controllers.
+  controller state [--require-connected H]  Report both hands. Require each specified hand to be connected.
 
 Positions are checked by reading the controller back through OpenVR, as an app would: `pose` exits 1
 when apps do not see the virtual controller, also when a real one has that hand.
@@ -85,6 +85,8 @@ def add_arguments(parser) -> None:
                       help=output.help_text(f"{require_input} {japanese}", require_input))
     output.add_format(dash)
     state = sub.add_parser("state", help="what the driver holds")
+    state.add_argument("--require-connected", choices=("left", "right"), action="append", default=[],
+                       help="exit 1 unless the driver reports this hand connected (repeat for both hands)")
     output.add_format(state)
 
 
@@ -225,6 +227,9 @@ def run(args) -> int:
     if args.action == "state":
         record = driver.state()
         output.emit(record, "\n".join(f"{h}: {record[h]}" for h in ("left", "right")), args.format)
+        for hand in args.require_connected:
+            if not isinstance(record[hand], dict) or record[hand].get("connected") is not True:
+                return output.NOT_MET
         return output.OK
     if args.action in ("connect", "disconnect"):
         driver.send(f"{args.action} {args.hand}")

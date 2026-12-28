@@ -25,6 +25,21 @@ class ControllerTest(unittest.TestCase):
         self.vr = mock.Mock()
         self.enterContext(mock.patch.object(steamvr, "background_client", return_value=contextlib.nullcontext(self.vr)))
 
+    def test_state_requires_only_the_requested_hands_without_sending_input(self):
+        record = {"left": {"connected": True}, "right": {"connected": False}}
+        self.driver.state.return_value = record
+        for hands, flag, expected in (([], False, 0), (["left"], False, 0), (["right"], False, 1),
+                                      (["left", "right"], False, 1), (["left", "right"], True, 0),
+                                      (["right"], "false", 1), (["right"], 1, 1)):
+            with self.subTest(hands=hands, flag=flag):
+                record["right"]["connected"] = flag
+                options = [arg for hand in hands for arg in ("--require-connected", hand)]
+                code, out, err = _run(["controller", "state", *options, "--format", "json"])
+                self.assertEqual(code, expected, err)
+                self.assertEqual(json.loads(out), record)
+        self.driver.send.assert_not_called()
+        steamvr.background_client.assert_not_called()
+
     def test_dashboard_status_does_not_require_a_driver_or_click(self):
         self.vr.IVROverlay.return_value.isDashboardVisible.return_value = True
         self.vr.VRSystem.return_value.isInputAvailable.return_value = False

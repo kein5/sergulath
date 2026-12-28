@@ -240,6 +240,8 @@ The driver adds a device when it receives a UDP `connect` command. In addition t
 
 Run `sergulath driver` in the folder of the cloned repository. The driver's sources are there, and the built driver goes there too.
 
+Before sending input, run `sergulath controller state --require-connected left`. Add `--require-connected right` to check both hands. The command reports both hands and exits 1 if the driver does not report every requested hand connected. This checks the driver state only. Apps may still lack a valid pose.
+
 `controller button` presses only a connected virtual controller; otherwise it exits 4. `--state up` works without one.
 
 To bring a wrist overlay into view, use its SteamVR key and the hand it follows. For example, if ASTAROT1 follows the left virtual controller, run `sergulath controller pose --hand left --show ASTAROT1`.

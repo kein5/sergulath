@@ -66,6 +66,11 @@ def add_format(parser, *, default="text") -> None:
                         help="text for people (default) or json (JSON Lines, one object per record)")
 
 
+def one_line(text: str) -> str:
+    """Keep control characters from changing the terminal or adding apparent records."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
 def emit(record: dict[str, Any], text: str, fmt: str, stream=None, *, ensure_ascii: bool = False) -> None:
     stream = stream or sys.stdout
     if stream is None:  # closed by `>&-`, or pythonw

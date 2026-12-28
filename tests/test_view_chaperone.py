@@ -248,6 +248,26 @@ class ViewSaveOverlayBlankTest(unittest.TestCase):
             capture.assert_not_called()
             self.assertEqual(list(Path(root).iterdir()), [])
 
+    def test_replaced_overlay_does_not_save_a_crop(self):
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(view, "_find_headset_window", _window), \
+                mock.patch.object(steamvr, "background_client") as client, \
+                mock.patch.object(placement, "world_matrix", return_value=[[1, 0, 0, 0]] * 3), \
+                mock.patch.object(headset_view, "overlay_size", return_value=(1, 1)), \
+                mock.patch.object(headset_view, "calibrate"), mock.patch.object(view.time, "sleep"), \
+                mock.patch.object(window_capture, "capture_client") as capture:
+            vr = client.return_value.__enter__.return_value
+            vr.error_code.OverlayError = LookupError
+            vr.VRSystem().getDeviceToAbsoluteTrackingPose.return_value = [SimpleNamespace(bPoseIsValid=False)]
+            for new in (2, LookupError()):
+                vr.VROverlay().findOverlay.side_effect = [1, new]
+                code, out, err = _run(["view", "save", "--headset", "--overlay", "KEY",
+                                       "--out", str(Path(root) / "view.png"), "--format", "json"])
+                self.assertEqual((code, out), (output.NOT_MET, ""))
+                self.assertIn("replaced", err)
+            capture.assert_not_called()
+            self.assertEqual(list(Path(root).iterdir()), [])
+
     def save(self, lit):
         width, height = 480, 270
         rgba = bytearray(bytes([16, 16, 16, 255]) * width * height)
@@ -264,8 +284,8 @@ class ViewSaveOverlayBlankTest(unittest.TestCase):
                 mock.patch.object(view, "_find_headset_window", _window), \
                 mock.patch.object(window_capture, "capture_client", lambda hwnd: (width, height, bytes(rgba))), \
                 mock.patch.object(steamvr, "background_client", lambda: client), \
-                mock.patch.object(placement, "world_matrix", lambda *a: world), \
-                mock.patch.object(headset_view, "overlay_size", lambda *a: (1.0, 0.077)), \
+                mock.patch.object(placement, "world_matrix", side_effect=[head, world]), \
+                mock.patch.object(headset_view, "overlay_size", side_effect=[(0.5, 0.1), (1.0, 0.077)]), \
                 mock.patch.object(headset_view, "calibrate",
                                   lambda *a, **k: {"left": headset_view.EyeMap(180.0, 0.0, 150.0, 0.0)}), \
                 mock.patch.object(headset_view, "eye_views", lambda o: {"left": (head, (-1.0, 1.0, -1.0, 1.0))}), \

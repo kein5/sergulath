@@ -67,6 +67,15 @@ class LauncherExample(unittest.TestCase):
         self.assertIn(check, err)
         self.assertFalse(any(c.startswith(("controller pose", "overlay press")) for c in ran))
 
+    def test_late_transition_does_not_authorize_another_press(self):
+        with mock.patch("time.monotonic", side_effect=[0, 3.1]):
+            code, out, _, ran = self.press("3")
+        self.assertEqual(code, 1)
+        report = json.loads(out)
+        self.assertEqual((report["presses"], report["toggled"]), (1, 0))
+        self.assertTrue(report["steps"][0]["after"])
+        self.assertEqual(sum(c.startswith("overlay press") for c in ran), 1)
+
     def test_presses_as_often_as_asked(self):
         code, out, _err, ran = self.press("3")
         self.assertEqual(code, 0)

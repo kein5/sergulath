@@ -134,6 +134,10 @@ class OverlaySummary:
     not_found: int
     missing: int
 
+    @property
+    def found(self) -> int:
+        return self.visible + self.hidden
+
 
 @dataclass
 class OverlayTransitions(OverlaySummary):

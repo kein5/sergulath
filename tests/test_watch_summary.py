@@ -65,6 +65,20 @@ class WatchSummaryTest(unittest.TestCase):
         code, out, err = _run(args + ["--require-visible"])
         self.assertEqual((code, json.loads(out)["visible"], err), (output.OK, 1, ""))
 
+    def test_require_found_accepts_hidden_but_not_a_failed_lookup(self):
+        args = self.args + ["--overlay-key", "K", "--format", "json"]
+        missed = _row(0, "overlay", key="K", found=False, visible=False)
+        other = _row(1, "overlay", key="other", found=True, visible=True)
+        for rows, expected in (((missed, other), output.NOT_MET), ((other,), output.NOT_MET),
+                               ((missed, _row(2, "overlay", key="K", found=True, visible=False)), output.OK),
+                               ((dict(other, key="K"),), output.OK)):
+            with self.subTest(rows=rows):
+                self.record(*rows)
+                _, out, _ = _run(args)
+                self.assertNotIn("found", json.loads(out))
+                self.assertEqual(_run(args + ["--require-found"]), (expected, out, ""))
+        self.assertEqual(_run(self.args + ["--require-found"])[0], output.USAGE)
+
     def test_require_hidden_needs_a_found_but_hidden_sample_for_the_key(self):
         args = self.args + ["--overlay-key", "K", "--format", "json"]
         self.record(_row(0, "overlay", key="K", found=True, visible=True),

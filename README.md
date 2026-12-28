@@ -148,6 +148,8 @@ For an automated check, add `--require-visible` to the summary command. It still
 sergulath watch summary --input records/keyboard.jsonl --overlay-key trimasel.keyboard --require-visible --format json
 ```
 
+Use `--require-hidden` to check that OpenVR found the key but reported it hidden at least once. A missing sample or failed lookup does not qualify. Exit 1 means no such sample.
+
 To check for a change, use `--require-transition visible` or `--require-transition hidden` instead of `--require-visible`. The summary adds `became_visible` and `became_hidden`. A switch counts only between consecutive sample numbers that both found the key. An initially visible overlay alone does not count as appearing. Exit 1 means no matching switch. A switch alone does not prove what caused it.
 
 ```sh

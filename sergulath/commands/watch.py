@@ -15,8 +15,8 @@ launcher on the wrist ever attaches to the hand and fades in while the headset i
 intervals in which the headset had no valid pose. It works offline. Exit 1 when the record has no
 headset sample, 2 when it is damaged.
 With --overlay-key KEY, count visible, hidden, not found and missing samples for that OpenVR
-key instead. Exit 1 when the recording has no sample for the key. With --require-visible,
-exit 1 unless OpenVR reported that key visible in at least one sample. --require-transition
+key instead. Exit 1 when the recording has no sample for the key. With --require-visible or
+--require-hidden, at least one sample must find the key in the requested state. --require-transition
 requires a change to visible or hidden between consecutive samples that both found the key.
 """
 
@@ -73,7 +73,9 @@ def add_arguments(parser) -> None:
     condition = summary.add_mutually_exclusive_group()
     condition.add_argument("--require-transition", choices=("visible", "hidden"),
                            help="with --overlay-key: require a switch to this state in consecutive samples")
-    condition.add_argument("--require-visible", action="store_true",
+    condition.add_argument("--require-hidden", dest="required_state", action="store_const", const="hidden",
+                           help="with --overlay-key: require at least one found but hidden sample")
+    condition.add_argument("--require-visible", dest="required_state", action="store_const", const="visible",
                            help="with --overlay-key: require at least one visible sample (exit 1 otherwise)")
     output.add_format(summary, default=argparse.SUPPRESS)
 
@@ -128,7 +130,7 @@ def _summary(args) -> int:
         if args.overlay_key is not None:
             direction = args.require_transition
             counts = watch_summary.summarize_overlay(args.input, args.overlay_key, transitions=bool(direction))
-            matched = counts.visible if args.require_visible else counts.samples
+            matched = getattr(counts, args.required_state or "samples")
             extra = ""
             if isinstance(counts, watch_summary.OverlayTransitions):
                 matched = counts.became_visible if direction == "visible" else counts.became_hidden
@@ -158,8 +160,8 @@ def input_refusal(args) -> str:
     if args.action == "summary":
         if args.require_transition and args.overlay_key is None:
             return "--require-transition requires --overlay-key"
-        if args.require_visible and args.overlay_key is None:
-            return "--require-visible requires --overlay-key"
+        if args.required_state and args.overlay_key is None:
+            return f"--require-{args.required_state} requires --overlay-key"
         return ""
     if args.count < 1:
         return "--count must be 1 or more"

@@ -217,6 +217,17 @@ jobs:
                           raise SystemExit(f"Unexpected lookup for {path.name} (exit {run.returncode}): {counts}")
                       print(artifact.name, "require-found", path.name, "exit", run.returncode, counts)
 
+                  for path, code, failed, missing in (
+                          (examples / "myapp-watch.jsonl", 0, 0, 0),
+                          (gap / "examples" / "myapp-watch.jsonl", 1, 0, 1),
+                          (root / "final-not_found.jsonl", 1, 1, 0)):
+                      run = subprocess.run([*watch, "--require-all", "found", "--input", path],
+                                           cwd=root, stdout=subprocess.PIPE)
+                      counts = json.loads(run.stdout)
+                      if (run.returncode, counts["not_found"], counts["missing"]) != (code, failed, missing):
+                          raise SystemExit(f"Unexpected lookup history for {path} (exit {run.returncode}): {counts}")
+                      print(artifact.name, "require-all found", path.relative_to(root), "exit", run.returncode, counts)
+
                   for path, state in final_lookups:
                       run = subprocess.run([*watch, "--require-final", "not-found", "--input", path],
                                            cwd=root, stdout=subprocess.PIPE)

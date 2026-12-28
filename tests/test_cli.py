@@ -150,9 +150,22 @@ class OverlayCommandTest(unittest.TestCase):
             _run(["overlay", "--require-all-found", "--require-all-visible"])
         self.assertEqual(error.exception.code, output.USAGE)
 
+    def test_require_all_hidden_needs_every_key_and_preserves_the_records(self):
+        with mock.patch.object(steamvr, "background_client", _fake_client), mock.patch.dict(
+                _FakeOverlay.shown, {"HIDDEN": (False, 1.0, 0.25), "SECOND": (False, 1.0, 0.25)}):
+            for other, expected in (("SECOND", output.OK), ("ASTAROT0", output.NOT_MET), ("missing", output.NOT_MET)):
+                args = ["overlay", "--key", "HIDDEN", "--key", other, "--format", "json"]
+                _, out, err = _run(args)
+                self.assertEqual(_run(args + ["--require-all-hidden"]), (expected, out, err))
+        for flag in ("--require-all-found", "--require-all-visible"):
+            with self.assertRaises(SystemExit) as error:
+                _run(["overlay", "--require-all-hidden", flag])
+            self.assertEqual(error.exception.code, output.USAGE)
+
     def test_listing_requirements_cannot_be_ignored_by_press(self):
         with mock.patch("sergulath.core.driver.require_supported"), mock.patch.object(steamvr, "background_client") as client:
-            for flag, *values in (["--require-all-found"], ["--require-all-visible"], ["--key", "OTHER"],
+            for flag, *values in (["--require-all-found"], ["--require-all-visible"], ["--require-all-hidden"],
+                                  ["--key", "OTHER"],
                                   ["--legacy"], ["--placement"], ["--save", ""], ["--save", "shots"],
                                   ["--pixels", "profile"], ["--pixels", "rgba"]):
                 code, _, err = _run(["overlay", flag, *values, "press", "--overlay", "K", "--at", "0.5", "0.5"])

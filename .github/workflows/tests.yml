@@ -95,7 +95,7 @@ jobs:
               damaged.write_bytes((examples / "myapp-watch.jsonl").read_bytes().rstrip() + b'\n{"source":')
               aim = ["sergulath", "overlay", "press", "--profile", "astarot", "--overlay", "ASTAROT3",
                      "--button", "log", "--require-on-target"]
-              requirements = ("--require-all-found", "--require-all-visible")
+              requirements = ("--require-all-found", "--require-all-visible", "--require-all-hidden")
               plans = {"aim.toml": [*aim, "--dry-run"], "missing-dry-run.toml": aim}
               for flag in requirements:
                   plans[f"listing{flag}.toml"] = [

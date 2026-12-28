@@ -70,6 +70,8 @@ jobs:
               shutil.copytree(examples, mismatch / "examples")
               recording = mismatch / "examples" / "myapp-watch.jsonl"
               samples = [json.loads(line) for line in recording.read_bytes().splitlines()]
+              always = root / "always-visible.jsonl"
+              always.write_text("\n".join(json.dumps(dict(row, visible=True)) for row in samples), encoding="utf-8")
               samples[-1]["visible"] = False
               recording.write_text("\n".join(map(json.dumps, samples)), encoding="utf-8")
               damaged = root / "damaged.jsonl"
@@ -105,18 +107,26 @@ jobs:
                       raise SystemExit(f"Unexpected TRIMASEL plan: {summary}")
                   print(artifact.name, "trimasel", summary)
 
-                  watch = [cli, "watch", "summary", "--overlay-key", "MYAPP0", "--require-final", "visible",
-                           "--format", "json", "--input"]
-                  good = subprocess.check_output([*watch, examples / "myapp-watch.jsonl"], cwd=root)
+                  watch = [cli, "watch", "summary", "--overlay-key", "MYAPP0", "--format", "json"]
+                  final = [*watch, "--require-final", "visible", "--input"]
+                  good = subprocess.check_output([*final, examples / "myapp-watch.jsonl"], cwd=root)
                   overlay = json.loads(good)
                   expected_overlay = {"source": "overlay_summary", "key": "MYAPP0", "samples": 3,
                                       "visible": 2, "hidden": 1, "not_found": 0, "missing": 0, "final_state": "visible"}
                   if any(overlay[key] != value for key, value in expected_overlay.items()):
                       raise SystemExit(f"Unexpected installed watch summary: {overlay}")
-                  bad = subprocess.run([*watch, damaged], cwd=root, capture_output=True)
+                  bad = subprocess.run([*final, damaged], cwd=root, capture_output=True)
                   if bad.returncode != 2 or bad.stdout or b"line 4" not in bad.stderr:
                       raise SystemExit(f"Expected a line 4 error without a partial summary: {bad}")
                   print(artifact.name, "watch summary", overlay, "damaged exit", bad.returncode)
+
+                  for path, code, visible in ((examples / "myapp-watch.jsonl", 1, 2), (always, 0, 3)):
+                      run = subprocess.run([*watch, "--require-all", "visible", "--input", path],
+                                           cwd=root, stdout=subprocess.PIPE)
+                      counts = json.loads(run.stdout)
+                      if run.returncode != code or counts["samples"] != 3 or counts["visible"] != visible:
+                          raise SystemExit(f"Unexpected all-samples result (exit {run.returncode}): {counts}")
+                      print(artifact.name, "require-all", path.name, "visible", visible, "exit", run.returncode)
 
                   # Exercise both the installed entry point and the child CLI started by suite run.
                   command = [cli, "suite", "run", "--cases", "examples/myapp-watch-suite.toml", "--format", "json"]

@@ -163,16 +163,22 @@ def _trial(args, values):
     return output.OK
 
 
+def input_refusal(args) -> str:
+    if args.action == "run" and args.screen_timeout is None and not args.keep_rendering:
+        return "choose --screen-timeout SECONDS and/or --keep-rendering"
+    return ""
+
+
 def run(args):
+    if why := input_refusal(args):
+        output.note(why)
+        return output.USAGE
     values = {}
     if args.action == "run":
         if args.screen_timeout is not None:
             values[SCREEN] = args.screen_timeout
         if args.keep_rendering:
             values[PAUSE] = False
-        if not values:
-            output.note("choose --screen-timeout SECONDS and/or --keep-rendering")
-            return output.USAGE
     try:
         version = steamvr_status.read_status().version
     except OSError:

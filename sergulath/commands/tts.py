@@ -123,18 +123,21 @@ def make_server(pcm: bytes, port: int, on_request) -> ThreadingHTTPServer:
     return Server(("127.0.0.1", port), Handler)
 
 
-def run(args) -> int:
+def input_refusal(args) -> str:
     if not 0 <= args.port <= 65535:
-        output.note("--port must be between 0 and 65535")
-        return output.USAGE
+        return "--port must be between 0 and 65535"
     if args.wav == "" or (host.WINDOWS and args.wav and not args.wav.strip(" ")):
-        output.note("--wav requires a non-empty path")
-        return output.USAGE
+        return "--wav requires a non-empty path"
     if not args.wav and (not math.isfinite(args.seconds) or args.seconds < 0 or args.seconds > MAX_SECONDS):
-        output.note(f"--seconds must be finite and between 0 and {int(MAX_SECONDS)}")
-        return output.USAGE
+        return f"--seconds must be finite and between 0 and {int(MAX_SECONDS)}"
     if not math.isfinite(args.duration) or args.duration < 0:
-        output.note("--duration must be finite and 0 or more")
+        return "--duration must be finite and 0 or more"
+    return ""
+
+
+def run(args) -> int:
+    if why := input_refusal(args):
+        output.note(why)
         return output.USAGE
     pcm = read_wav(args.wav) if args.wav else tone(args.seconds)
     requests: list[dict] = []

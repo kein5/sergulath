@@ -408,6 +408,28 @@ class CommandsTest(unittest.TestCase):
         self.assertEqual(self.worn("on", [None, 0])[:2], (output.OK, ["worn hold"]))
         self.assertEqual(self.worn("off", [])[:2], (output.OK, ["worn release"]))
 
+    def test_worn_releases_if_the_hold_acknowledgement_is_lost(self):
+        with mock.patch.object(driver, "send", side_effect=[driver.DriverNotLoaded("lost"), ""]) as send:
+            with self.assertRaises(driver.DriverNotLoaded):
+                driver.hold_worn(True)
+            self.assertEqual(send.call_args_list, [mock.call("worn hold"), mock.call("worn release")])
+
+    def test_worn_releases_when_confirmation_fails_or_is_interrupted(self):
+        for failure in (driver.DriverError("bad state"), driver.DriverNotLoaded("lost"), KeyboardInterrupt()):
+            with self.subTest(failure=failure), mock.patch.object(driver, "send") as send, \
+                    mock.patch.object(driver, "state", side_effect=failure):
+                with self.assertRaises(type(failure)) as raised:
+                    driver.hold_worn(True)
+                self.assertIs(raised.exception, failure)
+                self.assertEqual(send.call_args_list, [mock.call("worn hold"), mock.call("worn release")])
+
+    def test_driver_worn_accepts_only_integer_zero_as_success(self):
+        for invalid in (False, 0.0, "0"):
+            with self.subTest(invalid=invalid):
+                code, sent, err = self.worn("on", [invalid])
+                self.assertEqual((code, sent), (output.FAILED, ["worn hold", "worn release"]))
+                self.assertIn("invalid worn_error", err)
+
     def test_driver_worn_lets_go_when_steamvr_refuses_the_input(self):
         code, sent, err = self.worn("on", [None] + [4] * 9)
         self.assertEqual((code, sent), (output.FAILED, ["worn hold", "worn release"]))

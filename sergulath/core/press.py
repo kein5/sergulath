@@ -67,6 +67,13 @@ def intersect(openvr, overlay, handle, ray: placement.Matrix):
     return uv, distance
 
 
+def _connected_index(controller) -> int | None:
+    if not isinstance(controller, dict) or controller.get("connected") is not True:
+        return None
+    index = controller.get("object_id")
+    return index if type(index) is int and index >= 0 else None
+
+
 def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance_m: float = 0.12,
           pitch_up_deg: float = 0.0, hold_s: float = 0.3, settle_s: float = 0.4, hover_s: float = 1.5,
           dry_run: bool = False, bounds=None, holder: str | None = None,
@@ -141,18 +148,20 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
             result.on_target = False
         if not dry_run:
             state = driver.state()
-            controller = state[hand]
+            controller = state.get(hand)
+            current_index = _connected_index(controller)
             if index is None:
-                index = controller["object_id"]
-            if (index is None or index != controller["object_id"] or not controller["connected"]
-                    or any(controller["buttons"].values())):
-                result.error = "virtual controller changed, disconnected or already holding a button"
+                index = current_index
+            buttons = controller.get("buttons") if current_index is not None else None
+            if (index is None or current_index != index or not isinstance(buttons, dict)
+                    or not {"trigger", "grip", "menu", "system"} <= buttons.keys()
+                    or any(value is not False for value in buttons.values())):
+                result.error = "virtual controller changed, disconnected, reported invalid state or is already holding a button"
                 return result
             if holder:
                 device, _ = overlay.getOverlayTransformTrackedDeviceRelative(handle)
-                expected = state[holder]["object_id"]
+                expected = _connected_index(state.get(holder))
                 if (expected is None or expected != getattr(device, "value", device)
-                        or not state[holder]["connected"]
                         or driver.read_pose(openvr, holder, expected_index=expected) is None):
                     result.error = f"overlay is not on the virtual {holder} hand"
                     return result

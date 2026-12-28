@@ -151,12 +151,15 @@ def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance
                         or driver.read_pose(openvr, holder, expected_index=expected) is None):
                     result.error = f"overlay is not on the virtual {holder} hand"
                     return result
-            try:
-                current = overlay.findOverlay(key)
-            except openvr.error_code.OverlayError:
-                current = None
-            if (current != handle or not overlay.isOverlayVisible(handle)
-                    or not .99 <= overlay.getOverlayAlpha(handle) <= 1.0):
+        try:
+            current = overlay.findOverlay(key)
+        except openvr.error_code.OverlayError:
+            current = None
+        if current != handle:
+            result.error = "target disappeared or was replaced while aiming"
+            return result
+        if not dry_run:
+            if not overlay.isOverlayVisible(handle) or not .99 <= overlay.getOverlayAlpha(handle) <= 1.0:
                 result.error = "target is not fully visible"
                 return result
             if overlay.isDashboardVisible() or not openvr.VRSystem().isInputAvailable():

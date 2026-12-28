@@ -61,26 +61,32 @@ def add_arguments(parser) -> None:
     output.add_format(check)
 
 
+def input_refusal(args) -> str:
+    if args.action == "devices":
+        return ""
+    if not math.isfinite(args.seconds * 1000) or args.seconds < 0:
+        return "--seconds must be finite and non-negative in milliseconds"
+    if not audio.SILENT_DBFS <= args.threshold < 0:  # outside it, the answer is the same whatever is heard
+        return f"--threshold must be at least {audio.SILENT_DBFS:g} and below 0 (dBFS)"
+    if args.min_active < 0:
+        return "--min-active must be 0 or more"
+    if not args.during and round(args.seconds * 1000) < args.min_active:  # the answer would always be silence
+        return (f"--seconds {args.seconds:g} is shorter than the {args.min_active} ms that count as sound "
+                "(--min-active): listen longer, or give a command after --")
+    if args.save == "" or (host.WINDOWS and args.save and not args.save.strip(" ")):
+        return "--save requires a non-empty path"
+    if not args.device:
+        return "audio device name must not be empty"
+    return ""
+
+
 def run(args) -> int:
     if args.action == "devices":
         for d in audio.devices():
             output.emit(d.to_dict(), f"{d.kind:<6} {d.rate} Hz {d.channels} ch  {d.name}", args.format)
         return output.OK
-    if not math.isfinite(args.seconds) or args.seconds < 0:
-        output.note("--seconds must be finite and non-negative")
-        return output.USAGE
-    if not audio.SILENT_DBFS <= args.threshold < 0:  # outside it, the answer is the same whatever is heard
-        output.note(f"--threshold must be at least {audio.SILENT_DBFS:g} and below 0 (dBFS)")
-        return output.USAGE
-    if args.min_active < 0:
-        output.note("--min-active must be 0 or more")
-        return output.USAGE
-    if not args.during and round(args.seconds * 1000) < args.min_active:  # the answer would always be silence
-        output.note(f"--seconds {args.seconds:g} is shorter than the {args.min_active} ms that count as sound "
-                    "(--min-active): listen longer, or give a command after --")
-        return output.USAGE
-    if args.save == "" or (host.WINDOWS and args.save and not args.save.strip(" ")):
-        output.note("--save requires a non-empty path")
+    if why := input_refusal(args):
+        output.note(why)
         return output.USAGE
     if args.during and (why := cannot_start(args.during)):
         output.note(f"the command after -- cannot start, so nothing was checked: {why}")

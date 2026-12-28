@@ -136,6 +136,16 @@ sergulath suite run --cases ./myapp-suite.toml --require-profile
 
 書式は [The case file](checks/e2e-suite.md#the-case-file)（英語）にあります。setup と teardown、仮想ヘッドセット、オーバーレイのボタン操作の書き方は `suites/astarot-e2e.toml` が例になります。
 
+## SteamVR を使わずに記録を検証する
+
+リポジトリのルートで次のコマンドを実行します。2 件とも `examples/myapp-watch.jsonl` の合成データを使います。
+
+```sh
+sergulath suite run --cases examples/myapp-watch-suite.toml
+```
+
+この例では 2 件とも成功します。W-01 は連続する標本で非表示から表示に変わったかを調べます。W-02 は最後の標本で表示されていたかを調べます。記録のコピーで最後の `visible` だけを `false` にすると、W-02 だけが失敗します。自分の `watch --format json` の記録を使うには、ケースファイルをコピーして両方の `--input` と `--overlay-key` を書き換えます。変化の原因は判定できません。
+
 ## 最小のプロファイル
 
 通常の `overlay` 一覧には次の表だけで十分です。

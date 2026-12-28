@@ -143,5 +143,25 @@ class StarterSuite(unittest.TestCase):
         self.assertTrue(used)
 
 
+class OfflineWatchSuiteTest(unittest.TestCase):
+    def test_recorded_transition_and_final_state_are_independent(self):
+        path = EXAMPLES / "myapp-watch-suite.toml"
+        recording = (EXAMPLES / "myapp-watch.jsonl").read_text(encoding="utf-8")
+        rows = [json.loads(line) for line in recording.splitlines()]
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "changed.jsonl"
+            rows[-1]["visible"] = False
+            target.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+            changed = Path(folder) / "changed.toml"
+            changed.write_text(path.read_text(encoding="utf-8").replace(
+                '"examples/myapp-watch.jsonl"', json.dumps(str(target))), encoding="utf-8")
+            for cases, final in ((path, suite.PASS), (changed, suite.FAIL)):
+                with self.subTest(cases=cases):
+                    code, out, err = _run(["suite", "run", "--cases", str(cases), "--format", "json"])
+                    self.assertEqual(code, output.OK if cases == path else output.NOT_MET, err)
+                    results = {r["id"]: r["status"] for r in map(json.loads, out.splitlines()) if r["source"] == "case"}
+                    self.assertEqual(results, {"W-01": suite.PASS, "W-02": final})
+
+
 if __name__ == "__main__":
     unittest.main()

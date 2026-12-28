@@ -1,0 +1,3 @@
+{"source":"overlay","sample":0,"time":"2026-01-01T00:00:00Z","key":"MYAPP0","found":true,"visible":false}
+{"source":"overlay","sample":1,"time":"2026-01-01T00:00:01Z","key":"MYAPP0","found":true,"visible":true}
+{"source":"overlay","sample":2,"time":"2026-01-01T00:00:02Z","key":"MYAPP0","found":true,"visible":true}

@@ -28,6 +28,12 @@ class WatchSummaryTest(unittest.TestCase):
         self.path = Path(folder.name) / "watch.jsonl"
         self.args = ["watch", "summary", "--input", str(self.path)]
 
+    def test_nonfinite_width_does_not_prevent_a_visibility_check(self):
+        state = overlay.OverlayState("K", found=True, visible=True, width_m=float("nan"))
+        self.record(_row(0, "overlay", **state.to_dict()))
+        code, _, err = _run(self.args + ["--overlay-key", "K", "--require-visible"])
+        self.assertEqual((code, err), (output.OK, ""))
+
     def test_overlay_summary_counts_exact_keys_once_without_a_headset(self):
         key = "panel.left"
         shown = _row(3, "overlay", key=key, found=True, visible=True)

@@ -117,6 +117,18 @@ class OverlayCommandTest(unittest.TestCase):
         self.assertEqual(records[1]["label"], "caption, multiple lines (hand)")
         self.assertFalse(records[2]["found"])
 
+    def test_nonfinite_width_keeps_the_overlay_record_readable(self):
+        with mock.patch.object(steamvr, "background_client", _fake_client):
+            for width in (float("nan"), float("inf"), -float("inf")):
+                with self.subTest(width=width), mock.patch.dict(_FakeOverlay.shown, {"ASTAROT0": (True, 1.0, width)}):
+                    code, out, err = _run(["overlay", "--format", "json"])
+                    self.assertEqual(code, output.OK, err)
+                    rows = [json.loads(line) for line in out.splitlines()]
+                    self.assertIsNone(rows[0]["width_m"])
+                    self.assertTrue(rows[0]["found"] and rows[0]["visible"])
+                    self.assertEqual(rows[1]["width_m"], 0.25)
+                    self.assertIn("width=invalid", _run(["overlay"])[1])
+
     def test_nothing_found_is_exit_code_1(self):
         with mock.patch.object(steamvr, "background_client", _fake_client):
             code, out, _ = _run(["overlay", "--legacy"])

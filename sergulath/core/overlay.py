@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import math
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -46,6 +47,8 @@ class OverlayState:
         data = asdict(self)
         if not 0 <= self.alpha <= 1:
             data["alpha"] = None
+        if not math.isfinite(self.width_m):
+            data["width_m"] = None
         data["image"] = str(self.image) if self.image else None
         if data["placement"] is None:
             del data["placement"]
@@ -226,7 +229,8 @@ def describe(state: OverlayState, label: str = "") -> str:
     name = f"{key} ({_display(str(label))})" if label else key
     if not state.found:
         return f"{name}: not found"
-    text = f"{name}: visible={state.visible} alpha={state.alpha_text} width={state.width_m:.2f} m"
+    width = f"{state.width_m:.2f} m" if math.isfinite(state.width_m) else "invalid"
+    text = f"{name}: visible={state.visible} alpha={state.alpha_text} width={width}"
     if state.width_px:
         text += f" image={state.width_px}x{state.height_px} drawn_px={state.drawn_px} -> {_display(str(state.image))}"
     if state.error:

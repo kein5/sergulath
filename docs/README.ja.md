@@ -242,6 +242,8 @@ SERGULATH の機能はすべて `sergulath` のサブコマンドとして提供
 
 `sergulath driver` はクローンしたリポジトリのフォルダーで実行してください。ドライバーのソースはそこにあり、ビルドしたドライバーもそこに置かれます。
 
+操作前に `sergulath controller state --require-connected left` で左手の接続を確認できます。両手を確認するには `--require-connected right` も付けます。両手の状態を表示し、指定した手の接続を 1 つでも確認できなければ終了コード 1 を返します。ドライバーが接続済みと報告しても、アプリから有効な姿勢を取得できるとは限りません。
+
 `controller button` で押せるのは、接続済みの仮想コントローラーだけです。未接続なら終了コード 4 になります。`--state up` は未接続でも使えます。
 
 手首のオーバーレイを視界に入れるには、SteamVR のキーとオーバーレイが追従する手を指定します。たとえば ASTAROT1 が左手の仮想コントローラーに付いている場合は `sergulath controller pose --hand left --show ASTAROT1` を使います。

@@ -175,15 +175,23 @@ def _listing_problems(args, profile: dict) -> list[str]:
     return check.unusable(profile, "overlay", *fields)
 
 
+def input_refusal(args) -> str:
+    """Validate listing options without opening a profile that setup may create."""
+    if getattr(args, "action", None) == "press":
+        return press_refusal(args)
+    if args.save == "" or (host.WINDOWS and args.save and not args.save.strip(" ")):
+        return "--save must not be empty"
+    if args.key and any(not key.strip() for key in args.key):
+        return "--key requires a non-empty key"
+    return ""
+
+
 def run(args) -> int:
     if getattr(args, "action", None) == "press":
         driver.require_supported()
         return _press(args)
-    if args.save == "" or (host.WINDOWS and args.save and not args.save.strip(" ")):
-        output.note("--save must not be empty")
-        return output.USAGE
-    if args.key and any(not key.strip() for key in args.key):
-        output.note("--key requires a non-empty key")
+    if why := input_refusal(args):
+        output.note(why)
         return output.USAGE
     profile = profiles.load(args.profile)
     if problems := _listing_problems(args, profile):

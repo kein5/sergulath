@@ -131,8 +131,8 @@ def _parse_inner(parser: argparse.ArgumentParser, argv: list[str]):
 MISSING_PROFILE = "specify --profile explicitly instead of defaulting to ASTAROT"
 
 
-INPUT_CHECKS = {"app": app_command.input_refusal, "soak": soak_command.input_refusal,
-                "watch": watch_command.input_refusal}
+INPUT_CHECKS = {"app": app_command.input_refusal, "overlay": overlay_command.input_refusal,
+                "soak": soak_command.input_refusal, "watch": watch_command.input_refusal}
 
 
 def refused(suite: core.Suite, cases: list[core.PlannedCase], *, require_profile=False) -> Iterator[tuple[str, list[str], str]]:
@@ -163,9 +163,6 @@ def refused(suite: core.Suite, cases: list[core.PlannedCase], *, require_profile
             yield where, argv, MISSING_PROFILE
         elif not expects_usage and inner.tool in INPUT_CHECKS:
             if why := INPUT_CHECKS[inner.tool](inner):
-                yield where, argv, why
-        elif not expects_usage and (inner.command, getattr(inner, "action", None)) == ("overlay", "press"):
-            if why := overlay_command.press_refusal(inner):
                 yield where, argv, why
 
 

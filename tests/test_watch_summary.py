@@ -154,6 +154,21 @@ class WatchSummaryTest(unittest.TestCase):
                     self.assertEqual((code, out), (output.USAGE, ""))
                     self.assertIn("line 2", err)
 
+    def test_no_devices_cannot_share_a_sample_with_a_device(self):
+        empty = _row(2, "no_devices")
+        panel = _row(2, "overlay", key="K", found=True, visible=True)
+        for device in (_hmd(2), _row(2, device_class="controller")):
+            for first, last in ((device, empty), (empty, device)):
+                self.record(first, panel, last)
+                for options in ([], ["--overlay-key", "K"]):
+                    with self.subTest(first=first, last=last, options=options):
+                        code, out, err = _run(self.args + options)
+                        self.assertEqual((code, out), (output.USAGE, ""))
+                        self.assertIn("line 3", err)
+                        self.assertIn("sample 2", err)
+        self.record(empty, panel, empty, _row(2, "frame", key="screen"))
+        self.assertEqual(_run(self.args + ["--overlay-key", "K"])[0], output.OK)
+
     def test_multiple_sources_duplicates_gaps_and_missing_final_headset(self):
         self.record(
             _hmd(0, activity="standby"),

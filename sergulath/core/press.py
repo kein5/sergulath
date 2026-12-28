@@ -61,7 +61,10 @@ def intersect(openvr, overlay, handle, ray: placement.Matrix):
     if not ok:
         return None
     uv = _to_overlay_uv(overlay, handle, results.vUVs.v[0], results.vUVs.v[1])
-    return uv, float(results.fDistance)
+    distance = float(results.fDistance)
+    if not math.isfinite(distance) or distance < 0 or not all(map(math.isfinite, uv)):
+        return None
+    return uv, distance
 
 
 def press(openvr, key: str, u: float, v: float, *, hand: str = "right", distance_m: float = 0.12,

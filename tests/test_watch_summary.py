@@ -106,6 +106,24 @@ class WatchSummaryTest(unittest.TestCase):
             code, out, _ = _run(args + ["visible"])
             self.assertEqual((code, json.loads(out)["became_visible"]), (output.NOT_MET, 0))
 
+    def test_require_all_needs_a_match_at_every_sample_number(self):
+        args = self.args + ["--overlay-key", "K", "--format", "json"]
+        for state in ("visible", "hidden"):
+            first = _row(0, "overlay", key="K", found=True, visible=state == "visible")
+            second = {**first, "sample": 1, "time": "t1"}
+            for rows, expected in (
+                    ((second, first, first), output.OK),
+                    ((first, {**second, "visible": not first["visible"]}), output.NOT_MET),
+                    ((first, {**second, "found": False, "visible": False}), output.NOT_MET),
+                    ((second,), output.NOT_MET),
+                    ((first, _hmd(2)), output.NOT_MET),
+                    ((), output.NOT_MET)):
+                with self.subTest(state=state, rows=rows):
+                    self.record(*rows)
+                    _, summary, _ = _run(args)
+                    self.assertEqual(_run(args + ["--require-all", state]), (expected, summary, ""))
+        self.assertEqual(_run(self.args + ["--require-all", "hidden"])[0], output.USAGE)
+
     def test_final_state_uses_the_last_sample_even_when_the_overlay_is_missing(self):
         args = self.args + ["--overlay-key", "K", "--format", "json", "--require-final"]
         first = _row(0, "overlay", key="K", found=True, visible=True)

@@ -18,6 +18,7 @@ With --overlay-key KEY, count visible, hidden, not found and missing samples for
 key instead. Exit 1 when the recording has no sample for the key. With --require-visible or
 --require-hidden, at least one sample must find the key in the requested state. --require-transition
 requires a change to visible or hidden between consecutive samples that both found the key.
+--require-all requires the requested state at every sample number from zero through the last.
 --require-final checks the highest sample number in the recording, even if the key is missing there.
 """
 
@@ -72,6 +73,8 @@ def add_arguments(parser) -> None:
     summary.add_argument("--overlay-key", type=_overlay_key, metavar="KEY",
                          help="summarize one recorded OpenVR overlay instead of the headset")
     condition = summary.add_mutually_exclusive_group()
+    condition.add_argument("--require-all", choices=("visible", "hidden"),
+                           help="with --overlay-key: require this state at every sample, without gaps")
     condition.add_argument("--require-final", choices=("visible", "hidden"),
                            help="with --overlay-key: require this state in the last sample of the recording")
     condition.add_argument("--require-transition", choices=("visible", "hidden"),
@@ -136,7 +139,9 @@ def _summary(args) -> int:
                                                      final=bool(args.require_final))
             matched = getattr(counts, args.required_state or "samples")
             extra = ""
-            if isinstance(counts, watch_summary.OverlayFinal):
+            if args.require_all:
+                matched = counts.samples > 0 and not counts.missing and getattr(counts, args.require_all) == counts.samples
+            elif isinstance(counts, watch_summary.OverlayFinal):
                 matched = counts.final_state == args.require_final
                 extra = f" final_state={counts.final_state}"
             elif isinstance(counts, watch_summary.OverlayTransitions):
@@ -165,6 +170,8 @@ def _summary(args) -> int:
 def input_refusal(args) -> str:
     """Check watch options without opening files or connecting to devices."""
     if args.action == "summary":
+        if args.require_all and args.overlay_key is None:
+            return "--require-all requires --overlay-key"
         if args.require_final and args.overlay_key is None:
             return "--require-final requires --overlay-key"
         if args.require_transition and args.overlay_key is None:

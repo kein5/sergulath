@@ -180,15 +180,17 @@ def run(args) -> int:
         return output.OK if running else output.NOT_MET
     if args.action == "stop":
         before_matches = _all_pids(names)
-        before = [pid for _, pid in before_matches]
+        before = dict.fromkeys(pid for _, pid in before_matches)
         if before_matches:
             host.end(list(dict.fromkeys(n for n, _ in before_matches)), force=True, with_children=True)
             deadline = time.monotonic() + 10
             while _all_pids(names) and time.monotonic() < deadline:
                 time.sleep(0.3)
-        left = [pid for _, pid in _all_pids(names)]
-        output.emit({"stopped": before, "running": left}, f"stopped {len(before)}" + (f"; still running {left}" if left else ""),
-                    args.format)
+        left = dict.fromkeys(pid for _, pid in _all_pids(names))
+        stopped = [pid for pid in before if pid not in left]
+        running = list(left)
+        text = f"stopped {len(stopped)}" + (f"; still running {running}" if running else "")
+        output.emit({"stopped": stopped, "running": running}, text, args.format)
         return output.FAILED if left else output.OK
     if why := input_refusal(args):
         output.note(why)

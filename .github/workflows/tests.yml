@@ -105,13 +105,21 @@ jobs:
 
                   # Exercise both the installed entry point and the child CLI started by suite run.
                   command = [cli, "suite", "run", "--cases", "examples/myapp-watch-suite.toml", "--format", "json"]
-                  for workdir, code, final in ((root, 0, "pass"), (mismatch, 1, "fail")):
-                      run = subprocess.run(command, cwd=workdir, stdout=subprocess.PIPE)
+                  for workdir, options, code, expected_cases in (
+                      (root, [], 0, {"W-01": "pass", "W-02": "pass"}),
+                      (mismatch, [], 1, {"W-01": "pass", "W-02": "fail"}),
+                      (mismatch, ["--only", "W-01"], 0, {"W-01": "pass"}),
+                  ):
+                      run = subprocess.run([*command, *options], cwd=workdir, stdout=subprocess.PIPE)
                       rows = [json.loads(line) for line in run.stdout.splitlines()]
                       results = {row["id"]: row["status"] for row in rows if row["source"] == "case"}
-                      if run.returncode != code or results != {"W-01": "pass", "W-02": final}:
+                      totals, = [row for row in rows if row["source"] == "summary"]
+                      if (run.returncode != code or results != expected_cases
+                              or totals["cases"] != len(expected_cases)
+                              or totals["pass"] != list(expected_cases.values()).count("pass")
+                              or totals["fail"] != list(expected_cases.values()).count("fail")):
                           raise SystemExit(f"Unexpected offline overlay results (exit {run.returncode}): {rows}")
-                      print(artifact.name, "myapp-watch", results, "exit", run.returncode)
+                      print(artifact.name, "myapp-watch", results, "exit", run.returncode, options)
       - name: Install the package and run the command line
         run: |
           python -m pip install --disable-pip-version-check .

@@ -174,7 +174,15 @@ class AimSuiteTest(unittest.TestCase):
         self.assertIs(visible.json["visible"], True)
         args = cli.build_parser().parse_args(aim.run[1:])
         self.assertTrue(args.dry_run and args.require_on_target)
-        self.assertEqual(aim.json, {"on_target": True, "pressed": False})
+        panel = dict(key="MYAPP0", found=True, visible=True)
+        for alpha, ok in ((0.98, False), (0.99, True), (1.0, True), (1.01, False)):
+            with self.subTest(alpha=alpha):
+                self.assertEqual(suite.json_matches(json.dumps(dict(panel, alpha=alpha)), visible.json), ok)
+        hit = dict(key=args.overlay, button=args.button, on_target=True, pressed=False)
+        self.assertTrue(suite.json_matches(json.dumps(hit), aim.json))
+        for change in ({"key": "other"}, {"button": "other"}, {"on_target": False}, {"pressed": True}):
+            with self.subTest(change=change):
+                self.assertFalse(suite.json_matches(json.dumps({**hit, **change}), aim.json))
 
 
 class OfflineWatchSuiteTest(unittest.TestCase):

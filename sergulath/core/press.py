@@ -62,7 +62,7 @@ def intersect(openvr, overlay, handle, ray: placement.Matrix):
     if uv is None:
         return None
     distance = float(results.fDistance)
-    if not math.isfinite(distance) or distance < 0 or not all(map(math.isfinite, uv)):
+    if not math.isfinite(distance) or distance < 0 or not all(0 <= coord <= 1 for coord in uv):
         return None
     return uv, distance
 

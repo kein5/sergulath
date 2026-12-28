@@ -54,7 +54,8 @@ class PressTest(unittest.TestCase):
     def test_invalid_intersections_never_count_as_hits_or_trigger_a_click(self):
         valid = self.overlay.computeOverlayIntersection.return_value
         for u, v, distance in ((0, 1, -0.1), (0, 1, float("inf")), (0, 1, float("nan")),
-                               (float("nan"), 1, 0.1), (0, float("inf"), 0.1)):
+                               (float("nan"), 1, 0.1), (0, float("inf"), 0.1),
+                               (-0.001, 1, 0.1), (0.500001, 1, 0.1), (0, -0.01, 0.1), (0, 1.01, 0.1)):
             invalid = True, SimpleNamespace(vUVs=SimpleNamespace(v=[u, v]), fDistance=distance)
             for dry_run, hits in ((True, [invalid]), (False, [invalid]), (False, [valid, invalid])):
                 with self.subTest(u=u, v=v, distance=distance, dry_run=dry_run, checks=len(hits)):
@@ -65,6 +66,14 @@ class PressTest(unittest.TestCase):
                     self.assertIsNone(result.hit_distance_m)
                     self.assertFalse(result.pressed)
                     self.driver.click.assert_not_called()
+
+    def test_dry_run_accepts_both_edges_of_the_displayed_crop(self):
+        for raw_u, raw_v, expected in ((0, 0, [0, 0]), (0.5, 1, [1, 1])):
+            self.overlay.computeOverlayIntersection.return_value = True, SimpleNamespace(
+                vUVs=SimpleNamespace(v=[raw_u, raw_v]), fDistance=0.1)
+            result = press.press(self.vr, "key", *expected, dry_run=True)
+            self.assertTrue(result.on_target)
+            self.assertEqual(result.hit_uv, expected)
 
     def test_unknown_or_degenerate_crop_cannot_confirm_a_hit(self):
         full = SimpleNamespace(uMin=0, uMax=1, vMin=0, vMax=1)

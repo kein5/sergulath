@@ -74,11 +74,19 @@ def project(point_eye, raw) -> tuple[float, float] | None:
     one (image y grows downwards), and eye space looks along -z with +y up.
     """
     x, y, z = point_eye
+    if not all(map(math.isfinite, (x, y, z))):
+        raise RuntimeError("nonfinite point in eye space")
     if z >= -1e-6:
         return None
     left, right, top, bottom = raw
+    width, height = right - left, bottom - top
+    if not all(math.isfinite(span) and span > 0 for span in (width, height)):
+        raise RuntimeError("invalid OpenVR eye projection bounds")
     tx, ty = x / -z, y / -z
-    return (tx - left) / (right - left), (-ty - top) / (bottom - top)
+    u, v = (tx - left) / width, (-ty - top) / height
+    if not math.isfinite(u) or not math.isfinite(v):
+        raise RuntimeError("nonfinite projected coordinates")
+    return u, v
 
 
 def overlay_size(openvr, overlay, handle) -> tuple[float, float]:

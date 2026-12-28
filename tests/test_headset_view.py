@@ -23,6 +23,16 @@ class GeometryTest(unittest.TestCase):
         self.assertAlmostEqual(v, 0.35)
         self.assertIsNone(hv.project([0.0, 0.0, 1.0], RAW))  # behind the eye
 
+    def test_invalid_projection_is_not_a_point_behind_the_eye(self):
+        for raw in ((0, 0, -1, 1), (-1, 1, 1, 1), (1, -1, -1, 1), (-1, 1, 1, -1),
+                    (-1, float("inf"), -1, 1), (-1, 1, float("nan"), 1)):
+            with self.subTest(raw=raw), self.assertRaisesRegex(RuntimeError, "projection bounds"):
+                hv.project([0, 0, -1], raw)
+        for point in ([0, float("nan"), -1], [0, 0, float("inf")], [1e308, 0, -0.01]):
+            with self.subTest(point=point), self.assertRaisesRegex(RuntimeError, "nonfinite"):
+                hv.project(point, RAW)
+        self.assertEqual(hv.project([2, 0, -1], RAW), (1.5, 0.5))
+
     def test_two_probe_spots_give_the_eye_map_measured_on_2026_11_23(self):
         # Left eye, 480 x 270 window: the eye took 180 x 150 pixels at the top left.
         spots_uv = {"left": [(0.5, 0.5), (0.65, 0.35)]}

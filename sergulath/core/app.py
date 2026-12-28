@@ -60,11 +60,10 @@ def launch_env(env: dict | None = None) -> dict[str, str]:
 
 def process_names(profile_app: dict) -> list[str]:
     """Current process name first, followed by any older names (0.6.x: vrct-vox.exe)."""
-    names = [profile_app["process"]]
-    for legacy in profile_app.get("legacy_process", []):
-        if legacy not in names:
-            names.append(legacy)
-    return names
+    names = {}
+    for name in (profile_app["process"], *profile_app.get("legacy_process", [])):
+        names.setdefault(host.normalize(name), name)
+    return list(names.values())
 
 
 def running_pid(process: str) -> int | None:

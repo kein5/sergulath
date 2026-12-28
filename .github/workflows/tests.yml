@@ -170,8 +170,8 @@ jobs:
                       run = subprocess.run([*watch, "--require-found", "--input", path],
                                            cwd=root, stdout=subprocess.PIPE)
                       counts = json.loads(run.stdout)
-                      expected = (0, 3, 0) if found else (1, 0, 3)
-                      if (run.returncode, counts["hidden"], counts["not_found"]) != expected or counts["visible"]:
+                      expected_lookup = (0, 3, 0) if found else (1, 0, 3)
+                      if (run.returncode, counts["hidden"], counts["not_found"]) != expected_lookup or counts["visible"]:
                           raise SystemExit(f"Unexpected lookup for {path.name} (exit {run.returncode}): {counts}")
                       print(artifact.name, "require-found", path.name, "exit", run.returncode, counts)
 

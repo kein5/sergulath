@@ -34,7 +34,7 @@ SERGULATH is at **stage 2** of development. The [command list](#commands) identi
 
 | Result | What was measured | Record |
 |---|---|---|
-| **12/12** | Each press of ASTAROT’s log button toggled the panel across two virtual-headset runs. | [Launcher · Nov 23](docs/reference-comparison.md#sergulath-の現状-2) |
+| **12/12** | Each press of ASTAROT’s log button toggled the panel across two virtual-headset runs. | [Launcher · Nov 23](docs/checks/measurements-2026-11-23.md#launcher-presses) |
 | **480×42 px** | The one-line caption was fully visible in the left eye at a window size of 1920 × 1080. | [Headset view · Nov 23](docs/checks/headset-view.md#measured-2026-11-23-this-windows-pc-steamvr-2194-astarot-060-beta2-with-its-own-settings) |
 | **6/6 on 0.9.0** | On ASTAROT 0.9.0, the remeasured wrist `log` button toggled `ASTAROT2` six times in a guarded virtual-headset run (`--strict-cleanup`). Three unattended 930 s recordings on a Steam Frame held awake by software (S1) had no gap or freeze of 3 s or more; the Nov 27 run passed 21 of 26 cases on 0.7.0-beta.3 without `--slow`. | [0.9.0](docs/checks/astarot-090.md) · [0.7.0-beta.3](docs/checks/e2e-suite.md#the-settings-window-2026-11-27) |
 

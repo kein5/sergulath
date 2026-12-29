@@ -34,7 +34,7 @@
 
 | 結果 | 確認したこと | 検証記録 |
 |---|---|---|
-| **12/12 回** | 仮想ヘッドセットで 2 回に分けて ASTAROT のログボタンを押し、毎回パネルの表示が切り替わりました。 | [ランチャー · 11/23](reference-comparison.md#sergulath-の現状-2) |
+| **12/12 回** | 仮想ヘッドセットで 2 回に分けて ASTAROT のログボタンを押し、毎回パネルの表示が切り替わりました。 | [ランチャー · 11/23](checks/measurements-2026-11-23.md#launcher-presses) |
 | **480×42 px** | 1920 × 1080 のウィンドウで、左目の映像に 1 行字幕全体が収まりました。 | [両眼映像 · 11/23](checks/headset-view.md#measured-2026-11-23-this-windows-pc-steamvr-2194-astarot-060-beta2-with-its-own-settings) |
 | **0.9.0 で 6/6 回** | ASTAROT 0.9.0 で手首の `log` ボタンを再採寸し、仮想ヘッドセットの防御付き検証で 6 回連続の開閉に合格しました。無装着の実機 Frame をソフトウェアで起こしたまま 3 条件を 930 秒ずつ録画し（S1）、3 秒以上の欠落や凍結はありませんでした。11 月 27 日に 26 件中 21 件が成功したのは 0.7.0-beta.3 です。 | [0.9.0](checks/astarot-090.md) · [0.7.0-beta.3](checks/e2e-suite.md#the-settings-window-2026-11-27) |
 

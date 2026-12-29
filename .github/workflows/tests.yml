@@ -218,7 +218,7 @@ jobs:
                                  cwd=other_button, check=True, capture_output=True)
                   missing = subprocess.run([cli, *plan, root / "myapp-aim-suite.toml"],
                                            cwd=other_button, capture_output=True)
-                  if missing.returncode != 2 or missing.stdout or b"case A-01, step 3" not in missing.stderr:
+                  if missing.returncode != 2 or missing.stdout or b"case A-01, step 4" not in missing.stderr:
                       raise SystemExit(f"Expected the unknown button to prevent planning: {missing}")
                   print(artifact.name, "custom aim missing button exit", missing.returncode)
 

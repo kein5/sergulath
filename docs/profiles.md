@@ -110,7 +110,7 @@ A `hit` on the overlay can miss the button. Check `on_target` in the JSON output
 
 Add `--require-on-target` to the dry run above to get exit 1 when the laser misses the requested spot. Without `--dry-run`, this option gives exit 2 before the controller moves.
 
-For repeated checks, copy [the aiming suite](../examples/myapp-aim-suite.toml) and replace `MYAPP0` and `confirm`. From the folder with `myapp.toml`, run `sergulath suite plan --cases myapp-aim-suite.toml --require-profile`. Planning sends no input. Replacing `plan` with `run` checks the profile and overlay visibility, then moves the virtual hand without pulling the trigger.
+For repeated checks, copy [the aiming suite](../examples/myapp-aim-suite.toml) and replace `MYAPP0` and `confirm`. From the folder with `myapp.toml`, run `sergulath suite plan --cases myapp-aim-suite.toml --require-profile`. Planning sends no input. Replacing `plan` with `run` checks the profile, driver registration and response, and overlay visibility. If all checks pass, it moves the virtual hand without pulling the trigger.
 
 The following command pulls the trigger. Run it only where you intend to operate the app.
 

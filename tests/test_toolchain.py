@@ -31,7 +31,8 @@ class OldestPython(unittest.TestCase):
 
     def test_ci_runs_the_unit_tests_on_the_oldest_python(self):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        self.assertIn(f"mise exec python@{self.oldest} -- python -m unittest discover -s tests -t . -v", workflow)
+        self.assertIn(f"oldest=$(mise exec python@{self.oldest} -- python", workflow)
+        self.assertIn('uv run --isolated --locked --python "$oldest" python -m unittest discover -s tests -t . -v', workflow)
 
 
 if __name__ == "__main__":

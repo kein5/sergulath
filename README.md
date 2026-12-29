@@ -42,7 +42,7 @@ Each result comes from a separate Windows run in 2026. We measured the caption i
 
 ## Quick start
 
-With Python 3.11 or later on Windows or Linux, you can preview an ASTAROT test without SteamVR or a headset.
+With Python 3.13, 3.14 or 3.15 on Windows or Linux, you can preview an ASTAROT test without SteamVR or a headset.
 
 ### Install from source
 
@@ -485,7 +485,7 @@ With a virtual headset on SteamVR 2.19.4 (2026-11-23), the VR View stayed black 
 ## Requirements
 
 - Windows 10 or 11, or Linux (x86-64), with SteamVR (CI runs the unit tests on Windows and Linux)
-- Python 3.11 or later and [pyopenvr](https://github.com/cmbruns/pyopenvr) for the client tools
+- Python 3.13, 3.14 or 3.15 and [pyopenvr](https://github.com/cmbruns/pyopenvr) for the client tools
 - On Windows, `sergulath audio` requires PyAudioWPatch (`pip install .[audio]`). The speech check also needs a virtual audio cable (we used VB-CABLE). On Linux, use `pactl` and `parec` (libpulse) with PulseAudio or PipeWire.
 - To press app buttons on Linux, install the AT-SPI bindings for the system Python (python-gobject and at-spi2-core, or python3-gi and gir1.2-atspi-2.0 on Debian). Window capture needs an X display (XWayland on a Wayland desktop) and libX11.
 - The virtual controller driver requires a Rust toolchain. It builds its own vtables, so you don't need a C++ compiler. CI builds, tests and stages the driver on Windows and Linux. We've only tested it with SteamVR on Windows.

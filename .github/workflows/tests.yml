@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   unit:
-    name: unit tests and install (${{ matrix.os }})
+    name: unit tests and install (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
@@ -23,6 +23,7 @@ jobs:
       matrix:
         # The tools run on Windows and Linux; neither runner has SteamVR, a headset or a desktop.
         os: [windows-latest, ubuntu-latest]
+        python: ["3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,18 +31,20 @@ jobs:
       - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
           version: 2026.11.14
-          install_args: rust python
+          install_args: rust python uv
           cache_save: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-      - name: Unit tests (no SteamVR, no headset)
-        run: python -m unittest discover -s tests -t . -v
-      # Without the pinned version, mise would warn and run the Python on PATH, so check it first.
-      - name: Unit tests on the oldest Python that pyproject.toml allows
+      - name: Install with the matrix interpreter
         shell: bash
         env:
           MISE_EXEC_AUTO_INSTALL: "false"
+          PYTHON_MINOR: ${{ matrix.python }}
         run: |
-          mise exec python@3.11 -- python --version | grep -F "Python 3.11."
-          mise exec python@3.11 -- python -m unittest discover -s tests -t . -v
+          interpreter=$(mise exec "python@$PYTHON_MINOR" -- python -c 'import sys; print(sys.executable)')
+          uv sync --locked --no-editable --python "$interpreter"
+          uv run --no-sync python --version | grep -F "Python $PYTHON_MINOR."
+          uv run --no-sync python -c 'import sysconfig; print(sysconfig.get_path("scripts"))' >> "$GITHUB_PATH"
+      - name: Unit tests (no SteamVR, no headset)
+        run: python -m unittest discover -s tests -t . -v
       - name: Build and install the source distribution and wheel outside the checkout
         shell: python {0}
         run: |
@@ -51,7 +54,6 @@ jobs:
           import sys
           import tempfile
           import tomllib
-          import venv
           from pathlib import Path
 
           version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
@@ -134,16 +136,15 @@ jobs:
                   '[suite]\nname = "manual"\n[[case]]\nid = "M"\ntitle = "check"\nmanual = "needs a person"\n',
                   encoding="utf-8")
               dist = root / "dist"
-              subprocess.run([sys.executable, "-m", "pip", "install", "build==1.3.0"], check=True)
-              subprocess.run([sys.executable, "-m", "build", "--outdir", dist], check=True)
+              subprocess.run(["uv", "build", "--python", sys.executable, "--out-dir", dist], check=True)
               process = f"sergulath-{root.name}.exe"
               (root / "status.toml").write_text(
                   f'[app]\nprocess = "{process}"\nexe = "{process}"\n', encoding="utf-8")
               for suffix in ("tar.gz", "whl"):
                   artifact, = dist.glob(f"*.{suffix}")
                   env = root / suffix
-                  venv.create(env, with_pip=False)
-                  subprocess.run([sys.executable, "-m", "pip", "--python", env, "install", artifact],
+                  subprocess.run(["uv", "venv", "--python", sys.executable, env], check=True)
+                  subprocess.run(["uv", "pip", "install", "--python", env, artifact],
                                  cwd=root, check=True)
                   cli = env / ("Scripts/sergulath.exe" if sys.platform == "win32" else "bin/sergulath")
                   actual = subprocess.check_output([cli, "--version"], cwd=root, text=True).strip()
@@ -312,9 +313,8 @@ jobs:
                               or totals["fail"] != list(expected_cases.values()).count("fail")):
                           raise SystemExit(f"Unexpected offline overlay results (exit {run.returncode}): {rows}")
                       print(artifact.name, "myapp-watch", results, "exit", run.returncode, options)
-      - name: Install the package and run the command line
+      - name: Run the installed CLI
         run: |
-          python -m pip install --disable-pip-version-check .
           sergulath --version
           sergulath --help
           sergulath profiles --format json
@@ -386,3 +386,17 @@ jobs:
           install_args: rust cargo-deny
           cache_save: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
       - run: cargo deny --manifest-path driver/Cargo.toml --locked --config deny.toml check
+
+  repository-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          version: 2026.11.14
+          install_args: python uv hk actionlint shellcheck gitleaks osv-scanner
+          cache_save: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+      - run: mise run check

@@ -10,17 +10,34 @@ Thanks for looking. SERGULATH is developed alongside [ASTAROT](https://github.co
 
 ## Development setup
 
-No SteamVR, headset or desktop is needed for the unit tests.
+Install [mise](https://mise.jdx.dev/) and review mise.toml before trusting it. Run the commands below in Bash. No SteamVR, headset or desktop is needed for the unit tests.
 
 ```sh
 git clone https://github.com/kein5/sergulath.git
 cd sergulath
-pip install .                                   # Python 3.11 or later
-python -m unittest discover -s tests -t .       # Python unit tests
-cargo test --manifest-path driver/Cargo.toml    # virtual controller driver (Rust toolchain)
+mise trust
+mise install
+mise exec -- uv sync --locked --python "$(mise which python)"
+mise exec -- uv run --locked python -m unittest discover -s tests -t .
+mise exec -- cargo test --manifest-path driver/Cargo.toml --locked
+mise run check
 ```
 
-CI runs the Python unit tests and a package install on Windows and Linux for every pull request. The unit tests run on both versions of Python that `mise.toml` pins: the one we develop with, and the oldest one that `pyproject.toml` allows.
+CI runs the unit tests, distribution installs and driver checks on Windows and Linux
+with Python 3.13, 3.14 and 3.15. The default for development is 3.14. To test another
+supported version, for example 3.15, run the following command.
+
+```sh
+mise exec -- uv run --isolated --locked --python "$(mise exec python@3.15 -- python -c 'import sys; print(sys.executable)')" python -m unittest discover -s tests -t .
+```
+
+Activate mise in your shell and run `hk install` once per clone to enable pre-commit checks.
+Gitleaks reads the staged diff. The other hooks read working files, so stage any fixes.
+Run `mise run check` in a full clone for the same checks as CI. It runs hk on all files
+(including actionlint with ShellCheck, ShellCheck on .sh and .bash files and the uv lock check),
+scans Git history with Gitleaks and queries OSV for uv.lock and driver/Cargo.lock.
+When updating mise.toml, refresh mise.lock for Linux and Windows x64 and keep the hk schema
+in hk.pkl aligned. Use releases at least 14 days old.
 
 ## Ground rules for changes
 

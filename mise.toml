@@ -4,7 +4,21 @@ min_version = "2026.11.14"
 
 [tools]
 rust = { version = "1.100.1", profile = "minimal", components = "clippy,rustfmt" }
-# The first is the one that `python` runs. The second is the oldest that pyproject.toml allows: CI runs the unit tests on both.
-python = ["3.14.10", "3.11.18"]
+# The first version is the development default. CI tests every pinned minor on both systems.
+python = ["3.14.10", "3.13.17", "3.15.2"]
 cocogitto = "7.0.0"
 cargo-deny = "0.22.2"
+uv = "0.13.10"
+actionlint = "1.7.12"
+shellcheck = "0.11.0"
+gitleaks = "8.30.1"
+osv-scanner = "2.7.1"
+hk = "2.14.0"
+
+[tasks.check]
+description = "Check workflows, shell scripts, the Python lock, secrets and dependencies"
+run = [
+  "hk run pre-commit --all",
+  "gitleaks git --redact --no-banner .",
+  "osv-scanner scan source -L uv.lock -L driver/Cargo.lock",
+]

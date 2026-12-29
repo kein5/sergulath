@@ -42,7 +42,7 @@
 
 ## クイックスタート
 
-WindowsまたはLinuxでPython 3.11以降を使います。SteamVRやヘッドセットがなくてもASTAROTのテスト手順を確認できます。
+WindowsまたはLinuxでPython 3.13、3.14、3.15のいずれかを使います。SteamVRやヘッドセットがなくてもASTAROTのテスト手順を確認できます。
 
 ### ソースからインストールする
 
@@ -489,7 +489,7 @@ VR表示にシーンが映るのはヘッドセットの位置が取れている
 ## 必要なもの
 
 - SteamVR をインストールした Windows 10 または 11、もしくは Linux（x86-64）が必要です。CI では Windows と Linux で単体テストを実行します。
-- クライアントの道具には Python 3.11 以降と [pyopenvr](https://github.com/cmbruns/pyopenvr) が必要です。
+- クライアントの道具には Python 3.13、3.14、3.15のいずれかと [pyopenvr](https://github.com/cmbruns/pyopenvr) が必要です。
 - Windows で `sergulath audio` を使うには PyAudioWPatch（`pip install .[audio]`）が必要です。読み上げの確認には仮想のオーディオケーブルも使います（VB-CABLE で検証済み）。Linux では `pactl` と `parec`（libpulse）に加えて PulseAudio か PipeWire が必要です。
 - Linux でアプリのボタンを押すにはシステムの Python から AT-SPI の Python バインディングを使えるようにします。必要なパッケージは python-gobject と at-spi2-core（Debian では python3-gi と gir1.2-atspi-2.0）です。ウィンドウの撮影には X のディスプレイ（Wayland のデスクトップでは XWayland）と libX11 が必要です。
 - 仮想コントローラーのドライバーには Rust のツールチェーンが必要です。ドライバー自身が vtable を作るので C++ のコンパイラーは不要です。CI では Windows と Linux でビルド、試験、配置を行います。SteamVR で試したのは Windows だけです。

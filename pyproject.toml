@@ -5,7 +5,7 @@ description = "Tools for operating and checking SteamVR overlay apps on a real h
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE.md"]
-requires-python = ">=3.11"
+requires-python = ">=3.13,<3.16"
 dependencies = ["openvr>=2.5"]
 
 [project.optional-dependencies]

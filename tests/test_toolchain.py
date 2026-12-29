@@ -1,4 +1,4 @@
-"""CI has to run the unit tests on the oldest Python that pyproject.toml allows."""
+"""Keep supported Python versions in sync across packaging, mise and CI."""
 
 import tomllib
 import unittest
@@ -11,15 +11,14 @@ def _toml(name):
     return tomllib.loads((ROOT / name).read_text(encoding="utf-8"))
 
 
-class OldestPython(unittest.TestCase):
+class SupportedPython(unittest.TestCase):
     def setUp(self):
-        self.oldest = _toml("pyproject.toml")["project"]["requires-python"].removeprefix(">=")
+        self.supported = ["3.13", "3.14", "3.15"]
         self.pinned = _toml("mise.toml")["tools"]["python"]
 
-    def test_mise_pins_the_oldest_python_next_to_the_one_for_development(self):
-        self.assertIsInstance(self.pinned, list)
-        self.assertNotEqual(self.pinned[0].rpartition(".")[0], self.oldest)
-        self.assertEqual([v.rpartition(".")[0] for v in self.pinned[1:]], [self.oldest])
+    def test_supported_minor_versions(self):
+        self.assertEqual(_toml("pyproject.toml")["project"]["requires-python"], ">=3.13,<3.16")
+        self.assertCountEqual([v.rpartition(".")[0] for v in self.pinned], self.supported)
 
     def test_the_lock_holds_every_pinned_python_for_both_systems(self):
         locked = {entry["version"]: entry for entry in _toml("mise.lock")["tools"]["python"]}
@@ -29,10 +28,12 @@ class OldestPython(unittest.TestCase):
                 with self.subTest(version=version, system=system):
                     self.assertRegex(entry[f"platforms.{system}"]["checksum"], r"^sha256:[0-9a-f]{64}$")
 
-    def test_ci_runs_the_unit_tests_on_the_oldest_python(self):
+    def test_ci_matrix_covers_the_supported_versions(self):
         workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        self.assertIn(f"oldest=$(mise exec python@{self.oldest} -- python", workflow)
-        self.assertIn('uv run --isolated --locked --python "$oldest" python -m unittest discover -s tests -t . -v', workflow)
+        versions = next(line.split(":", 1)[1] for line in workflow.splitlines()
+                        if line.strip().startswith("python:"))
+        self.assertCountEqual(tomllib.loads("versions =" + versions)["versions"], self.supported)
+        self.assertIn("PYTHON_MINOR: ${{ matrix.python }}", workflow)
 
 
 if __name__ == "__main__":

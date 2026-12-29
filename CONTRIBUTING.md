@@ -23,7 +23,13 @@ mise exec -- cargo test --manifest-path driver/Cargo.toml --locked
 mise run check
 ```
 
-CI runs the Python unit tests and a package install on Windows and Linux for every pull request. The unit tests run on both versions of Python that `mise.toml` pins: the one we develop with, and the oldest one that `pyproject.toml` allows.
+CI runs the unit tests, distribution installs and driver checks on Windows and Linux
+with Python 3.13, 3.14 and 3.15. The default for development is 3.14. To test another
+supported version, for example 3.15, run the following command.
+
+```sh
+mise exec -- uv run --isolated --locked --python "$(mise exec python@3.15 -- python -c 'import sys; print(sys.executable)')" python -m unittest discover -s tests -t .
+```
 
 Activate mise in your shell and run `hk install` once per clone to enable pre-commit checks.
 Gitleaks reads the staged diff. The other hooks read working files, so stage any fixes.

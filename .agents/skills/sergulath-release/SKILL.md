@@ -26,8 +26,10 @@ Follow the setup in CONTRIBUTING.md. Run these commands in a full clone with mis
 
 ```sh
 mise run check
-uv run --locked --python "$(mise which python)" python -m unittest discover -s tests -t .
-uv run --isolated --locked --python "$(mise exec python@3.11 -- python -c 'import sys; print(sys.executable)')" python -m unittest discover -s tests -t .
+for minor in 3.13 3.14 3.15; do
+  interpreter=$(mise exec "python@$minor" -- python -c 'import sys; print(sys.executable)') || exit 1
+  uv run --isolated --locked --python "$interpreter" python -m unittest discover -s tests -t . || exit 1
+done
 uv run --locked sergulath --version
 uv build
 cargo test --manifest-path driver/Cargo.toml --locked
@@ -36,7 +38,7 @@ git diff --check
 ```
 
 Compare the CLI and distribution versions with the intended version. Open a PR into develop.
-Require passing commit conventions, repository checks, cargo-deny and both OS jobs including
+Require passing commit conventions, repository checks, cargo-deny and all six OS and Python combinations including
 the independent wheel and sdist installs, profile checks and driver staging. Record real
 headset checks separately. After review and merge, open the release PR from develop to main.
 Review its complete diff and repeat the checks. Merge with a merge commit only when approved.

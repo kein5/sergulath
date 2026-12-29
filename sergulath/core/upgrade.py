@@ -469,24 +469,11 @@ def extract_zip_safe(archive: Path, dest: Path) -> Path:
 
 def extract_tar_safe(archive: Path, dest: Path) -> Path:
     """Extract a tar.gz into `dest`, refusing members that leave it, links that point out of it,
-    and devices (the "data" filter, done by hand where Python lacks it)."""
+    and devices."""
     dest = dest.resolve()
     dest.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive, "r:*") as tf:
-        if hasattr(tarfile, "data_filter"):
-            tf.extractall(dest, filter="data")
-            return dest
-        for member in tf.getmembers():
-            target = (dest / member.name).resolve()
-            if target != dest and dest not in target.parents:
-                raise ValueError(f"tar entry escapes target folder: {member.name!r}")
-            if member.islnk() or member.issym():
-                link = (target.parent / member.linkname).resolve() if member.issym() else (dest / member.linkname).resolve()
-                if link != dest and dest not in link.parents:
-                    raise ValueError(f"tar link escapes target folder: {member.name!r} -> {member.linkname!r}")
-            if member.isdev():
-                raise ValueError(f"tar entry is a device: {member.name!r}")
-        tf.extractall(dest)
+        tf.extractall(dest, filter="data")
     return dest
 
 
